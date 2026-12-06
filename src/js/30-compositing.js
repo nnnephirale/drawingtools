@@ -17,7 +17,7 @@ function ensureImgTex() {
 }
 // the ground: the backdrop (colour or image) on its paper, lit by the scene. A transparent or clear board
 // keeps only the shade, as darkness, so shadows still fall on whatever it's placed over.
-function drawBg(target, transparent) {
+function drawBg(target, transparent, view = target ? WHOLE : closeup.uv) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
   gl.viewport(0, 0, target ? target.w : canvas.width, target ? target.h : canvas.height);
   gl.disable(gl.BLEND);
@@ -26,7 +26,7 @@ function drawBg(target, transparent) {
   if (clear && !lit) return;
   ensureImgTex();
   fullscreen(PR.bg, target, u => {
-    gl.uniform4f(u.uView, ...(target ? WHOLE : closeup.uv));
+    gl.uniform4f(u.uView, ...view);
     gl.uniform3f(u.uBg, ...bgSrgb());
     gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0);
     bindTex(0, imgTex); gl.uniform1i(u.uTex, 0);
@@ -43,15 +43,21 @@ function lightDir(deg, el = .66) {
 function hUniforms(u, L, tex) {
   const P = L.params;
   bindTex(0, tex); gl.uniform1i(u.uField, 0);
+  const fr = tex && tex._fr;       // a pile's field covers only its own part of the board
+  if (fr) gl.uniform4f(u.uFRect, fr[0], fr[1], fr[2], fr[3]); else gl.uniform4f(u.uFRect, 0, 0, 0, 0);
   gl.uniform1f(u.uInv, 1 / FIELD.scale); gl.uniform2f(u.uDoc, doc.w, doc.h);
   gl.uniform1f(u.uA, mergeA(P.merge));
   gl.uniform1f(u.uBevel, P.edge ?? 40); gl.uniform1f(u.uBulge, L.brush === 'metal' ? 0 : L.brush === 'stone' ? .3 : .5);
   gl.uniform1f(u.uPipe, L.brush === 'clay' ? P.pipe ?? 1.2 : 0);
 }
-function drawLayer(L, tex, target, tw, th) {
+function drawLayer(L, tex, target, tw, th, view = target ? WHOLE : closeup.uv) {
+  const fr = tex && tex._fr, P = L.params;
+  // a pile only shades its own part of the board, and its drop shadow's reach around it
+  if (fr && !scissorTo(fr, (P.size * .24 + 3) * P.vol * 1.6 + P.size * .5 + 8, target ? target.w : canvas.width, target ? target.h : canvas.height, view)) return;
+  if (!fr && scrClip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...scrClip); }
   gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  fullscreen(PR.comp, target, u => { layerUniforms(u, L, tex, tw, th); gl.uniform4f(u.uView, ...(target ? WHOLE : closeup.uv)); });
-  gl.disable(gl.BLEND);
+  fullscreen(PR.comp, target, u => { layerUniforms(u, L, tex, tw, th); gl.uniform4f(u.uView, ...view); });
+  gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
 }
 // every material uniform; returns the light direction so the 3D view can turn it into the drawing's frame
 function layerUniforms(u, L, tex, tw, th) {
@@ -78,13 +84,42 @@ function layerUniforms(u, L, tex, tw, th) {
   sceneUniforms(u, L);
   return Ld;
 }
+/* The screen is composited into SCR.t and copied to the canvas. While a stroke is drawn, every frame after its
+   first redraws only the box it can have changed: the stroke's reach so far (liveBox, grown by how far a layer's
+   bevel and drop shadow read around a pixel) and, with scene light, the box the light was redone in. Anything
+   else that changes (the view, a setting, the scene rebuilt whole) changes SCR.key or SC.did, and the frame is
+   drawn whole. scrClip is that box in canvas px, which drawLayer and scissorTo keep inside. */
+const SCR = { t: null, key: '' };
+let scrClip = null;
+function screenBox(b, w, h, view) {
+  const x0 = Math.floor((b[0] / doc.w - view[0]) / view[2] * w), x1 = Math.ceil((b[2] / doc.w - view[0]) / view[2] * w);
+  const y0 = Math.floor((1 - b[3] / doc.h - view[1]) / view[3] * h), y1 = Math.ceil((1 - b[1] / doc.h - view[1]) / view[3] * h);
+  const a = clamp(x0, 0, w), c = clamp(y0, 0, h);
+  return [a, c, Math.max(0, clamp(x1, 0, w) - a), Math.max(0, clamp(y1, 0, h) - c)];
+}
 function compositeScreen() {
   SCN = { S: SC, mode: updateScene() ? 1 : 0, li: lightOf() };
-  drawBg(null, false);
-  for (const L of doc.layers) {
-    if (!L.visible) continue;
-    const tex = drawing && drawing.L === L ? T.live.tex : layerTarget(L).tex;
-    drawLayer(L, tex, null, T.w, T.h);
+  const w = canvas.width, h = canvas.height, view = closeup.uv;
+  if (!SCR.t || SCR.t.w !== w || SCR.t.h !== h) { freeTarget(SCR.t); SCR.t = makeTarget(w, h, FMT8); SCR.key = ''; }
+  const live = drawing && liveBox && isFinite(liveBox[0]);
+  const key = live ? [liveFrom, SCN.mode, view.join(), doc.bg, imgId(doc.bgImage), JSON.stringify(doc.light),
+    ...doc.layers.map(L => L.visible ? L.id + JSON.stringify(L.params) : '')].join('|') : '';
+  let box = null;
+  if (key && key === SCR.key && SC.did !== 'full') {
+    const P = drawing.L.params, pad = (P.size * .24 + 3) * P.vol * 1.6 + P.size * .5 + (P.edge ?? 40) + 16;
+    box = [liveBox[0] - pad, liveBox[1] - pad, liveBox[2] + pad, liveBox[3] + pad];
+    if (SCN.mode && SC.did === 'part') { const q = SC.part; box = [Math.min(box[0], q[0]), Math.min(box[1], q[1]), Math.max(box[2], q[2]), Math.max(box[3], q[3])]; }
   }
+  SCR.key = key;
+  scrClip = box ? screenBox(box, w, h, view) : null;
+  if (!scrClip || (scrClip[2] && scrClip[3])) {
+    if (scrClip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...scrClip); }
+    drawBg(SCR.t, false, view);
+    for (const L of doc.layers) if (L.visible) for (const [V, tex] of texViews(L)) drawLayer(V, tex, SCR.t, T.w, T.h, view);
+  }
+  scrClip = null; gl.disable(gl.SCISSOR_TEST);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, SCR.t.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+  gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 

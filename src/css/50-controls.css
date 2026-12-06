@@ -1,84 +1,137 @@
+/* fill-bar slider: the whole row is the slider, the filled part is the value */
+.ctrl{
+  position:relative;height:34px;border-radius:12px;background:var(--chip);
+  overflow:hidden;display:flex;align-items:center;gap:8px;padding:0 12px;cursor:ew-resize;
+  user-select:none;-webkit-user-select:none;flex:none;touch-action:pan-y;
+  transition:background .2s ease;
+}
+.ctrl::before{
+  content:"";position:absolute;left:0;top:0;bottom:0;width:var(--fill,0%);
+  background:var(--fill-c,var(--fill));transition:width .06s linear;
+}
+.ctrl:hover{background:var(--chip-h)}
+.ctrl > span{position:relative;color:var(--ink-2);transition:color .2s ease}
+.ctrl > b{position:relative;margin-left:auto;font-weight:500;color:var(--ink)}
+.ctrl:hover > span,.ctrl.on > span{color:var(--ink)}
+.ctrl input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
+.ctrl:focus-within{box-shadow:inset 0 0 0 1.5px var(--ink-4)}
+.ctx .ctrl{--fill-c:rgba(0,0,0,.075);background:rgba(0,0,0,.04)}
+.ctx .ctrl:hover{background:rgba(0,0,0,.055)}
+
+.row{display:flex;align-items:center;gap:10px;min-height:34px;padding:0 4px;color:var(--ink-2);flex:none}
+.row .lab{width:72px}
+.row input[type=text]{
+  border:0;background:var(--chip);border-radius:999px;height:30px;
+  font:400 13px/1 var(--font);color:var(--ink-3);padding:0 12px;outline:none;
+  transition:background .2s ease,color .2s ease,box-shadow .2s ease;-webkit-user-select:text;user-select:text;
+}
+.row input[type=text]:focus{background:var(--white);color:var(--ink);box-shadow:var(--float)}
+.row.tog{cursor:pointer;gap:0}
+.row.tog label{cursor:pointer}
+.row input[type=checkbox]{
+  appearance:none;-webkit-appearance:none;width:16px;height:16px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--line-2);
+  background:var(--white);cursor:pointer;position:relative;margin:0 10px 0 0;flex:none;
+  transition:background .2s ease,box-shadow .2s ease;
+}
+.row input[type=checkbox]:checked{background:var(--ink);box-shadow:none}
+.row input[type=checkbox]:checked::after{
+  content:"";position:absolute;left:5.5px;top:2.5px;width:3.5px;height:7px;
+  border:solid var(--white);border-width:0 1.5px 1.5px 0;transform:rotate(42deg);
+}
+.panel.dark .row input[type=checkbox]:checked::after,.panel.dark .ctog[aria-pressed="true"] i::after{border-color:#171717}
+.swatch{position:relative;width:22px;height:22px;border-radius:999px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);overflow:hidden;cursor:pointer;flex:none}
+.swatch input{position:absolute;inset:-10px;width:44px;height:44px;opacity:0;cursor:pointer;border:0;padding:0}
+.hex{width:92px}
+
+.sec{font:600 12px/1 var(--font);color:var(--ink-3);padding:14px 4px 4px}
+.pane > .sec:first-child{padding-top:6px}
+.hint{color:var(--ink-3);padding:2px 4px;line-height:1.5;font-size:12px}
+.hint kbd{font:500 11px/1 var(--font);color:var(--ink-2);padding:2px 5px;border-radius:5px;background:var(--chip)}
+
 /* segmented control with a gliding thumb */
-.seg{position:relative;display:flex;background:var(--fillbg);border-radius:11px;padding:3px;height:36px;flex:none}
+.seg{position:relative;display:flex;background:var(--chip);border-radius:999px;padding:2px;height:34px;flex:none}
 .seg .thumb{
-  position:absolute;top:3px;bottom:3px;left:0;width:0;border-radius:8px;background:var(--white);
-  box-shadow:0 1px 2px rgba(0,0,0,.06),0 2px 8px -2px rgba(0,0,0,.08);
-  transition:transform .45s var(--ease),width .45s var(--ease);
+  position:absolute;top:2px;bottom:2px;left:0;width:0;border-radius:999px;background:var(--white);
+  box-shadow:0 0 0 .5px rgba(0,0,0,.05),0 1px 3px rgba(0,0,0,.08);
+  transition:transform .4s var(--ease),width .4s var(--ease);
 }
 .seg button{
-  flex:1;position:relative;border:0;background:transparent;cursor:pointer;border-radius:8px;
-  font:300 11px/1 var(--mono);letter-spacing:.04em;color:var(--ink-3);padding:0 4px;
-  display:flex;align-items:center;justify-content:center;gap:6px;transition:color .3s var(--ease);
+  flex:1;position:relative;border:0;background:transparent;cursor:pointer;border-radius:999px;
+  font:500 13px/1 var(--font);letter-spacing:-.01em;color:var(--ink-3);padding:0 6px;
+  display:flex;align-items:center;justify-content:center;gap:6px;transition:color .2s ease;
 }
 .seg button:hover{color:var(--ink-2)}
 .seg button[aria-pressed="true"]{color:var(--ink)}
-.seg svg.i{width:15px;height:15px}
+.seg svg.i{width:16px;height:16px}
 
-/* material chips */
+/* material chips (Files → none; kept for any brush that lists its presets in the inspector) */
 .mats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .mat{
-  appearance:none;height:64px;border:1px solid var(--line);background:var(--card);border-radius:13px;
+  appearance:none;height:66px;border:0;background:var(--chip);border-radius:16px;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:0 4px;cursor:pointer;color:var(--ink-2);
-  font:300 11px/1 var(--mono);letter-spacing:.02em;min-width:0;
-  transition:transform .35s var(--ease),color .3s var(--ease),border-color .3s var(--ease),background .3s var(--ease),box-shadow .35s var(--ease);
+  font:400 12px/1 var(--font);min-width:0;transition:transform .16s var(--ease-out),color .2s ease,background .2s ease;
 }
 .mat span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mat:hover{color:var(--ink);transform:translateY(-2px);box-shadow:0 8px 18px -10px rgba(0,0,0,.18)}
+.mat:hover{color:var(--ink);background:var(--chip-h)}
 .mat:active{transform:scale(.97)}
-.mat[aria-pressed="true"]{background:var(--fillbg);border-color:transparent;color:var(--ink)}
-.mat .ball{width:22px;height:22px;transition:transform .45s var(--ease)}
-.mat:hover .ball{transform:scale(1.08)}
+.mat[aria-pressed="true"]{background:var(--white);color:var(--ink);box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.08)}
+.mat .ball{width:24px;height:24px;transition:transform .3s var(--ease)}
+@media (hover:hover){ .mat:hover .ball{transform:translateY(-2px)} }
 
 /* background swatches */
-.bgs{display:flex;gap:8px;padding:2px 11px 4px;flex-wrap:wrap}
+.bgs{display:flex;gap:10px;padding:4px 4px 6px;flex-wrap:wrap}
 .bgs button{
-  appearance:none;width:26px;height:26px;border-radius:50%;border:1px solid var(--line-2);cursor:pointer;padding:0;
-  transition:transform .3s var(--ease),box-shadow .3s var(--ease);
+  appearance:none;width:28px;height:28px;border-radius:50%;border:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);cursor:pointer;padding:0;
+  transition:transform .25s var(--ease),box-shadow .2s ease;
 }
-.bgs button:hover{transform:translateY(-1px)}
-.bgs button[aria-pressed="true"]{box-shadow:0 0 0 2px var(--white),0 0 0 3px var(--ink-3)}
-.bgs .clr{background-image:linear-gradient(45deg,var(--fillfg) 25%,transparent 25%,transparent 75%,var(--fillfg) 75%),linear-gradient(45deg,var(--fillfg) 25%,transparent 25%,transparent 75%,var(--fillfg) 75%);background-size:8px 8px;background-position:0 0,4px 4px;background-color:var(--white)}
+@media (hover:hover){ .bgs button:hover{transform:translateY(-2px)} }
+.bgs button:active{transform:scale(.94)}
+.bgs button[aria-pressed="true"]{box-shadow:inset 0 0 0 1px rgba(0,0,0,.12),0 0 0 2px var(--white),0 0 0 3.5px var(--ink-2)}
+.bgs .clr{background-image:linear-gradient(45deg,var(--fill) 25%,transparent 25%,transparent 75%,var(--fill) 75%),linear-gradient(45deg,var(--fill) 25%,transparent 25%,transparent 75%,var(--fill) 75%);background-size:8px 8px;background-position:0 0,4px 4px;background-color:var(--white)}
 
 /* layers */
 .layers{display:flex;flex-direction:column;gap:2px}
 .lrow{
-  position:relative;display:flex;align-items:center;gap:10px;padding:0 4px 0 11px;height:38px;border-radius:11px;cursor:pointer;
-  color:var(--ink-2);touch-action:pan-y;transition:background .3s var(--ease),color .3s var(--ease),transform .4s var(--ease);
+  position:relative;display:flex;align-items:center;gap:10px;padding:0 4px 0 10px;height:42px;border-radius:14px;cursor:pointer;
+  color:var(--ink-2);touch-action:pan-y;transition:background .2s ease,color .2s ease,transform .35s var(--ease);
 }
+.lrow .ball{width:20px;height:20px}
 /* swipe a row either way to duplicate it: the row follows the finger and the word slides in behind it */
-.lrow.swiping{transition:background .3s var(--ease),color .3s var(--ease)}
+.lrow.swiping{transition:background .2s ease,color .2s ease}
 .lrow::before,.lrow::after{
   content:"Duplicate";position:absolute;top:0;bottom:0;display:flex;align-items:center;pointer-events:none;
-  font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);opacity:0;transition:opacity .2s var(--ease),color .2s var(--ease);
+  font-size:12px;font-weight:500;color:var(--ink-3);opacity:0;transition:opacity .2s ease,color .2s ease;
 }
 .lrow::before{right:100%;padding-right:14px}
 .lrow::after{left:100%;padding-left:14px}
-.lrow.sw-r::before,.lrow.sw-l::after{opacity:.6}
+.lrow.sw-r::before,.lrow.sw-l::after{opacity:.7}
 .lrow.armed::before,.lrow.armed::after{color:var(--ink)}
-.lrow:hover{color:var(--ink)}
-.lrow[aria-current="true"]{background:var(--fillbg);color:var(--ink)}
+.lrow:hover{color:var(--ink);background:rgba(0,0,0,.03)}
+.lrow[aria-current="true"]{background:var(--white);color:var(--ink);box-shadow:0 0 0 .5px rgba(0,0,0,.05),0 1px 3px rgba(0,0,0,.07)}
 .lrow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lname{flex:1;min-width:0;border:0;border-bottom:1px solid var(--ink-3);background:transparent;border-radius:0;font:300 12px/1 var(--mono);color:var(--ink);padding:3px 0;outline:none;-webkit-user-select:text;user-select:text}
-.lrow small{color:var(--ink-3);font-size:10px;white-space:nowrap}
+.lname{flex:1;min-width:0;border:0;background:var(--chip);border-radius:8px;font:400 13px/1 var(--font);color:var(--ink);padding:5px 8px;margin-left:-8px;outline:none;-webkit-user-select:text;user-select:text}
+.lrow small{color:var(--ink-3);font-size:12px;white-space:nowrap}
 .lrow.hid .ball{opacity:.3}
 .lrow.hid .nm{color:var(--ink-3)}
-.acts{display:flex;opacity:0;transition:opacity .25s var(--ease)}
+.acts{display:flex;opacity:0;transition:opacity .2s ease}
 .lrow:hover .acts,.lrow[aria-current="true"] .acts{opacity:1}
 @media (hover:none){.acts{opacity:1}}
-.acts button{appearance:none;width:26px;height:26px;border:0;background:transparent;border-radius:8px;color:var(--ink-3);display:grid;place-items:center;cursor:pointer;padding:0;transition:color .25s var(--ease),background .25s var(--ease)}
-.acts button:hover{color:var(--ink);background:rgba(0,0,0,.04)}
-.acts svg.i{width:14px;height:14px}
+.acts button{appearance:none;width:28px;height:28px;border:0;background:transparent;border-radius:999px;color:var(--ink-3);display:grid;place-items:center;cursor:pointer;padding:0;transition:color .2s ease,background .2s ease}
+.acts button:hover{color:var(--ink);background:rgba(0,0,0,.05)}
+.acts svg.i{width:15px;height:15px}
 
+/* buttons: grey pill primary, hairline secondary, faint-red quiet for clearing */
 .btn{
-  appearance:none;border:1px solid var(--line-2);background:var(--card);border-radius:11px;
-  height:34px;padding:0 12px;cursor:pointer;color:var(--ink-2);
-  font:300 11px/1 var(--mono);letter-spacing:.06em;
-  transition:transform .3s var(--ease),color .3s var(--ease),border-color .3s var(--ease),background .3s var(--ease);
+  appearance:none;border:0;background:transparent;box-shadow:inset 0 0 0 1px var(--line-2);border-radius:999px;
+  height:34px;padding:0 14px;cursor:pointer;color:var(--ink-2);
+  font:500 13px/1 var(--font);letter-spacing:-.01em;
+  transition:transform .16s var(--ease-out),color .2s ease,background .2s ease,box-shadow .2s ease;
 }
-.btn:hover{color:var(--ink);border-color:var(--ink-3)}
-.btn:active{transform:scale(.98)}
-.btn.primary{background:var(--fillfg);border-color:transparent;color:var(--ink)}
-.btn.primary:hover{background:#d8d4cc}
-.btn.quiet{border-color:rgba(192,120,124,.32);color:var(--danger)}
-.btn.quiet:hover{border-color:var(--danger)}
-
+.btn:hover{color:var(--ink);background:var(--chip)}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--btn);box-shadow:none;color:var(--ink)}
+.btn.primary:hover{background:var(--btn-h)}
+.btn.quiet{box-shadow:inset 0 0 0 1px rgba(200,110,110,.3);color:#a65f5f}
+.btn.quiet:hover{box-shadow:inset 0 0 0 1px rgba(200,110,110,.6);background:transparent}
+.btnrow{display:flex;gap:6px}
+.btnrow .btn{flex:1}

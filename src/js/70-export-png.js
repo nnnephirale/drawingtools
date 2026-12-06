@@ -9,7 +9,7 @@ function renderCanvas(S, transparent, crop) {
   const ctx = { field: makeTarget(w, hgt, FIELD), scratch: makeTarget(w, hgt, FIELD), erase: makeTarget(w, hgt, FIELD), group: makeTarget(w, hgt, FIELD), minSig: .7 / S };
   const out = makeTarget(w, hgt, FMT8);
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
-  const layers = doc.layers.filter(L => L.visible && L.strokes.length), prev = SCN;
+  const layers = doc.layers.filter(L => L.visible && L.strokes.length).flatMap(viewsOf), prev = SCN;   // piles as layers of their own
   // scene light at this resolution: every layer's height and colour first, then the light, then the picture
   let scn = null;
   if (doc.light.shadows) {
@@ -112,7 +112,6 @@ async function exportPNG() {
     request();
   }
 }
-$('#btnExport').onclick = () => three.on ? export3DPNG() : exportPNG();
 const stamp = () => { const n = new Date(), p = v => String(v).padStart(2, '0'); return `${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}`; };
 const hasInk = () => doc.layers.some(L => L.visible && L.strokes.length);
 

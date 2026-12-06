@@ -14,7 +14,7 @@ gl.getExtension('EXT_color_buffer_half_float');
 gl.getExtension('EXT_float_blend');
 
 // GLSL lives in js/shaders.js
-const { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_ERASE, FS_BG, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT, VS_SLAB, FS_SLAB } = window.SM_SHADERS;
+const { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT, VS_SLAB, FS_SLAB } = window.SM_SHADERS;
 
 function compile(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -33,7 +33,11 @@ function program(vs, fs) {
 const PR = {
   stamp: program(VS_STAMP, FS_STAMP),
   copy: program(VS_FULL, FS_COPY),
+  mip: program(VS_FULL, FS_MIP),
   erase: program(VS_FULL, FS_ERASE),
+  mod: program(VS_FULL, FS_MOD),
+  level: program(VS_FULL, FS_LEVEL),
+  blur: program(VS_FULL, FS_BLUR),
   bg: program(VS_FULL, FS_BG),
   comp: program(VS_FULL, fsComp(false)),
   mesh: program(VS_MESH, fsComp(true)),

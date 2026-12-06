@@ -63,27 +63,32 @@ function startStroke(e) {
   let L = activeLayer();
   if (!L) { L = newLayer(ui.brush); doc.layers.push(L); doc.active = L.id; renderLayers(); }
   if (!L.visible) { L.visible = true; renderLayers(); toast(`${L.name} shown`); }
-  const erase = ui.tool === 'erase';
+  const erase = ui.tool === 'erase', mod = MODS[ui.tool];
   const hasP = e.pointerType === 'pen' || (e.pointerType === 'mouse' && (forceP >= 0 || (e.pressure > 0 && e.pressure !== .5)));
   const st = { id: uid(), seed: Math.random() * 1000, sym: ui.sym, erase, hasP, hasT: e.pointerType === 'pen', pts: [] };
+  if (!hasP && e.pointerType === 'mouse') st.m = 1;
   if (erase) st.size = ui.eraser;
+  if (mod) { st.erase = false; st.mod = mod; st.size = ui.mods[ui.tool].size; st.k = ui.mods[ui.tool].k; }
+  if (!erase && !mod && !!ui.stack !== e.altKey) st.stack = true;     // Stack lays it on top; ⌥ flips the switch for one stroke
   drawing = { id: e.pointerId, L, st, snap, t0: e.timeStamp, lastMove: performance.now(), touch: e.pointerType === 'touch',
-    still: { x: e.clientX, y: e.clientY, t: performance.now(), n: 1, tried: false }, shape: null };
+    still: { x: e.clientX, y: e.clientY, t: performance.now(), n: 1, tried: false }, shape: null,
+    J: joinsApply(st) && L.strokes.length ? joinSnap(L) : null };      // what's there to join onto (27-piles)
   addSamples(e);
   $('#empty').classList.add('off');
   request();
 }
 function endStroke() {
-  const { L, st, snap } = drawing;
-  drawing = null;
-  if (!st.pts.length || (st.erase && !L.strokes.length)) { request(); return; }
+  const { L, st, snap, J } = drawing;
+  updateJoins(L, st, J);
+  drawing = null; liveDone();
+  if (!st.pts.length || (isMask(st) && !L.strokes.length)) { request(); return; }
   L.strokes.push(st);
   commitStroke(L, st);
   commit(snap);
   renderLayers();
   request();
 }
-function cancelStroke() { drawing = null; request(); }
+function cancelStroke() { drawing = null; liveDone(); request(); }
 
 /* Hold to snap (Procreate's QuickShape). Hold the pen still for a moment: a stroke that ran nearly straight
    becomes a straight line, one that bowed evenly becomes an arc, a loop that closed on itself becomes a circle.
@@ -258,7 +263,7 @@ function endTurn() { const n = nearestTurn(view.r); if (n !== view.r && Math.abs
 const HOME_PX = 28, HOME_Z = .07;
 function endMove() {
   if (atFit() || Math.abs(view.z - 1) > HOME_Z || Math.hypot(view.x, view.y) > HOME_PX) return;
-  eased(() => { view.z = 1; view.x = 0; view.y = 0; applyView(); });
+  eased(() => { view.z = view.zw = 1; view.x = 0; view.y = 0; applyView(); });
 }
 
 stage.addEventListener('pointerdown', e => {
@@ -279,6 +284,7 @@ stage.addEventListener('pointerdown', e => {
       startGesture(); return;
     }
     if (ui.tool === 'lasso') selDown(e);
+    else if (ui.tool === 'join') joinTap(e);
     else if (!drawing) startStroke(e);
     return;
   }
@@ -291,7 +297,7 @@ stage.addEventListener('pointerdown', e => {
   }
   if (e.button !== 0) return;
   if (e.pointerType === 'pen') { penSeen = true; touches.clear(); gesture = null; tapInfo = null; }
-  if (ui.tool === 'lasso') selDown(e); else startStroke(e);
+  if (ui.tool === 'lasso') selDown(e); else if (ui.tool === 'join') joinTap(e); else startStroke(e);
 });
 stage.addEventListener('pointermove', e => {
   if (three.on) { orbitMove(e); return; }
@@ -321,8 +327,9 @@ function pointerEnd(e) {
 }
 stage.addEventListener('pointerup', pointerEnd);
 stage.addEventListener('pointercancel', pointerEnd);
-stage.addEventListener('pointerleave', e => { if (!drawing) ring.classList.remove('on'); });
+stage.addEventListener('pointerleave', e => { if (!drawing) ring.classList.remove('on'); if (ui.tool === 'join') joinShow(null); });
 function moveRing(e) {
+  if (ui.tool === 'join') { ring.classList.remove('on'); board.classList.remove('nocursor'); if (!spaceDown && !panDrag) joinShow(joinFind(e), e); return; }
   if (ui.tool === 'lasso') {
     ring.classList.remove('on'); board.classList.remove('nocursor');
     board.classList.toggle('selmove', !!(sel.poly && inPoly(sel.poly, ...screenToDoc(e.clientX, e.clientY))));
@@ -330,11 +337,13 @@ function moveRing(e) {
   }
   if (spaceDown || panDrag) { ring.classList.remove('on'); return; }
   const L = activeLayer();
-  const size = ui.tool === 'erase' ? ui.eraser : (L ? L.params.size : lastParams[ui.brush].size);
+  const size = ui.tool === 'erase' ? ui.eraser : MODS[ui.tool] ? ui.mods[ui.tool].size : (L ? L.params.size : lastParams[ui.brush].size);
   const d = Math.max(4, size * cssW * view.z / doc.w);
   ring.style.width = ring.style.height = d + 'px';
   ring.style.transform = `translate(${e.clientX - d / 2}px, ${e.clientY - d / 2}px)`;
   ring.classList.toggle('erase', ui.tool === 'erase');
+  ring.classList.toggle('flatten', ui.tool === 'flatten');
+  ring.classList.toggle('roll', ui.tool === 'roll');
   ring.classList.add('on');
   board.classList.add('nocursor');
 }
@@ -458,6 +467,43 @@ function deleteSel() {
   toast('Selection deleted', { label: 'Undo', fn: undo });
 }
 
+/* Join: point at a stroke of the active layer to see it; a click unmerges it (it stacks, lying on what it
+   touched) or merges a stacked one back. Only strokes that touch something drawn before them offer either,
+   since one that touches nothing looks the same both ways. */
+const jtip = $('#jtip');
+let joinKey = '';
+function joinFind(e) {
+  const L = activeLayer();
+  if (!L || !L.visible || !L.strokes.length) return null;
+  const [x, y] = screenToDoc(e.clientX, e.clientY), i = strokeAt(L, x, y);
+  return i >= 0 && pileInfo(L).touch[i] ? { L, i, st: L.strokes[i] } : null;
+}
+function joinShow(hit, e) {
+  const key = hit ? `${hit.L.id}:${hit.i}:${!!hit.st.stack}:${hit.L.strokes.length}` : '';
+  if (key !== joinKey) {
+    joinKey = key;
+    selg.innerHTML = hit ? `<path class="join" d="${strokeShape(hit.L, hit.i)}"/>` : '';
+    if (hit) jtip.textContent = hit.st.stack ? 'Merge' : 'Unmerge';
+    jtip.classList.toggle('on', !!hit);
+  }
+  if (hit && e) jtip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 16}px)`;
+}
+function joinClear() { if (joinKey) { joinKey = ''; selg.innerHTML = ''; jtip.classList.remove('on'); } }
+function joinTap(e) {
+  const hit = joinFind(e);
+  if (!hit) { joinShow(null); return; }
+  const { L, i, st } = hit;
+  mutate(() => {
+    const n = { ...st };
+    if (st.stack) delete n.stack; else n.stack = true;
+    L.strokes[i] = n;                  // a new stroke object, so the snapshot undo restores keeps the old one
+    dirty.add(L.id);
+  });
+  gcTargets();                         // a pile merged away frees its field
+  joinShow(joinFind(e), e);
+  request();
+}
+
 addEventListener('keydown', e => {
   if (e.target instanceof Element && e.target.matches('input[type=text], textarea, [contenteditable]')) return;
   const mod = e.metaKey || e.ctrlKey;
@@ -469,19 +515,23 @@ addEventListener('keydown', e => {
   if (k === '[' || k === ']') {
     const f = k === ']' ? 1.15 : 1 / 1.15;
     if (ui.tool === 'erase') ui.eraser = clamp(Math.round(ui.eraser * f), 4, 240);
+    else if (MODS[ui.tool]) ui.mods[ui.tool].size = clamp(Math.round(ui.mods[ui.tool].size * f), 8, 240);
     else { const L = activeLayer(); if (L) setParam(L, 'size', clamp(Math.round(L.params.size * f), 2, 140)); }
     refreshControls(); return;
   }
   if (k === 'b') setTool(!brushTool() ? ui.brush : TOOLS[(TOOLS.indexOf(ui.tool) + 1) % TOOLS.length]);
   else if (k === 'e') setTool(ui.tool === 'erase' ? ui.brush : 'erase');
+  else if (k === 'f') setTool(ui.tool === 'flatten' ? ui.brush : 'flatten');
+  else if (k === 'r') setTool(ui.tool === 'roll' ? ui.brush : 'roll');
   else if (k === '3') setTool(ui.tool === 'view' ? ui.brush : 'view');
   else if (k === 'c' && ui.tool === 'view') setCanvas3d(!ui.canvas3d);
   else if (k === 's') togglePanel();
   else if (k === 'escape') { if (sel.poly) dropSel(); else togglePanel(false); }
   else if (k === 'l') setTool(ui.tool === 'lasso' ? ui.brush : 'lasso');
+  else if (k === 'j') setTool(ui.tool === 'join' ? ui.brush : 'join');
   else if ((k === 'backspace' || k === 'delete') && sel.poly) { e.preventDefault(); deleteSel(); }
   else if (k === '0') fitView();
-  else if (k === 'r' && !three.on) turnBy(e.shiftKey ? -QUARTER : QUARTER);
+  else if (k === 't' && !three.on) turnBy(e.shiftKey ? -QUARTER : QUARTER);
   else if (k === '1') zoomToPct(100);
   else if (k === '=' || k === '+') zoomStep(1);
   else if (k === '-') zoomStep(-1);

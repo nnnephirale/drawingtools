@@ -1,10 +1,17 @@
 /* ════════════════════════════════════════════════════════════════════
    UI
    ════════════════════════════════════════════════════════════════════ */
-const panel = $('#panel'), pbody = $('#pbody');
+/* v2 layout. The dock (bottom centre) holds the tools in the order you reach for them; the context bar right
+   above it carries what the chosen tool needs next; the inspector (right) holds everything you tune less often,
+   grouped into Brush, Layers, Board and Files, with rarely-touched groups folded. Export lives in its own
+   popover off the top bar's one primary button. */
+const panel = $('#panel'), pbody = $('#pbody'), ctxEl = $('#ctx');
 const pane = n => $(`[data-pane="${n}"]`, pbody);
 const toastEl = $('#toast');
-let toastT = 0;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let toastT = 0, lastInput = 'pointer';
+addEventListener('keydown', () => { lastInput = 'key'; }, true);
+addEventListener('pointerdown', () => { lastInput = 'pointer'; }, true);
 function toast(msg, action) {
   toastEl.replaceChildren(h('span', null, msg));
   if (action) toastEl.append(h('button', { type: 'button', onclick: () => { action.fn(); toastEl.classList.remove('on'); } }, action.label));
@@ -14,20 +21,32 @@ function toast(msg, action) {
 function togglePanel(force) {
   const open = force ?? panel.hasAttribute('hidden-state');
   panel.toggleAttribute('hidden-state', !open);
+  $('#btnPanel').setAttribute('aria-pressed', String(open));
   if (open) requestAnimationFrame(refreshSegs);
   save();
 }
+// open the inspector at a tab (from the dock's context bar, the Files button); pressing it again on that tab closes it
+function openTab(name, toggle) {
+  if (toggle && !panel.hasAttribute('hidden-state') && ui.tab === name) { togglePanel(false); return; }
+  showTab(name); togglePanel(true);
+}
 $('#btnPanel').onclick = () => togglePanel();
+$('#btnFiles').onclick = () => openTab('files', true);
 $('#closePanel').onclick = () => togglePanel(false);
 $$('.tab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
 function showTab(name) {
+  if (!pane(name)) name = 'brush';
+  const changed = ui.tab !== name;
   ui.tab = name;
   $$('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
   $$('.pane', pbody).forEach(p => p.classList.toggle('on', p.dataset.pane === name));
-  pbody.scrollTop = 0;
+  if (changed) pbody.scrollTop = 0;
   requestAnimationFrame(refreshSegs);
   save();
 }
+const docName = $('#docName');
+docName.addEventListener('change', () => { if (typeof renameSession === 'function') renameSession(docName.value.trim()); });
+docName.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { if (e.key === 'Escape' && session) docName.value = session.name; docName.blur(); } });
 
 const ballCss = L => L && L.params ? presetBall(L.brush, L.params) : '';
 function presetBall(brush, pr) {
@@ -46,37 +65,32 @@ function presetBall(brush, pr) {
 }
 function updateBalls() {
   for (const b of TOOLS) {
+    const el = $('#ball' + NAMES[b]);
+    if (!el) continue;
     const L = [...doc.layers].reverse().find(l => l.brush === b && l.id === doc.active) || [...doc.layers].reverse().find(l => l.brush === b);
-    $('#ball' + NAMES[b]).style.background = ballCss(L || { brush: b, params: lastParams[b] });
+    el.style.background = ballCss(L || { brush: b, params: lastParams[b] });
   }
+  const mb = $('.mhead .ball');
+  if (mb) mb.style.background = ballCss(activeLayer() || { brush: ui.brush, params: lastParams[ui.brush] });
 }
 function updatePill() {
   const tools = $('#tools');
   let cur = null;
   $$('button', tools).forEach(b => { const on = b.dataset.tool === ui.tool; b.setAttribute('aria-pressed', String(on)); if (on) cur = b; });
-  if (cur && cur.offsetWidth) placeThumb($('.thumb', tools), cur);
-  const chip = (c, tool) => {
-    const b = $(`[data-tool="${tool}"]`, tools);
-    c.classList.toggle('on', ui.tool === tool);
-    if (b.offsetWidth) c.style.left = tools.offsetLeft + b.offsetLeft + b.offsetWidth / 2 + 'px';
-  };
-  chip($('#c3d'), 'view'); chip($('#lchip'), 'lasso');
-  $('#c3d').setAttribute('aria-pressed', String(ui.canvas3d));
-  $$('#lchip [data-scope]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.scope === 'all') === ui.selAll)));
-  $('#ldel').classList.toggle('on', !!sel.poly);
+  const th = $('.thumb', tools);
+  th.style.opacity = cur ? '' : '0';
+  if (cur && cur.offsetWidth) placeThumb(th, cur);
   board.classList.toggle('lasso', ui.tool === 'lasso');
   updateBalls();
+  if (ui.tool === 'lasso' && ctxEl._key !== ctxKey()) renderCtx(false);
 }
-function setCanvas3d(v) { ui.canvas3d = v; updatePill(); request(); save(); }
-$('#c3d').onclick = () => setCanvas3d(!ui.canvas3d);
-$$('#lchip [data-scope]').forEach(b => b.onclick = () => { ui.selAll = b.dataset.scope === 'all'; dropSel(); updatePill(); save(); });
-$('#ldel').onclick = () => deleteSel();
+function setCanvas3d(v) { ui.canvas3d = v; renderCtx(false); request(); save(); }
 // glide the selection thumb; the very first placement lands without motion
 function placeThumb(th, target) {
   const first = !th._placed;
   if (first) th.style.transition = 'none';
   th.style.width = target.offsetWidth + 'px';
-  th.style.transform = `translateX(${target.offsetLeft}px)`;
+  th.style.transform = `translateX(${target.offsetLeft - (th.offsetParent === target.offsetParent ? 0 : 0)}px)`;
   if (first) { th.offsetWidth; th.style.transition = ''; th._placed = true; }
 }
 $$('#tools button').forEach(b => b.onclick = () => setTool(b.dataset.tool));
@@ -85,25 +99,34 @@ $('#redo').onclick = redo;
 
 function setTool(t) {
   if (t !== 'lasso') dropSel();
+  if (t !== 'join') joinClear();
   if (t === 'view') { ui.tool = 'view'; enter3D(); afterChange(); return; }
   exit3D();
-  if (t === 'lasso') { ui.tool = 'lasso'; afterChange(); return; }
-  if (t === 'erase') { ui.tool = 'erase'; }
-  else {
-    ui.tool = t; ui.brush = t;
-    const L = activeLayer();
-    if (!L || L.brush !== t) {
-      if (L && !L.strokes.length) {
-        mutate(() => { L.brush = t; L.params = { ...lastParams[t] }; L.name = newLayer(t).name; });
-      } else {
-        const top = doc.layers[doc.layers.length - 1];
-        if (top && top.brush === t) doc.active = top.id;
-        else mutate(() => { const nl = newLayer(t); doc.layers.push(nl); doc.active = nl.id; });
-      }
-      dirty.add(doc.active);
-    }
-  }
+  if (t === 'lasso' || t === 'erase' || t === 'join' || MODS[t]) { ui.tool = t; afterChange(); return; }
+  // the dock's materials are what the layer you're on is made of: picking one turns it (a new layer is the
+  // Layers tab's New layer)
+  const L = activeLayer();
+  if (L && L.brush !== t && L.strokes.length) { ui.tool = t; turnLayer(L, t); return; }
+  ui.tool = t; ui.brush = t;
+  if (L && L.brush !== t) { mutate(() => { L.brush = t; L.params = { ...lastParams[t] }; L.name = newLayer(t).name; }); dirty.add(L.id); }
   afterChange();
+}
+/* Turning a layer to another material. Strokes are kept as drawn and their shapes (GEOM) carry over, so every
+   outline stays put; the look and form come from what the layer last was in that material, or else that
+   material's current settings. The settings it leaves stay on the layer (L.alt), so turning back is exact. */
+function turnLayer(L, b) {
+  if (!L || L.brush === b) return;
+  mutate(() => {
+    const shape = Object.fromEntries([...GEOM].filter(k => k in L.params).map(k => [k, L.params[k]]));
+    const back = L.alt && L.alt[b];
+    L.alt = { ...(L.alt || {}), [L.brush]: { ...L.params } };
+    L.params = { ...DEF[b], ...(back || lastParams[b]), ...shape };
+    if (new RegExp(`^${NAMES[L.brush]}( \\d+)?$`).test(L.name)) L.name = newLayer(b).name;
+    L.brush = b;
+  });
+  ui.brush = b;
+  if (brushTool()) ui.tool = b;
+  afterChange(); request();
 }
 function setParam(L, k, v) {
   L.params[k] = v;
@@ -119,12 +142,13 @@ function updateEmpty() { $('#empty').classList.toggle('off', doc.layers.some(L =
 const sec = t => h('div', { class: 'sec' }, t);
 const hint = html => h('div', { class: 'hint', html });
 const fmtNum = (v, step, suf = '') => (step >= 1 ? Math.round(v) : v.toFixed(2)) + suf;
+const CHEV = '<svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
 
 function slider(o) {
   const beginEdit = o.hist === false ? () => {} : beginEditDoc, endEdit = o.hist === false ? () => {} : endEditDoc;   // view settings aren't undo steps
   const inp = h('input', { type: 'range', min: o.min, max: o.max, step: o.step, 'aria-label': o.label });
   const b = h('b');
-  const row = h('div', { class: 'ctrl' }, h('span', null, o.label), b, inp);
+  const row = h('div', { class: 'ctrl', title: o.title || null }, h('span', null, o.label), b, inp);
   const upd = () => {
     const v = o.get();
     inp.value = v; b.textContent = fmtNum(v, o.step, o.suf);
@@ -172,12 +196,19 @@ function seg(options, get, set) {
     const cur = String(get());
     let s = null;
     $$('button', el).forEach(b => { const on = b.dataset.v === cur; b.setAttribute('aria-pressed', String(on)); if (on) s = b; });
-    if (s && s.offsetWidth) placeThumb($('.thumb', el), s);
+    const th = $('.thumb', el);
+    th.style.opacity = s ? '' : '0';
+    if (s && s.offsetWidth) placeThumb(th, s);
   };
   el._upd = upd; el.classList.add('segctl');
   return el;
 }
-function refreshSegs() { $$('.segctl').forEach(s => s._upd()); updatePill(); }
+function refreshSegs() {
+  $$('.segctl').forEach(s => s._upd());
+  const tab = $(`.tab[data-tab="${ui.tab}"]`);
+  if (tab && tab.offsetWidth) placeThumb($('.tabs .thumb'), tab);
+  updatePill();
+}
 function refreshControls() { $$('.ctrl, .row.color').forEach(c => c._upd && c._upd()); refreshSegs(); }
 function colorRow(label, get, set) {
   const ci = h('input', { type: 'color', 'aria-label': label });
@@ -205,6 +236,21 @@ function toggleRow(label, get, set) {
   cb.onchange = () => { set(cb.checked); save(); };
   return h('div', { class: 'row tog' }, cb, h('label', { for: id }, label));
 }
+// a disclosure group: open state is remembered per group
+function group(key, title, kids, open = true) {
+  const isOpen = ui.open[key] ?? open;
+  const g = h('div', { class: 'grp' + (isOpen ? '' : ' closed') });
+  const head = h('button', { type: 'button', class: 'ghead', 'aria-expanded': String(isOpen), html: CHEV.replace('i chev', 'i') + `<span>${title}</span>` });
+  head.onclick = () => {
+    const now = g.classList.toggle('closed');
+    g.classList.toggle('open', !now);
+    head.setAttribute('aria-expanded', String(!now));
+    ui.open[key] = !now; save();
+    if (!now) requestAnimationFrame(refreshSegs);
+  };
+  g.append(head, h('div', { class: 'gbody' }, ...kids.flat().filter(Boolean)));
+  return g;
+}
 
 const SYM_ICONS = {
   off: 'Off',
@@ -213,6 +259,92 @@ const SYM_ICONS = {
   xy: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18" stroke-dasharray="2 2.5"/><circle cx="7.5" cy="7.5" r="1.3"/><circle cx="16.5" cy="7.5" r="1.3"/><circle cx="7.5" cy="16.5" r="1.3"/><circle cx="16.5" cy="16.5" r="1.3"/></svg>',
   r6: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.2"/><path d="M12 4v4M12 16v4M5.1 8l3.4 2M15.5 14l3.4 2M5.1 16l3.4-2M15.5 10l3.4-2"/></svg>',
 };
+const KEYS_HINT = '<kbd>B</kbd> next clay or stone · <kbd>F</kbd> flatten · <kbd>R</kbd> roll · <kbd>E</kbd> erase · <kbd>L</kbd> select · <kbd>3</kbd> 3D · <kbd>[</kbd> <kbd>]</kbd> size · <kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo · hold <kbd>Space</kbd> to pan · <kbd>⌘</kbd>+scroll to zoom · <kbd>T</kbd> turn the board · <kbd>S</kbd> inspector';
+
+// a brush's presets as balls of the material, the one in use ringed; a picked one sets the active layer
+function presetBalls(brush, L) {
+  const box = h('div', { class: 'pballs' });
+  for (const pr of PRESETS[brush]) {
+    box.append(h('button', { type: 'button', class: 'pb', title: pr.name, 'data-name': pr.name, onclick: () => applyPreset(brush, pr) },
+      h('span', { class: 'ball', style: `background:${presetBall(brush, pr)}` })));
+  }
+  return box;
+}
+function applyPreset(brush, pr) {
+  const L = activeLayer();
+  if (!L) return;
+  mutate(() => { const { name, ...vals } = pr; Object.assign(L.params, vals, { preset: name }); Object.assign(lastParams[brush], vals, { preset: name }); });
+  request(); renderPanel(); updateBalls();
+}
+
+/* The context bar: what the chosen tool needs next, right above the dock. Rebuilt on every panel render; it
+   only animates (a short fade and width glide) when the tool itself changed by pointer, never on a key press. */
+const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly, ui.canvas3d].join('|');
+function layerChip(prefix) {
+  const L = activeLayer();
+  if (!L) return null;
+  return h('button', { type: 'button', class: 'cbtn', title: 'The layer this acts on · open Layers', onclick: () => openTab('layers') },
+    h('span', { class: 'ball', style: `background:${ballCss(L)}` }), h('span', { class: 'nm' }, (prefix ? prefix + ' ' : '') + L.name), h('span', { html: CHEV }));
+}
+function renderCtx(anim) {
+  const L = activeLayer(), t = ui.tool, items = [];
+  if (t === 'view') {
+    items.push(
+      h('button', { type: 'button', class: 'cbtn ctog', 'aria-pressed': String(ui.canvas3d), title: 'Canvas under the drawing (C)', onclick: () => setCanvas3d(!ui.canvas3d) }, h('i'), 'Canvas'),
+      slider({ label: 'Depth', min: .3, max: 1.2, step: .05, suf: '×', hist: false, get: () => ui.depth, set: v => { ui.depth = v; request(); save(); } }),
+      h('span', { class: 'csep' }),
+      h('button', { type: 'button', class: 'cbtn', title: 'A closed 120 mm tile for 3D printing', onclick: () => exportModel('stl') }, 'STL'),
+      h('button', { type: 'button', class: 'cbtn', title: 'Keeps the colours, for Blender or any 3D viewer', onclick: () => exportModel('glb') }, 'GLB'));
+  } else if (t === 'lasso') {
+    const s = seg([['all', 'All layers'], ['layer', 'This layer']], () => ui.selAll ? 'all' : 'layer', v => { ui.selAll = v === 'all'; dropSel(); save(); });
+    items.push(s);
+    if (sel.poly) items.push(h('button', { type: 'button', class: 'cbtn', title: 'Delete the selection (⌫)', onclick: () => deleteSel(),
+      html: '<svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>Delete' }));
+    else items.push(h('span', { class: 'chint' }, isTouchUI ? 'Circle to select · tap for everything' : 'Circle to select · click for everything'));
+  } else if (t === 'join') {
+    items.push(h('span', { class: 'chint' }, isTouchUI ? 'Tap a stroke to unmerge it, or merge it back' : 'Point at a stroke · click to unmerge it, or merge it back'),
+      h('span', { class: 'csep' }), layerChip());
+  } else if (t === 'erase') {
+    items.push(slider({ label: 'Size', min: 4, max: 240, step: 1, hist: false, get: () => ui.eraser, set: v => { ui.eraser = v; save(); } }),
+      h('span', { class: 'csep' }), layerChip('Cuts'));
+  } else if (MODS[t]) {
+    const m = ui.mods[t];
+    items.push(
+      slider({ label: 'Size', min: 8, max: 240, step: 1, hist: false, get: () => m.size, set: v => { m.size = v; save(); } }),
+      slider({ label: 'Strength', min: 10, max: 100, step: 5, suf: '%', hist: false, title: 'How much one pass does. Go over it again, or hold still, to press further.',
+        get: () => Math.round(m.k * 100), set: v => { m.k = v / 100; save(); } }),
+      h('span', { class: 'csep' }), layerChip(t === 'flatten' ? 'Presses' : 'Rolls'));
+  } else {
+    const brush = L ? L.brush : ui.brush, P = L ? L.params : lastParams[brush];
+    const ci = h('input', { type: 'color', 'aria-label': 'Colour' });
+    const sw = h('label', { class: 'swatch', title: 'Any colour' }, ci);
+    const colKey = brush === 'metal' ? 'c1' : 'color';
+    sw.style.background = P[colKey]; ci.value = String(P[colKey]).toLowerCase();
+    ci.addEventListener('input', () => { if (!L) return; beginEdit(); setParam(L, colKey, ci.value.toUpperCase()); sw.style.background = ci.value; updateBalls(); refreshControls(); });
+    ci.addEventListener('change', endEdit); ci.addEventListener('blur', endEdit);
+    const how = seg([['merge', 'Merge', 'Fuses into what it touches'], ['stack', 'Stack', 'Lies on top as its own piece']], () => ui.stack ? 'stack' : 'merge',
+      v => { ui.stack = v === 'stack'; save(); });
+    how.title = 'Hold ⌥ while drawing to switch for one stroke';
+    items.push(presetBalls(brush, L), sw, h('span', { class: 'csep' }), how, h('span', { class: 'csep' }),
+      slider({ label: 'Size', min: 2, max: 140, step: 1, get: () => (activeLayer() ? activeLayer().params : lastParams[brush]).size,
+        set: v => { const A = activeLayer(); if (A) setParam(A, 'size', v); else lastParams[brush].size = v; } }),
+      h('button', { type: 'button', class: 'cbtn', title: 'Finish, form and stroke feel', onclick: () => openTab('brush'),
+        html: '<svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Adjust' }));
+  }
+  const key = ctxKey(), toolChanged = ctxEl._tool !== undefined && ctxEl._tool !== t;   // never on first paint
+  const w0 = ctxEl.offsetWidth;
+  const inner = h('div', { class: 'ctxin' }, ...items.filter(Boolean));
+  ctxEl.replaceChildren(inner);
+  ctxEl.classList.toggle('empty', !items.length);
+  ctxEl._key = key; ctxEl._tool = t;
+  requestAnimationFrame(() => $$('.segctl', ctxEl).forEach(s => s._upd()));
+  markPresets();
+  if (anim !== false && toolChanged && lastInput === 'pointer' && !reduceMotion && w0) {
+    const w1 = ctxEl.offsetWidth;
+    if (w1 !== w0) ctxEl.animate([{ width: w0 + 'px' }, { width: w1 + 'px' }], { duration: 280, easing: 'cubic-bezier(0.16,1,0.3,1)' });
+    inner.animate([{ opacity: 0, transform: 'translateY(3px)', filter: 'blur(2px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 220, easing: 'cubic-bezier(0.23,1,0.32,1)' });
+  }
+}
 
 function renderPanel() {
   const L = activeLayer();
@@ -221,193 +353,186 @@ function renderPanel() {
   const set = (k) => v => { if (L) setParam(L, k, v); else { lastParams[brush][k] = v; } updateBalls(); };
   const ps = d => slider({ label: d[1], min: d[2], max: d[3], step: d[4], suf: d[5], get: () => (L ? L.params : lastParams[brush])[d[0]], set: set(d[0]) });
 
-  // Brush
+  // Brush: the active layer's material first (what you came to tune), how the stroke behaves folded below
   const bp = pane('brush'); bp.replaceChildren();
-  $('.tab[data-tab="brush"]').textContent = ui.tool === 'view' ? 'View' : 'Brush';
-  if (ui.tool === 'view') bp.append(...viewControls());
-  else {
-    if (ui.tool === 'lasso') {
-      bp.append(sec('Lasso'), hint(isTouchUI
-        ? 'Circle something to select it, then drag it anywhere, off the board too: nothing is lost there. Tap to select everything, tap again to let go. A cut closes round, like the liquid it is.'
-        : 'Circle something to select it, then drag it anywhere, off the board too: nothing is lost there. Click to select everything, click again to let go · <kbd>⌫</kbd> deletes · <kbd>Esc</kbd> lets go · <kbd>L</kbd> back to the brush.'));
-    }
-    if (ui.tool === 'erase') {
-      bp.append(sec('Eraser'),
-        slider({ label: 'Size', min: 4, max: 240, step: 1, get: () => ui.eraser, set: v => { ui.eraser = v; save(); } }),
-        hint(`Cuts ${L ? L.name : 'the active layer'}. The cut edge stays rounded.`));
-    }
-    bp.append(sec(`${NAMES[brush]} stroke`),
-      ...[['size', 'Size', 2, 140, 1], ['pressure', 'Pressure', 0, 1, .01], ['speed', 'Speed', 0, 1, .01], ['tilt', 'Tilt', 0, 1, .01]].map(ps),
-      sec('Flow'),
-      ...[['merge', 'Merge', 0, 1, .01], ['pool', 'Pooling', 0, 2, .01], ['vary', 'Wobble', 0, 1, .01], ['smooth', 'Smoothing', 0, 1, .01]].map(ps),
-    );
-    const taper = ps(['taper', 'Taper', .2, 3, .01]);
-    taper.hidden = P.end !== 'wedge';
-    bp.append(sec('Ends'),
-      seg([['drop', 'Drop'], ['wedge', 'Wedge']], () => (L ? L.params : lastParams[brush]).end, v => { beginEdit(); set('end')(v); endEdit(); taper.hidden = v !== 'wedge'; }),
-      taper);
-    bp.append(sec('Mirror'),
-      seg(Object.keys(SYM_ICONS).map(k => [k, SYM_ICONS[k], { off: 'No mirror', x: 'Left / right', y: 'Top / bottom', xy: 'Four quarters', r6: 'Six-way radial' }[k]]),
-        () => ui.sym, v => { ui.sym = v; updateGuides(); save(); }),
-      hint('Pressure comes from Apple Pencil and drawing tablets, and from a Force Touch trackpad in Safari. A mouse has no pressure sensor, so speed and pauses do the work: slow down to swell, hold still to pool.'),
-      sec('Shapes'),
-      toggleRow('Hold to snap', () => ui.snap, v => ui.snap = v),
-      hint('Hold the pen still at the end of a stroke and a nearly straight one becomes a line, an even curve an arc, a closed loop a circle. Keep holding and move to adjust it. Strokes that are neither still pool.'));
-
-  }
-  // Surface
-  const sp = pane('surface'); sp.replaceChildren();
-  const presets = PRESETS[brush];
-  const mats = h('div', { class: 'mats' });
-  for (const pr of presets) {
-    mats.append(h('button', { type: 'button', class: 'mat', 'data-name': pr.name, onclick: () => {
-      if (!L) return;
-      mutate(() => { const { name, ...vals } = pr; Object.assign(L.params, vals, { preset: name }); Object.assign(lastParams[brush], vals, { preset: name }); });
-      request(); renderPanel(); updateBalls();
-    } }, h('span', { class: 'ball', style: `background:${presetBall(brush, pr)}` }), h('span', null, pr.name)));
-  }
-  sp.append(sec('Material'), mats);
+  if (ui.tool === 'view') bp.append(group('view', '3D view', [hint(isTouchUI
+    ? 'Drag to turn the drawing, all the way round. Pinch to zoom, two fingers to move it. Fit returns to the starting angle. Turn Canvas off and each stroke becomes a whole object with an underside.'
+    : 'Drag or scroll to turn · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. Turn Canvas off and each stroke becomes a whole object with an underside.')]));
+  bp.append(h('div', { class: 'mhead' }, h('span', { class: 'ball', style: `background:${ballCss(L || { brush, params: P })}` }),
+    h('div', { class: 't' }, h('b', null, P.preset || NAMES[brush]), h('small', null, `${NAMES[brush]}${L ? ' · ' + L.name : ''}`))));
+  let finish;
   if (brush === 'metal') {
-    sp.append(sec('Palette'),
-      colorRow('Shadow', () => P.c0, set('c0')), colorRow('Midtone', () => P.c1, set('c1')), colorRow('Highlight', () => P.c2, set('c2')),
-      sec('Reflection'),
-      ...[['sky', 'Top', 0, 1, .01], ['rim', 'Edge tone', 0, 1, .01], ['contrast', 'Contrast', .4, 2, .01], ['brk', 'Banding', 0, 1, .01]].map(ps),
-      sec('Finish'),
-      ...[['shine', 'Shine', 0, 2, .01], ['grain', 'Grain', 0, 1, .01], ['rough', 'Ripple', 0, 1, .01], ['iri', 'Iridescence', 0, 1, .01]].map(ps));
+    finish = [colorRow('Shadow', () => P.c0, set('c0')), colorRow('Midtone', () => P.c1, set('c1')), colorRow('Highlight', () => P.c2, set('c2')),
+      ...[['sky', 'Top', 0, 1, .01], ['rim', 'Edge tone', 0, 1, .01], ['contrast', 'Contrast', .4, 2, .01], ['brk', 'Banding', 0, 1, .01],
+        ['shine', 'Shine', 0, 2, .01], ['grain', 'Grain', 0, 1, .01], ['rough', 'Ripple', 0, 1, .01], ['iri', 'Iridescence', 0, 1, .01]].map(ps)];
   } else if (brush === 'stone') {
-    sp.append(sec('Colour'), colorRow('Stone', () => P.color, set('color')),
-      sec('Texture'),
-      ...[['pits', 'Pits', 0, 1, .01], ['facets', 'Facets', 0, 1, .01], ['grit', 'Grit', 0, 1, .01], ['scale', 'Scale', .3, 3, .01], ['relief', 'Relief', 0, 2, .01]].map(ps),
-      sec('Finish'),
-      ...[['gloss', 'Gloss', 0, 1, .01], ['shine', 'Shine', 0, 2, .01]].map(ps));
+    finish = [colorRow('Colour', () => P.color, set('color')),
+      ...[['pits', 'Pits', 0, 1, .01], ['facets', 'Facets', 0, 1, .01], ['grit', 'Grit', 0, 1, .01], ['scale', 'Scale', .3, 3, .01], ['relief', 'Relief', 0, 2, .01],
+        ['gloss', 'Gloss', 0, 1, .01], ['shine', 'Shine', 0, 2, .01]].map(ps)];
   } else if (brush === 'clay') {
-    sp.append(sec('Colour'), colorRow('Clay', () => P.color, set('color')),
-      sec('Finish'),
-      ...[['gloss', 'Sheen', 0, 1, .01], ['grain', 'Texture', 0, 1, .01], ['glow', 'Glow', 0, 1, .01]].map(ps));
+    finish = [colorRow('Colour', () => P.color, set('color')), ...[['gloss', 'Sheen', 0, 1, .01], ['grain', 'Texture', 0, 1, .01], ['glow', 'Glow', 0, 1, .01]].map(ps)];
   } else {
-    sp.append(sec('Colour'), colorRow('Glaze', () => P.color, set('color')),
-      sec('Finish'),
-      ...[['gloss', 'Gloss', 0, 1, .01], ['shine', 'Shine', 0, 2, .01], ['brk', 'Break', 0, 1, .01], ['speckle', 'Speckle', 0, 1, .01], ['grain', 'Grain', 0, 1, .01]].map(ps));
+    finish = [colorRow('Colour', () => P.color, set('color')),
+      ...[['gloss', 'Gloss', 0, 1, .01], ['shine', 'Shine', 0, 2, .01], ['brk', 'Break', 0, 1, .01], ['speckle', 'Speckle', 0, 1, .01], ['grain', 'Grain', 0, 1, .01]].map(ps)];
   }
-  sp.append(sec('Form'), ...[['vol', 'Volume', .2, 2.5, .01], ['edge', 'Edge', 2, brush === 'clay' ? 160 : 80, 1]].map(ps),
-    ...(brush === 'clay' ? [ps(['pipe', 'Bulge', 0, 2.5, .01])] : []), sec('Light'));
-  if (brush === 'clay' || doc.light.shadows) sp.append(hint(`Lit by the board's light, set in <b>Canvas → Light</b>${brush === 'clay' ? '' : ' while shadows are on'}.`));
-  else sp.append(...[['light', 'Light', 0, 360, 1, '°'], ['shadow', 'Shadow', 0, 1, .01]].map(ps));
-  markPresets();
+  if (!TOOLS.includes(brush)) finish.unshift(h('div', { class: 'mats' }, ...PRESETS[brush].map(pr => h('button', { type: 'button', class: 'mat', 'data-name': pr.name, onclick: () => applyPreset(brush, pr) },
+    h('span', { class: 'ball', style: `background:${presetBall(brush, pr)}` }), h('span', null, pr.name)))));
+  bp.append(group('finish', 'Colour and finish', finish));
+  const form = [...[['vol', 'Volume', .2, 2.5, .01], ['edge', 'Edge', 2, brush === 'clay' ? 160 : 80, 1]].map(ps), ...(brush === 'clay' ? [ps(['pipe', 'Bulge', 0, 2.5, .01])] : [])];
+  if (brush === 'clay' || doc.light.shadows) form.push(hint(`Lit by the board's light, in <b>Board → Light</b>${brush === 'clay' ? '' : ' while shadows are on'}.`));
+  else form.push(...[['light', 'Light', 0, 360, 1, '°'], ['shadow', 'Shadow', 0, 1, .01]].map(ps));
+  bp.append(group('form', 'Form', form));
+  bp.append(group('stroke', 'Stroke', [
+    ...[['size', 'Size', 2, 140, 1], ['pressure', 'Pressure', 0, 1, .01], ['speed', 'Speed', 0, 1, .01], ['tilt', 'Tilt', 0, 1, .01]].map(ps),
+    hint(isTouchUI ? 'Pressure and tilt come from Apple Pencil.' : 'With a mouse, speed stands in for pressure: slow down to swell, move briskly to thin, pause to pool.')], false));
+  const taper = ps(['taper', 'Taper', .2, 3, .01]);
+  taper.hidden = P.end !== 'wedge';
+  bp.append(group('flow', 'Flow and ends', [
+    ...[['merge', 'Merge', 0, 1, .01], ['pool', 'Pooling', 0, 2, .01], ['vary', 'Wobble', 0, 1, .01], ['smooth', 'Smoothing', 0, 1, .01]].map(ps),
+    seg([['drop', 'Drop ends'], ['wedge', 'Wedge ends']], () => (L ? L.params : lastParams[brush]).end, v => { beginEdit(); set('end')(v); endEdit(); taper.hidden = v !== 'wedge'; }),
+    taper], false));
+  bp.append(group('mirror', 'Mirror and snap', [
+    seg(Object.keys(SYM_ICONS).map(k => [k, SYM_ICONS[k], { off: 'No mirror', x: 'Left / right', y: 'Top / bottom', xy: 'Four quarters', r6: 'Six-way radial' }[k]]),
+      () => ui.sym, v => { ui.sym = v; updateGuides(); save(); }),
+    toggleRow('Hold to snap', () => ui.snap, v => ui.snap = v),
+    hint('Hold still at the end of a stroke: nearly straight becomes a line, an even curve an arc, a closed loop a circle. Keep holding and move to adjust it.')], false));
 
-  // Canvas
-  const cp = pane('canvas'); cp.replaceChildren();
-  cp.append(sec('Layers'), h('div', { class: 'layers', id: 'layers' }),
-    h('div', { class: 'btnrow' },
-      h('button', { type: 'button', class: 'btn', onclick: () => { mutate(() => { const nl = newLayer(ui.brush); doc.layers.push(nl); doc.active = nl.id; }); if (ui.tool === 'erase') ui.tool = ui.brush; afterChange(); } }, `New ${NAMES[ui.brush].toLowerCase()} layer`)));
-  cp.append(sec('Artboard'),
-    seg(BOARDS.map(b => [b[0], b[0]]), () => (BOARDS.find(b => b[1] === doc.w && b[2] === doc.h) || [''])[0], v => {
-      const b = BOARDS.find(x => x[0] === v);
-      mutate(() => { resizeDoc(b[1], b[2]); doc.bgImage = null; });
-      afterChange();
-    }));
+  // Layers
+  const lp = pane('layers'); lp.replaceChildren();
+  lp.append(h('div', { class: 'layers', id: 'layers' }),
+    h('div', { class: 'btnrow', style: 'margin-top:6px' },
+      h('button', { type: 'button', class: 'btn primary', onclick: () => { mutate(() => { const nl = newLayer(ui.brush); doc.layers.push(nl); doc.active = nl.id; }); if (!brushTool()) ui.tool = ui.brush; afterChange(); } }, 'New layer')),
+    hint('Tap a name twice to rename it. Swipe a row to duplicate it.'),
+    group('clear', 'Clear', [h('div', { class: 'btnrow' },
+      h('button', { type: 'button', class: 'btn quiet', onclick: clearLayer }, 'Clear layer'),
+      h('button', { type: 'button', class: 'btn quiet', onclick: clearAll }, 'Clear all'))], false));
+
+  // Board: the paper you draw on and the light over it
+  const cp = pane('board'); cp.replaceChildren();
   const bgs = h('div', { class: 'bgs' });
   for (const [name, val] of BGS) {
     bgs.append(h('button', { type: 'button', title: name, class: val === 'none' ? 'clr' : null, style: val === 'none' ? null : `background:${val}`,
       'aria-pressed': String(doc.bg === val && !doc.bgImage), onclick: () => { mutate(() => { doc.bg = val; doc.bgImage = null; }); afterChange(); } }));
   }
-  cp.append(sec('Background'), bgs);
-  if (doc.bg !== 'none') cp.append(colorRow('Colour', () => doc.bg, v => { doc.bg = v; doc.bgImage = null; markBgs(); request(); }));
-  if (doc.bg !== 'none' || doc.bgImage) cp.append(seg([['plain', 'Plain'], ['paper', 'Paper'], ['folded', 'Folded']], () => doc.light.paper,
-    v => { mutate(() => { doc.light.paper = v; }); request(); }));
-  cp.append(h('div', { class: 'btnrow' },
-    h('button', { type: 'button', class: 'btn', onclick: () => $('#file').click() }, doc.bgImage ? 'Replace image' : 'Draw on an image'),
-    doc.bgImage ? h('button', { type: 'button', class: 'btn', onclick: () => { mutate(() => { doc.bgImage = null; }); afterChange(); } }, 'Remove image') : null));
+  cp.append(
+    sec('Paper'), bgs,
+    doc.bg !== 'none' ? colorRow('Colour', () => doc.bg, v => { doc.bg = v; doc.bgImage = null; markBgs(); request(); }) : null,
+    doc.bg !== 'none' || doc.bgImage ? seg([['plain', 'Plain'], ['paper', 'Paper'], ['folded', 'Folded']], () => doc.light.paper,
+      v => { mutate(() => { doc.light.paper = v; }); request(); }) : null,
+    h('div', { class: 'btnrow' },
+      h('button', { type: 'button', class: 'btn', onclick: () => $('#file').click() }, doc.bgImage ? 'Replace image' : 'Draw on an image'),
+      doc.bgImage ? h('button', { type: 'button', class: 'btn', onclick: () => { mutate(() => { doc.bgImage = null; }); afterChange(); } }, 'Remove image') : null));
   // the board's light: one key light and the sky, shared by every layer
   const lset = k => v => { doc.light[k] = v; request(); };
-  cp.append(sec('Light'),
+  cp.append(group('light', 'Light', [
     toggleRow('Shadows', () => doc.light.shadows, v => { mutate(() => { doc.light.shadows = v; }); afterChange(); }),
     slider({ label: 'Direction', min: 0, max: 360, step: 1, suf: '°', get: () => doc.light.angle, set: lset('angle') }),
     slider({ label: 'Height', min: 8, max: 80, step: 1, suf: '°', get: () => doc.light.height, set: lset('height') }),
     slider({ label: 'Softness', min: 0, max: 1, step: .01, get: () => doc.light.soft, set: lset('soft') }),
-    slider({ label: 'Fill', min: 0, max: 1, step: .01, get: () => doc.light.fill, set: lset('fill') }));
-  if (doc.light.shadows) cp.append(
-    toggleRow('Shadows in preview', () => ui.previewShadows, v => { ui.previewShadows = v; request(); }),
-    hint('Turn off to keep drawing smooth on a slower device. Contact shading stays, and exports always include the shadows.'));
-  cp.append(sec('Export'),
-    seg([['1', '1×'], ['2', '2×'], ['3', '3×'], ['4', '4×']], () => ui.exp.scale, v => { ui.exp.scale = +v; save(); }),
-    toggleRow('Transparent background', () => ui.exp.transparent, v => ui.exp.transparent = v),
-    toggleRow('Crop to drawing', () => ui.exp.crop, v => ui.exp.crop = v),
-    h('div', { class: 'btnrow' }, h('button', { type: 'button', class: 'btn primary', onclick: exportPNG }, 'Export PNG')),
-    sec('Reset'),
-    h('div', { class: 'btnrow' },
-      h('button', { type: 'button', class: 'btn quiet', onclick: clearLayer }, 'Clear layer'),
-      h('button', { type: 'button', class: 'btn quiet', onclick: clearAll }, 'Clear all')),
-    hint(isTouchUI
-      ? 'Two-finger tap to undo, three-finger tap to redo. Pinch to zoom. Once a Pencil touches the screen, fingers only navigate.'
-      : '<kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo · <kbd>[</kbd> <kbd>]</kbd> size · <kbd>B</kbd> next brush · <kbd>E</kbd> eraser · hold <kbd>Space</kbd> to pan · <kbd>⌘</kbd>+scroll to zoom · <kbd>S</kbd> panel'));
+    slider({ label: 'Fill', min: 0, max: 1, step: .01, get: () => doc.light.fill, set: lset('fill') }),
+    doc.light.shadows ? toggleRow('Shadows while drawing', () => ui.previewShadows, v => { ui.previewShadows = v; request(); }) : null,
+    doc.light.shadows ? hint('Off keeps drawing smooth on a slower device. Exports always include the shadows.') : null]));
+  cp.append(group('keys', 'Keys', [hint(isTouchUI
+    ? 'Two-finger tap to undo, three-finger tap to redo. Pinch to zoom. Once a Pencil touches the screen, fingers only navigate.'
+    : KEYS_HINT)], false));
   renderLayers();
   renderSessions();
+  renderCtx();
   showTab(ui.tab);
 }
 const thumbURL = new WeakMap();
 const urlOf = b => { let u = thumbURL.get(b); if (!u) { u = URL.createObjectURL(b); thumbURL.set(b, u); } return u; };
 function when(t) {
   const d = Date.now() - t;
-  if (d < 6e4) return 'just now';
+  if (d < 6e4) return 'Just now';
   if (d < 36e5) return Math.round(d / 6e4) + ' min ago';
   const dt = new Date(t), hm = dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  if (dt.toDateString() === new Date().toDateString()) return 'today ' + hm;
+  if (dt.toDateString() === new Date().toDateString()) return 'Today ' + hm;
   return dt.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + hm;
 }
+// Files: every drawing as an image-first card; the open one's name is the title in the top bar
 function renderSessions() {
-  const sp = pane('sessions');
+  if (document.activeElement !== docName) docName.value = session ? session.name : 'Untitled';
+  docName.disabled = !session;
+  const sp = pane('files');
   if (!sp) return;
-  if (sp.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // don't yank a rename
   sp.replaceChildren();
-  if (isLab || !DB.ok || !session) { sp.append(hint('Sessions need browser storage, which is turned off here.')); return; }
-  const nm = h('input', { type: 'text', class: 'sname', spellcheck: 'false', 'aria-label': 'Session name' });
-  nm.value = session.name;
-  nm.addEventListener('change', () => renameSession(nm.value));
-  nm.addEventListener('keydown', e => { if (e.key === 'Enter') nm.blur(); });
+  if (isLab || !DB.ok || !session) { sp.append(hint('Drawings need browser storage, which is turned off here.')); return; }
   const grid = h('div', { class: 'sess' });
   for (const m of sessions) {
     grid.append(h('div', { class: 'scard', role: 'button', tabindex: '0', 'aria-current': String(m.id === session.id),
         onclick: () => openSession(m.id), onkeydown: e => { if (e.key === 'Enter') openSession(m.id); } },
       h('div', { class: 'sthumb' }, m.thumb ? h('img', { src: urlOf(m.thumb), alt: '' }) : null),
       h('div', { class: 'smeta' }, h('span', { class: 'nm' }, m.name), h('small', null, when(m.updated))),
-      h('button', { type: 'button', class: 'sdel', title: 'Delete session', html: ICON.del, onclick: e => { e.stopPropagation(); deleteSession(m.id); } })));
+      h('button', { type: 'button', class: 'sdel', title: 'Delete drawing', html: ICON.del, onclick: e => { e.stopPropagation(); deleteSession(m.id); } })));
   }
-  sp.append(sec('This session'), h('div', { class: 'row' }, h('span', { class: 'lab' }, 'Name'), nm),
-    h('div', { class: 'btnrow' }, h('button', { type: 'button', class: 'btn primary', onclick: newSession }, 'New session')),
-    sec('Saved'), grid,
-    sec('Backup'),
-    h('div', { class: 'btnrow' },
-      h('button', { type: 'button', class: 'btn', onclick: saveSessionFile }, 'Save to Files'),
-      h('button', { type: 'button', class: 'btn', onclick: () => $('#sessFile').click() }, 'Open file')),
-    hint('Sessions save as you draw and stay on this device. Saving to Files keeps a copy outside the app.'));
+  sp.append(h('div', { class: 'btnrow', style: 'padding-top:4px' }, h('button', { type: 'button', class: 'btn primary', onclick: newSession }, 'New drawing')),
+    sec('Drawings'), grid,
+    group('backup', 'Backup', [
+      h('div', { class: 'btnrow' },
+        h('button', { type: 'button', class: 'btn', onclick: saveSessionFile }, 'Save to Files'),
+        h('button', { type: 'button', class: 'btn', onclick: () => $('#sessFile').click() }, 'Open file')),
+      hint('Drawings save as you go and stay on this device. Saving to Files keeps a copy outside the app.')], false));
 }
 $('#sessFile').onchange = e => { if (e.target.files[0]) openSessionFile(e.target.files[0]); e.target.value = ''; };
 function markPresets() {
   const L = activeLayer();
-  $$('.mat').forEach(b => b.setAttribute('aria-pressed', String(!!L && L.params.preset === b.dataset.name)));
+  $$('.mat, .pb').forEach(b => b.setAttribute('aria-pressed', String(!!L && L.params.preset === b.dataset.name)));
 }
-// pick light or dark glass from what actually sits behind the panel: the board's tone (colour, or a photo's
-// average) weighted by how much of the panel the board covers; the rest is the near-white page
-const imgLum = new WeakMap();
-function lumOfImage(cv) {
-  if (imgLum.has(cv)) return imgLum.get(cv);
+
+/* Export: a popover off the top bar's primary button, growing from it. A picture of the drawing first (the
+   usual reason to be here), then the model files. In 3D, the picture is of the view as it stands. */
+const expBtn = $('#btnExport'), expMenu = $('#expMenu');
+function renderExport() {
+  const done = fn => () => { closeExport(); fn(); };
+  const kids = ui.tool === 'view'
+    ? [sec('Picture'), h('div', { class: 'btnrow' }, h('button', { type: 'button', class: 'btn primary', onclick: done(export3DPNG) }, 'PNG of this view'))]
+    : [sec('Picture'),
+      seg([['1', '1×'], ['2', '2×'], ['3', '3×'], ['4', '4×']], () => ui.exp.scale, v => { ui.exp.scale = +v; save(); }),
+      toggleRow('Transparent background', () => ui.exp.transparent, v => ui.exp.transparent = v),
+      toggleRow('Crop to the drawing', () => ui.exp.crop, v => ui.exp.crop = v),
+      h('div', { class: 'btnrow' }, h('button', { type: 'button', class: 'btn primary', onclick: done(exportPNG) }, 'Export PNG'))];
+  kids.push(sec('Model'),
+    h('div', { class: 'btnrow' },
+      h('button', { type: 'button', class: 'btn', onclick: done(() => exportModel('stl')) }, 'STL'),
+      h('button', { type: 'button', class: 'btn', onclick: done(() => exportModel('glb')) }, 'GLB')),
+    hint('STL is a closed 120 mm tile for 3D printing. GLB keeps the colours, for Blender or any 3D viewer.'));
+  expMenu.replaceChildren(...kids);
+  requestAnimationFrame(() => $$('.segctl', expMenu).forEach(s => s._upd()));
+}
+function openExport() { renderExport(); expMenu.classList.add('on'); expBtn.setAttribute('aria-expanded', 'true'); }
+function closeExport() { expMenu.classList.remove('on'); expBtn.setAttribute('aria-expanded', 'false'); }
+expBtn.onclick = () => expMenu.classList.contains('on') ? closeExport() : openExport();
+addEventListener('pointerdown', e => { if (expMenu.classList.contains('on') && !e.target.closest('.expwrap')) closeExport(); }, true);
+addEventListener('keydown', e => { if (e.key === 'Escape' && expMenu.classList.contains('on')) { e.stopImmediatePropagation(); closeExport(); } }, true);
+const imgAvg = new WeakMap();
+// a picture's average colour (sRGB 0–1): what the page takes beyond a photo, and its tone for the glass
+function avgOfImage(cv) {
+  if (imgAvg.has(cv)) return imgAvg.get(cv);
   const c = document.createElement('canvas'); c.width = c.height = 8;
   const x = c.getContext('2d'); x.drawImage(cv, 0, 0, 8, 8);
-  const d = x.getImageData(0, 0, 8, 8).data; let sum = 0;
-  for (let i = 0; i < d.length; i += 4) sum += (.2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]) / 255;
-  const v = sum / 64; imgLum.set(cv, v); return v;
+  const d = x.getImageData(0, 0, 8, 8).data, sum = [0, 0, 0];
+  for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k] / 255 / 64;
+  imgAvg.set(cv, sum); return sum;
 }
+const lumOfImage = cv => (c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2])(avgOfImage(cv));
+// the colour of open paper, which the page and the 3D ground take so nothing shows where the board ends; null when clear
+const pageRgb = () => doc.bgImage ? avgOfImage(doc.bgImage) : doc.bg === 'none' ? null : hexRgb(doc.bg);
+let pageKey = '';
+function paintPage() {
+  const c = pageRgb(), key = c ? c.join() : 'clear';
+  if (key === pageKey) return;
+  pageKey = key;
+  document.body.classList.toggle('clear', !c);
+  document.body.classList.toggle('ondark', !!c && .2126 * c[0] + .7152 * c[1] + .0722 * c[2] < .5);    // the name and hints sit on the paper itself
+  document.body.style.background = c ? `rgb(${c.map(v => Math.round(v * 255)).join(',')})` : '';
+}
+// light or dark glass from what sits behind the panel: with no edges that's always the board's tone
+// (its colour, or a photo's average)
 function updateGlass() {
+  paintPage();
   const boardLum = doc.bgImage ? lumOfImage(doc.bgImage) : doc.bg === 'none' ? .95 : (c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2])(hexRgb(doc.bg));
-  // the panel's layout box, not its animated one, so a sliding-in panel already knows what it will sit over
-  const o = panel.offsetParent ? panel.offsetParent.getBoundingClientRect() : { left: 0, top: 0 };
-  const p = { left: o.left + panel.offsetLeft, top: o.top + panel.offsetTop, width: panel.offsetWidth, height: panel.offsetHeight };
-  p.right = p.left + p.width; p.bottom = p.top + p.height;
-  const b = board.getBoundingClientRect();
-  const ox = Math.max(0, Math.min(p.right, b.right) - Math.max(p.left, b.left)), oy = Math.max(0, Math.min(p.bottom, b.bottom) - Math.max(p.top, b.top));
-  const cover = p.width && p.height ? ox * oy / (p.width * p.height) : 0;
-  panel.classList.toggle('dark', lerp(.96, boardLum, cover) < .5);
+  panel.classList.toggle('dark', boardLum < .5);
 }
 function markBgs() { $$('.bgs button').forEach((b, i) => b.setAttribute('aria-pressed', String(BGS[i][1] === doc.bg && !doc.bgImage))); updateGlass(); }
 
@@ -550,13 +675,12 @@ function resizeDoc(w, hgt) {
     }
   }
   doc.w = w; doc.h = hgt;
-  view.z = 1; fit(); updateResolution();
+  view.z = view.zw = 1; fit(); updateResolution();
 }
 function updateGuides() {
   const g = $('#guides');
   g.setAttribute('viewBox', `0 0 ${doc.w} ${doc.h}`);
   $('#selg').setAttribute('viewBox', `0 0 ${doc.w} ${doc.h}`);
-  board.classList.toggle('clear', doc.bg === 'none' && !doc.bgImage);
   updateGlass();
   const cx = doc.w / 2, cy = doc.h / 2, R = Math.hypot(doc.w, doc.h);
   const lines = [];

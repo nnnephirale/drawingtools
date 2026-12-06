@@ -188,3 +188,279 @@ piping: pressing for longer just adds to the rounded bulbous feeling, not terrac
   of a cell of slack, since its straight edges run a little past a curving outline), and that sliver is shaded
   as the side. On the canvas nothing changed. Left: a faint stitched seam where the outline curves tightest
   (stroke ends), and a slight grid-scale waver when zoomed far in.
+
+## Round 16: v2, a UI overhaul with Flatten and Roll (4 Dec 2026)
+Her brief: an Apple / Josh Puckett / Emil Kowalski feel, no monospace, separate Flatten and Roll tools, tools
+tuned for a mouse on a computer (not too intense, not dull) rather than for Pencil pressure, Clay and Stone kept
+as the brushes, and a layout where the next thing you'd press is always near the last.
+- **Type.** The system font (SF Pro on a Mac) at 13px everywhere you read or press, 12px for secondary text and
+  group labels, 11px for the corner readout. Sentence case, no tracked capitals. Numbers are tabular figures of
+  the same face. IBM Plex Mono is gone (the Google Fonts link with it), which overrides the creative-tool-ui
+  kit noted at the top of this file. Neutral greys replace the warm ones; buttons, fields and segments are pills.
+- **The dock** (bottom centre) is ordered by intent: a material (Clay, Stone) | the hands that shape it
+  (Flatten, Roll, Erase) | moving and looking (Select, 3D) | undo, redo. Slip leaves the dock as Metal did; Slip
+  layers still render, and selecting one shows its presets in the inspector.
+- **The context bar** sits right above the dock and changes with the tool, so the next press is a few pixels
+  away: a brush shows its presets as balls, any colour, Size and Adjust (which opens the inspector at Brush);
+  Flatten and Roll show Size, Strength and the layer they act on (a chip that opens Layers); Erase its size and
+  layer; Select the scope and Delete; 3D the Canvas toggle, Depth, STL and GLB. It glides to its new width and
+  fades in with a 2px blur when the tool changes by pointer, and doesn't animate at all for a key press.
+- **The inspector** has four tabs: Brush (the active layer's material first: colour and finish, form; then
+  stroke, flow and ends, mirror and snap folded away), Layers, Board (size, paper, light, keys) and Files (the
+  drawings as image-first cards). Folded groups remember their state. It sits under the top bar, so the button
+  that opens it never moves, and with it open Fit frames the board in the space beside it (zoomed or panned, art
+  still slides under the glass, as in round 4).
+- **The top bar:** a Files button and the drawing's name (it reads as a title and is a field when pressed) on
+  the left; zoom, draw on an image, **Export** (the one primary button, its options in a popover that grows from
+  it: PNG with scale, transparent, crop; or a PNG of the 3D view; and STL / GLB) and the inspector on the right.
+- **Flatten** presses material down: lower, a little wider, with a flat top, like a thumb on a ball of clay.
+  **Roll** rolls it between the palms: slimmer and taller, round all the way over. Both are strokes on the layer
+  like the eraser's (`st.mod`, with their own size and strength), so they're undoable and every slider still
+  retunes the material they touched. Going over it again presses further; holding still presses deeper.
+  - How: the field gains a fourth channel, density × form (.5 as drawn). A Flatten or Roll stroke lays a soft
+    mask and `FS_MOD` reshapes what's under it: below the ridge it bends the density with a power curve that
+    keeps the ridge and moves only the outline (width × 1/√p), and it pulls form towards 0 (flat) or 1 (round).
+    The height reads form as a bevel: flattened, the bevel shrinks to as little as 22% for a low, flat top;
+    rolled, it grows to the full radius. Material drawn later mixes in at its own weight, so fresh clay on top
+    of flattened clay is round again.
+  - Measured on a 30px clay rope, at full strength: Flatten 15 → 8 → 5 high and 30 → 37 → 43 wide over two
+    passes; Roll 15 → 17 → 20 high and 30 → 23 → 17 wide. Roll after Flatten brings it back. Strength starts at
+    60%, since one pass at 50% barely showed.
+  - In 3D and export, the board-edge closure used to cap every height at the Edge bevel, which hid Roll on
+    stone (Edge 11). The cap is now the larger of Edge and the rolled bevel, so nothing that was there before
+    changes.
+- **Mouse feel** (new strokes only, marked `st.m`; older strokes build exactly as before). A mouse has no
+  pressure, so speed stands in for it at half the brush's Pressure setting: slow to brisk now swings the width
+  about 26% where it swung 7%, which read as a flat ribbon. Strokes land a little thinner over the first 90 ms,
+  as a pen does. Pooling waits for 170 ms of stillness (was 90) and grows a third slower: a mouse hesitates at
+  every corner, and each of those had been leaving a blob.
+- **Keys:** F Flatten, R Roll (turning the board moved to T / ⇧T), E Erase, L Select, B next brush, 3 for 3D,
+  [ ] size for whichever tool is in hand.
+- **Checked:** the previous build and this one render the same drawing pixel for pixel (0 of 7.68M channels
+  differ, with shadows on and off); STL watertight and outward with Flatten and Roll strokes in it; GLB valid;
+  3D 6.6 ms at the default view, 15.8 ms zoomed in, on the Mac.
+
+## Round 17: no edges (4 Dec 2026)
+
+The board stopped being a sheet on a desk. The drawing still has a size (it's what exports, at least 1600×1200),
+but on screen there's no edge to it: everything the panel, dock and top bar don't cover is paper.
+
+- **Cover, not contain.** The stage is the whole window and the board is laid out to cover it, centred, so a
+  4:3 drawing in a 16:10 window loses a little top and bottom. Fit means "covering", and it's the furthest
+  out the view goes. This replaces round 4's floating artboard and the round-16 rule that shrank the stage
+  beside the open inspector; the panel and dock now float over the drawing.
+- **The clamp keeps the window covered.** Zoom stops at the cover, pans stop at the board's ends, and a turn
+  zooms in just enough to keep the corners filled (`zMin(r)`: the window's extent along the turned board's
+  axes). The clamp works on the window's centre in the board's own frame, so it's exact at any angle. The
+  zoom last asked for is kept (`view.zw`), so turning back upright gives it back instead of staying zoomed in.
+  Scrolling pans at every zoom now, since there's always more board than window except at fit.
+- **The page is the paper.** Open paper renders as exactly the board colour (the lit background divides by
+  the open light), so the page behind the board takes that colour (`paintPage`), or a photo's average, or the
+  checker for a clear board. A glide mid-turn or the way into 3D, which can briefly uncover the window, shows
+  no seam. No shadow or radius on the board any more.
+- **Words on the paper follow its tone.** The drawing's name, its size line and the empty hint now sit on the
+  drawing itself, so on dark paper they turn light. The inspector's glass is simply the board's tone.
+- **New drawings take the window's shape**, at least 1600 on the long side and 1200 on the short
+  (1440×900 → 1920×1200). The Board → Size picker is gone; a photo still sets the size to its own. The test
+  demo stays 1600×1200.
+- **3D: a floor that never ends.** The slab lost its sides; the frame is cleared to the page colour, and the
+  board's top face is that colour too, so the relief stands on flat ground to the horizon. No drop shadow on
+  the canvas. Only a photo shows its edges, being a picture. 3D opens on zoom .8 of the whole drawing as it
+  would fit the window, rather than of the (larger) covering board. The printed base (`SLAB`) is export-only.
+- **Checked:** at 1440×900 and 1024×768 the window's corners land exactly on the board's edges at fit, after
+  a quarter turn (zoom 1.33) and back (zoom 1), and panned into a corner; zooming out stops at fit; a mouse
+  stroke lands where the pointer is; close-up still kicks in at 400%. The 2D render path is untouched.
+  STL watertight and outward, GLB valid. 3D at 1440×900 (2880×1800 px): 10.4 ms at zoom .5, 22 ms at 1.4
+  with the canvas on: a covering window is simply more relief in view.
+
+## Round 18: clay that rounds out (4 Dec 2026)
+
+Reference: orse.ooo's red clay on folded green paper, where every held blob and leaf has real dimension.
+A long press with clay used to end as a broad disc with a flat top, as if pressed under glass.
+
+- **Why it flattened.** Clay's height past a lone bead's ridge came from `dome()`, which eased towards a
+  ceiling (Bulge radii above the bead). A held pool is one big gaussian of piled density, so most of it sat
+  at that ceiling: a plateau. The pool also kept spreading for 8 s, so it got wider while its height stalled.
+- **The dome now keeps the bead's own curve.** A lone bead is `B·sqrt(1 + u)` with `u = ln(R/uA)/lnA`; past the
+  ridge it carries on as `B·sqrt(1 + u + 0.8·Bulge·u²)`. Same slope at the joint (no crease), and since `u`
+  falls with the square of the distance across a gaussian pool, the top is round all the way over.
+- **A held pool rounds out and stops** (the user's call: a limit to how far each dome expands). Its radius and
+  weight now approach a limit, `1 − e^(−t/1.4 s)`, instead of growing with t^0.7 for 8 s: about 2.3× the
+  line's radius, reached by ~4 s. Measured at size 30: 1.5 s → 64 px tall, 4 s → 82, 8 s and 20 s → 85 tall
+  and ~155 px across (was 112 tall and ~190 across at 8 s, flat on top).
+- **3D and export.** Clay's board-edge cap now applies only within a bevel's width of the board's edge, so a tall
+  mound isn't cut flat at the Edge value in 3D; stone and slip keep their cap exactly. The export's height
+  range for clay doubled and the shadow reach accounts for taller clay.
+- Existing clay drawings change: their long holds come out smaller and rounder. Stone and slip are untouched.
+- Not done yet: a stroke laid over another still fuses into one surface (density adds, height follows it), so
+  a scribbled fill is still level on top and crossings rise only ~30%. Real stroke-on-stroke stacking, the way
+  orse's branches lie on each other, needs each stroke's height added on top of what's below.
+- **Checked:** A/B on the same drawing against the previous dome; STL watertight and outward; GLB valid.
+
+
+## Round 19: merge or stack, per stroke (4 Dec 2026)
+
+Merging (strokes fuse into one body) and stacking (a stroke lies on top as its own piece, like orse's clay
+branches) suit different moments, so each stroke now carries which it does, and either can be changed later.
+
+- **The flag.** A stroke is merged unless it has `stack: true`. Every stroke drawn before this round is merged,
+  so old drawings render bit-identically (checked: 2D with and without scene light, and export heights).
+- **Piles.** In drawing order, a stacked stroke starts a new pile on top; a merged stroke joins the highest pile
+  it touches (pile 0 if none). So what's drawn onto a stacked coil afterwards fuses with that coil, not with what's
+  under it. Erase, Flatten and Roll reach every pile begun before them. Touching is tested on thinned stamps in a
+  48 px grid, kept per layer and extended as strokes arrive (`pileInfo` in `27-piles.js`).
+- **Drawn like layers.** Each pile is a view of its layer (`Object.create(L)` with its own id) drawn over the piles
+  before it, everywhere a layer is: 2D compositing, the scene light (each pile stands on the heights below, casts
+  and takes shadows), the 3D stack, PNG, STL and GLB. Pile 0 is the layer's own field. The others get fields only
+  the size of their part of the board: `uRect` places stamps into that rect, `uFRect` makes `F3` read it (zero
+  means the whole board, the old path). In 3D a pile is drawn as 16×16-cell patches over its part, skipping
+  patches none of its stamps reach, and its stack height is a copy of only that part.
+- **3D stacks are cached** until a field, the depth or a layer's form changes, so turning the view doesn't redo
+  them; a layer's heights are summed only under the piles above it. This also helps old multi-layer drawings.
+- **Controls.** A Merge | Stack switch sits in the brush's context bar; holding ⌥ while drawing flips it for that
+  stroke. The Join tool (J, in the dock after Select) shows the stroke under the pointer and offers Unmerge
+  (it becomes stacked) or Merge (back into what it touches); a click does it, undoable. Only strokes that touch
+  something drawn before them offer either, since one that touches nothing looks the same both ways.
+- **Cost.** One stacked pile adds ~1 ms to a 3D frame. 2D compositing with 40 overlapping stacked dabs: 7.9 ms
+  (4.3 merged). 3D with 40: moving frames 15 ms canvas on (24 off), the settled full-size frame ~22 ms; 12 piles:
+  9.6 ms moving. 3D cost grows with the area the piles cover, since each pile is its own surface.
+- **Limits.** Which pile a stroke joins is decided when it's placed; moving it later (lasso) doesn't re-join it.
+  The grey specks along rims with the canvas off are the existing seam, on merged strokes too.
+- **Checked:** stacking in 2D, 3D (canvas on and off) and export; live preview matches the committed result for
+  stacked, merged-into-a-pile and erase strokes; Join and the switch with real pointer input; undo and redo;
+  lasso moves; STL watertight and outward; GLB valid.
+
+## Round 20: a held pen stays smooth (4 Dec 2026)
+
+Holding the pen still on a computer made the cursor and everything else stutter. With scene light on, a held
+stroke ran at 20–30 fps on the demo board (frame gaps p50 33 ms, p90 50 ms), and much worse on boards with many
+layers. The CPU side was tiny (~0.4 ms); the GPU was redoing the whole board every frame for a change the size
+of a brush. Every frame now redoes only the box the stroke has reached, and the result is bit-identical to a
+full redraw (checked mid-stroke, pixel for pixel, for clay, stone, stack, merge-into-a-pile, erase, a long drag,
+drawing under other layers, shadows off, and the zoomed close-up).
+
+- **The live field** (`renderLive`): after a stroke's first frame, T.live and the mask targets are redrawn only
+  inside `liveBox`, the stamps' reach so far. `liveFrom` says what T.live was laid from; when that changes (another
+  pile, a rebuild, a resize) the frame is drawn whole.
+- **The scene light** (`sceneRedo`): the first frame keeps the heights and colours as they stood under the drawn
+  view (`sceneKeep`). Later frames lay that back over the box, grown by twice the widest blur a base reads, and
+  add the views from the drawn one up there alone. The light is redone in the box plus a shadow's reach away
+  from the light. Views above with no material near the box are skipped: they would lay nothing there, and the
+  composite only reads a layer's base where it has material.
+- **Mip levels** (`mipBox`): each view regenerated the full mip chain of the heights (~1.2 ms a view). Inside the
+  redo, only the part of each level the box reaches is redone, with a bilinear read at each texel's centre, which
+  matches this GPU's `generateMipmap` bit for bit (odd sizes too, checked on both buffers).
+- **The screen** (`compositeScreen`): composited into `SCR` and copied to the canvas, so a frame can redraw only
+  the stroke's box (grown by a layer's bevel and drop-shadow reach) and the box the light changed. A changed
+  view, setting or full scene rebuild draws the frame whole.
+- **Now:** demo board, held 3 s: p50 16.7 ms, max 17.7 ms with shadows on or off. 13 layers, held on the bottom
+  one: GPU ~12–14 ms a frame (was ~80), p50 16.7 ms. The redo costs ~1 ms per layer whose material overlaps the
+  stroke, since each pass still loads and stores the whole buffer on Apple GPUs.
+- **Still whole:** the first frame of a stroke and the frame after it ends (the scene is rebuilt once at each),
+  so a press and a release can each drop a frame on a heavy board.
+
+## Round 21: zoom out to the whole drawing, crop marks at its corners (6 Dec 2026)
+
+Round 17 stopped zooming out at the cover, so a drawing shaped unlike the window (a 1600×1200 one on a wide
+screen stopped at ~139%) could never be seen whole: its top and bottom stayed off-screen.
+
+- **Zoom out goes to the whole drawing**, turned as it is, with a 36 px margin (`zMin`, `CROP_ROOM`). Fit is
+  still the cover. Past it the page carries on in the board's colour (`paintPage`), so there's more paper
+  rather than a sheet on a desk. A turn no longer zooms in to hide the corners.
+- **Crop marks** say where the drawing ends: each edge carried on past its corner as a hairline, 6 px out and
+  18 px long on screen at any zoom, like a print's trim marks (`drawCrop`, an SVG in the board so it glides and
+  turns with it). Ink at .32 on light paper, white at .4 on dark. Hidden in 3D, never exported. At the cover
+  they sit just outside the window, so they only appear once zoomed out.
+- Strokes still end at the drawing's edge: one started on the paper beyond is cut flat there.
+- **Layers:** the button reads "New layer". It still takes the brush in use.
+- **Checked** at 1500×800 with the 1600×1200 demo: zoom out stops at 61% with all four marks on screen (94% at
+  the cover before), a 22.5° turn, dark paper, 3D and back.
+- **Turn a layer's material.** The dock's Clay and Stone are what the layer you're on is made of: picking one
+  turns it (`turnLayer`), and a layer of the other material comes from New layer. (They used to jump to, or start,
+  a layer of that material, which read as the switch doing nothing.) The
+  strokes and their shape settings (GEOM, clay's Bulge included, kept though stone shows no slider for it) carry
+  over, so every outline stays put: the field is bit-identical either way. Look and form (colour, finish,
+  volume, edge) come from what the layer last was in that material, or else that material's current settings.
+  The settings it leaves are kept on the layer (`L.alt`, saved with the drawing), so turning back is exact
+  (checked: same params, same screen). Undoable. A default name follows the material ("Clay" → "Stone 2").
+- **Shadows no longer jump at pen-down and release.** While drawing, the shadow march used 24 steps instead of
+  40, so every shadow on screen shifted when a stroke began and shifted back when it ended; it showed most with
+  Flatten and Roll, which reshape what's already lit. It now uses 40 throughout: the light is redone only in
+  the stroke's box (Round 20), so it costs nothing measurable. Live and committed now match pixel for pixel
+  with shadows on, and Flatten/Roll held or dragged run at p50 16.7 ms, p90 under 18 ms.
+
+## Round 22: joins that don't show (6 Dec 2026)
+
+Erasing a gap and drawing across it, or carrying a line on from where it ended, left a lump or a crease at
+every joint (density up to 2.2× the body). Strokes add, so a new end laid its whole weight, and its drop bead, on
+clay that was already there, and the old end kept its bead too. Fixed in the joins themselves, with no Smooth
+tool.
+
+- **A stroke adds only what's missing.** At pen-down the layer's fields are read back once at quarter size
+  (`joinSnap`). Along the first stretch of each end the stroke samples the clay under it and stores, every 2 px,
+  the weight still to add, 1 − R/A (`st.jw0` / `jw1`). The stroke lays that weight, sharpened by its own stamps'
+  blur, so the two sum flat for any edge: a tube's end, an eraser's soft cut, or a thin half-erased stretch. A
+  single fixed ramp (the first try) worked for tube ends and failed on erased edges, which fade far more gently.
+  Where both ends' samples cover the same clay it counts once (min, not product).
+- **An end that runs on from another stroke's end takes that end's bead away** (`st.jb0` / `jb1`: which stroke,
+  which end). The bead is rebuilt from that stroke as it stands and subtracted, so the two cancel exactly.
+- **Starting just past an old end** (a gap up to ~1.2 radii) lays the tube across the gap from that end's last
+  stamp, in place of both beads (`st.jg0` / `jg1`). A mouse stroke's thin first 90 ms is skipped at a joining end.
+- **Unchanged:** strokes drawn along the middle of a line (building up), stacked strokes, masks and mirrored
+  strokes don't join. Strokes saved before this have none of these keys and build exactly as before.
+- **Checked** (clay, size 30, body 3.93): continuing at, 10, 20 and 40 px before, and 2 to 15 px past an old end,
+  ending into one, erase-and-fill twice and erase-and-continue all stay within 3.4–4.5 (before: 5.3–8.8). A full
+  rebuild matches the committed field bit for bit.
+
+## Round 23: drawing over clay smooths it (6 Dec 2026)
+
+Drawing over a joint to tidy it laid a second full stroke on top, so every pass made it more bulbous.
+
+- **A merged stroke that runs mostly over clay (60% of its length or more) and never leaves it at either end
+  levels instead of adding** (`st.lv`, decided from the pen-down read-back like the joins). Its stamps are drawn
+  on their own, and under them the clay is blurred by about the stroke's radius (`FS_BLUR`, two passes) where the
+  stroke covers it. The two then meet as a smooth max (`FS_LEVEL`): creases and hollows fill up to the stroke,
+  ridges and lumps soften, and nothing ends up thicker than the thicker of the two. It's laid over like an
+  eraser stroke (`levelInto` via `maskInto`), in order, worked only inside the stroke's box: three passes there
+  plus one copy.
+- Its ends on clay have no bead, and a mouse stroke starting on clay starts at its early pace, not at rest, so it
+  neither swells nor tapers there. The same goes for joining ends (Round 22).
+- A stroke that starts or ends on clay and then leaves it still joins (Round 22). Crossing a line still fuses
+  by adding, as before. A pass over the middle of a line, back along it from its end, over a joint, or the same
+  line twice: centre density 3.8–4.1 (body 3.93; before, up to 2×), width within the line's own ±3 px.
+- Big pools a thinner stroke passes over get a soft groove where it covered them, like a finger run across a ball.
+- Stack mode lays each stroke on top as its own piece, so a rim shows where each one starts. Levelling only works
+  within merged clay.
+
+## Round 24: erase an end, draw on, no joint (6 Dec 2026)
+
+Her joints came from Merge: erase the end of a line, then draw on again from the cut. Round 22's fade measured
+the clay along the stroke's centre and brought the stroke in as that clay gave out. Along the centre the sum came
+out flat, but an eraser cuts a curved face, so off the centre the two didn't add up and the joint showed as a
+ring. The new stroke also had its own width, so the line stepped in or out where it took over.
+
+- **A stroke that carries straight on from a cut is laid whole and meets the old line per pixel** (`st.lv = 2`).
+  It's the levelling path without the blur: drawn on its own, then laid over like an eraser stroke, the higher of
+  the two winning (`FS_LEVEL` with `uJoin`). The max is soft: each side is weighted by exp(30 R/A), so two equal
+  heights stay that height (no bulge where they overlap) and a crease where one rises past the other rounds off.
+- It reaches back behind its first point along the old line (`backHold`, path in `st.jp0` / `jp1`): the trace
+  re-centres on the old line's ridge every 2 px and turns with it (up to 40 degrees), past the cut's face to where
+  the clay stops rising (an eraser thins it well behind its edge), then 2.5 sigma more, so its own rounded start
+  is buried in full clay before the clay under it gives out. The first version only looked straight back, so a
+  hand-drawn line (curved, at an angle, or a few px off) failed the test and fell back to the fade: still a joint.
+- An end a few px to one side of the old line is eased onto its axis over five radii (`st.jo0` / `jo1`), so the
+  line carries on instead of stepping beside it.
+- At the stroke's last point the reach-back carries on from the walk's last stamp, not from the end point, so
+  there's no gap of up to two stamps (which showed as a pinch when drawing toward the cut).
+- It starts at the old line's width there, read off the same pen-down snapshot (`st.jr0` / `jr1`, where the
+  field crosses 1 either side), and eases into its own over five radii.
+- Only for ends that run on from clay behind them, with no old bead there. An end onto another line's untouched
+  end, or into the side of a line, keeps Round 22's fade.
+- Checked: start at the cut, inside it, 10 px past it, a tap-erased end, a curved line, 10 degrees off, 5 and 8 px
+  to one side, drawing toward the cut, and filling an erased gap. Centre density and curvature
+  along the line match a line drawn in one go; commit and rebuild match.
+
+## Round 25: zoom out further (6 Dec 2026)
+
+- Zoom out now goes on past the whole drawing to a quarter of that size (`ZOOM_OUT` in `zMin`), on more paper,
+  with the crop marks still at its corners. The zoom menu gains 25% where it fits. Fit is still the cover.

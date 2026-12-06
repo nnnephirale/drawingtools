@@ -5,9 +5,12 @@
 // At rx = ry = 0 the board lands exactly where the 2D board sits, so entering and leaving can glide.
 const three = { on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
 const POSE = { rx: -.62, ry: .38, zoom: .8, panX: 0, panY: 0 };
+// the pose 3D opens on: zoom .8 of the whole drawing seen in the window (the 2D board covers it, so is larger)
+const pose0 = () => { const sw = stage.clientWidth || 1, sh = stage.clientHeight || 1;
+  return { ...POSE, zoom: POSE.zoom * Math.min(sw / doc.w, sh / doc.h) / Math.max(sw / doc.w, sh / doc.h) }; };
 const POSE_KEYS = Object.keys(POSE);
 const TILT = 1.45;          // tilt stops short of straight overhead; the turn (ry) goes all the way round
-const SLAB = .025;          // slab thickness, as a fraction of the board's width (also the printed base)
+const SLAB = .025;          // the printed base's thickness, as a fraction of the board's width (export only)
 const FOV = .5;
 const M4 = {
   mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
@@ -60,16 +63,59 @@ function ensureGrid(ppd) {
   gl.bindVertexArray(null);
   return grid = { nx, ny, vao, vb, ib, n: idx.length };
 }
+/* A pile is drawn as patches of PATCH × PATCH cells laid over its own part of the board, on the board's cell
+   lattice, so its vertices fall where the whole grid's would: full rows would make every small pile cost the
+   whole width of the board. */
+const PATCH = 16;
+let patch = null;
+function ensurePatch() {
+  if (patch) return patch;
+  const n = PATCH, uv = new Float32Array((n + 1) * (n + 1) * 2), idx = new Uint32Array(n * n * 6);
+  for (let j = 0, k = 0; j <= n; j++) for (let i = 0; i <= n; i++) { uv[k++] = i / n; uv[k++] = 1 - j / n; }
+  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1;
+    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
+  }
+  const vao = gl.createVertexArray(), vb = gl.createBuffer(), ib = gl.createBuffer();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return patch = { vao, n: idx.length };
+}
+// the patches over a pile's part (uv rect fr): [uUvOff x, y] each, on the grid's lattice, leaving out any
+// that none of its stamps reach (the corners round a dab); kept on the pile until it or the grid changes
+function pilePatches(fr, g, p) {
+  const key = g.nx + 'x' + g.ny + ':' + fr.join(',');
+  if (p.patches && p.patches.key === key) return p.patches.list;
+  const i0 = Math.floor(fr[0] * g.nx) - 1, i1 = Math.ceil((fr[0] + fr[2]) * g.nx) + 1;
+  const j0 = Math.floor((1 - fr[1] - fr[3]) * g.ny) - 1, j1 = Math.ceil((1 - fr[1]) * g.ny) + 1, out = [];
+  const cw = doc.w / g.nx, ch = doc.h / g.ny, pts = p.pts;
+  for (let j = j0; j < j1; j += PATCH) for (let i = i0; i < i1; i += PATCH) {
+    const x0 = (i - 1) * cw, x1 = (i + PATCH + 1) * cw, y0 = (j - 1) * ch, y1 = (j + PATCH + 1) * ch;
+    let hit = !pts.length;
+    for (let m = 0; !hit && m < pts.length; m += 4) {
+      const dx = Math.max(x0 - pts[m], 0, pts[m] - x1), dy = Math.max(y0 - pts[m + 1], 0, pts[m + 1] - y1), e = pts[m + 3] + 4;
+      hit = dx * dx + dy * dy < e * e;
+    }
+    if (hit) out.push([i / g.nx, 1 - (j + PATCH) / g.ny]);
+  }
+  p.patches = { key, list: out };
+  return out;
+}
 // the rows of the grid a layer's strokes can reach (rows are contiguous in the index buffer, so one draw
 // covers them); cached until the layer's strokes or size change
 const rowSpan = new WeakMap();
 function layerRows(L, g) {
-  const key = L.strokes.length + ':' + L.params.size + ':' + g.ny + ':' + doc.h + ':' + (L.ops ? L.ops.length : 0);
+  const P = L.pile;      // a pile: only its own strokes
+  const key = L.strokes.length + ':' + L.params.size + ':' + g.ny + ':' + doc.h + ':' + (L.ops ? L.ops.length : 0) + (P ? ':' + P.keep.size : '');
   let c = rowSpan.get(L);
   if (c && c.key === key) return c;
   let y0 = Infinity, y1 = -Infinity, all = !!(L.ops && L.ops.length);   // moved content can sit anywhere
-  for (const st of L.strokes) {
-    if (st.erase) continue;
+  for (let i = 0; i < L.strokes.length; i++) {
+    const st = L.strokes[i];
+    if (isMask(st) || (P && !P.keep.has(i))) continue;
     if (st.sym && st.sym !== 'off' && st.sym !== 'x') { all = true; break; }
     for (let i = 1; i < st.pts.length; i += 5) { const y = st.pts[i]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   }
@@ -79,20 +125,17 @@ function layerRows(L, g) {
   rowSpan.set(L, c);
   return c;
 }
-// the board as a box: top face at z = 0, four sides down to the slab's thickness
+/* The board's top face at z = 0, with no sides: the ground around it is the clear colour, the same open-paper
+   colour the 2D page takes (pageRgb), so the drawing stands on a flat floor that never ends. Only a photo has
+   edges, the photo's own. The printed base (SLAB) is the model export's, not the view's. */
 let slab = null;
 function ensureSlab() {
-  const W = doc.w, Hh = doc.h, D = -doc.w * SLAB;
+  const W = doc.w, Hh = doc.h;
   if (slab && slab.w === W && slab.h === Hh) return slab;
   if (slab) { gl.deleteVertexArray(slab.vao); gl.deleteBuffer(slab.vb); }
   const v = [];
   const quad = (p, n, uv) => { for (const i of [0, 1, 2, 0, 2, 3]) v.push(...p[i], ...n, ...uv[i]); };
   quad([[0, 0, 0], [W, 0, 0], [W, Hh, 0], [0, Hh, 0]], [0, 0, 1], [[0, 0], [1, 0], [1, 1], [0, 1]]);
-  quad([[0, 0, 0], [W, 0, 0], [W, 0, D], [0, 0, D]], [0, -1, 0], [[0, 0], [1, 0], [1, 0], [0, 0]]);
-  quad([[0, Hh, 0], [W, Hh, 0], [W, Hh, D], [0, Hh, D]], [0, 1, 0], [[0, 1], [1, 1], [1, 1], [0, 1]]);
-  quad([[0, 0, 0], [0, Hh, 0], [0, Hh, D], [0, 0, D]], [-1, 0, 0], [[0, 0], [0, 1], [0, 1], [0, 0]]);
-  quad([[W, 0, 0], [W, Hh, 0], [W, Hh, D], [W, 0, D]], [1, 0, 0], [[1, 0], [1, 1], [1, 1], [1, 0]]);
-  quad([[0, 0, D], [W, 0, D], [W, Hh, D], [0, Hh, D]], [0, 0, -1], [[0, 0], [1, 0], [1, 1], [0, 1]]);
   const vao = gl.createVertexArray(), vb = gl.createBuffer();
   gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
@@ -102,7 +145,7 @@ function ensureSlab() {
   return slab = { w: W, h: Hh, vao, vb, n: v.length / 8 };
 }
 // multisampled colour + depth (the canvas itself has neither), resolved onto the canvas each frame
-let MS = null, stackTs = [];
+let MS = null, stackTs = [], stackAcc = null, stackKey = '';
 function ensureMS(w, hgt) {
   if (MS && MS.w === w && MS.h === hgt) return MS;
   freeMS();
@@ -118,7 +161,7 @@ function ensureMS(w, hgt) {
 }
 function freeMS() {
   if (MS) { gl.deleteFramebuffer(MS.fb); gl.deleteRenderbuffer(MS.c); gl.deleteRenderbuffer(MS.d); freeTarget(MS.lo); MS = null; }
-  stackTs.forEach(freeTarget); stackTs = [];
+  stackTs.forEach(freeTarget); stackTs = []; freeTarget(stackAcc); stackAcc = null; stackKey = '';
 }
 /* What each visible layer stands on: stacks[k] = the summed heights of layers 0..k-1. All built before the
    3D pass, because switching framebuffers in the middle of it makes a tiled GPU (every Apple device) write
@@ -126,15 +169,38 @@ function freeMS() {
    8-bit-only GPUs layers all start from the board. */
 function buildStacks(layers) {
   if (FIELD.scale !== 1 || layers.length < 2) return null;
-  if (stackTs.length && (stackTs[0].w !== T.w || stackTs[0].h !== T.h)) { stackTs.forEach(freeTarget); stackTs = []; }
-  while (stackTs.length < layers.length) stackTs.push(makeTarget(T.w, T.h, FIELD));
-  clearTarget(stackTs[0]);
-  for (let k = 1; k < layers.length; k++) {
-    const L = layers[k - 1];
-    copyInto(stackTs[k - 1], stackTs[k]);
+  // rebuilt only when a field, the depth or a layer's form changed: turning the view reuses them
+  const key = [fieldGen, ui.depth, T.w, T.h, ...layers.map(L => `${L.id}:${L.params.vol}:${L.params.merge}:${L.params.edge}:${L.params.pipe}:${L.brush}`)].join('|');
+  if (key === stackKey && stackTs.length >= layers.length) return stackTs;
+  stackKey = key;
+  // one running sum of the heights so far (stackAcc); each layer or pile gets a copy of it, a pile only of its
+  // part. The first stands on the board (no stack), and a layer's heights are summed only where something
+  // above it will read them: under the piles above, when that's all there is.
+  if (!stackAcc || stackAcc.w !== T.w || stackAcc.h !== T.h) { freeTarget(stackAcc); stackAcc = makeTarget(T.w, T.h, FIELD); }
+  clearTarget(stackAcc);
+  const above = new Array(layers.length).fill(null);
+  for (let k = layers.length - 2, u = null, whole = false; k >= 0; k--) {
+    const fr = fieldOf(layers[k + 1]).tex._fr;
+    if (!fr) whole = true;
+    else u = u ? [Math.min(u[0], fr[0]), Math.min(u[1], fr[1]), Math.max(u[0] + u[2], fr[0] + fr[2]) - Math.min(u[0], fr[0]), Math.max(u[1] + u[3], fr[1] + fr[3]) - Math.min(u[1], fr[1])] : fr;
+    above[k] = whole ? WHOLE : u;
+  }
+  for (let k = 0; k < layers.length; k++) {
+    const L = layers[k], t = fieldOf(L);
+    if (k) {
+      let s = stackTs[k];
+      if (!s || s.w !== t.w || s.h !== t.h) { freeTarget(s); s = stackTs[k] = makeTarget(t.w, t.h, FIELD); }
+      s.tx = t.tx; s.ty = t.ty;
+      gl.disable(gl.SCISSOR_TEST);
+      if (t.rect) blitRect(stackAcc, s, true); else copyInto(stackAcc, s);
+    }
+    if (k === layers.length - 1) break;
+    const fr = t.tex._fr, ab = above[k];
+    if (ab !== WHOLE && !scissorTo(fr ? [Math.max(fr[0], ab[0]), Math.max(fr[1], ab[1]), Math.min(fr[0] + fr[2], ab[0] + ab[2]) - Math.max(fr[0], ab[0]), Math.min(fr[1] + fr[3], ab[1] + ab[3]) - Math.max(fr[1], ab[1])] : ab, 2, T.w, T.h)) continue;
+    if (ab === WHOLE && fr && !scissorTo(fr, 2, T.w, T.h)) continue;
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-    fullscreen(PR.hgt, stackTs[k], u => { hUniforms(u, L, layerTarget(L).tex); gl.uniform1f(u.uK, L.params.vol * ui.depth); gl.uniform1f(u.uEnc, 0); });
-    gl.disable(gl.BLEND);
+    fullscreen(PR.hgt, stackAcc, u => { hUniforms(u, L, t.tex); gl.uniform1f(u.uK, L.params.vol * ui.depth); gl.uniform1f(u.uEnc, 0); });
+    gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
   }
   return stackTs;
 }
@@ -143,11 +209,13 @@ function buildStacks(layers) {
 function render3D(out, scale = 1) {
   const W = out ? out.w : canvas.width, Hh = out ? out.h : canvas.height;
   const w = Math.round(W * scale), hgt = Math.round(Hh * scale);
-  const layers = doc.layers.filter(L => L.visible && L.strokes.length);
+  const layers = doc.layers.filter(L => L.visible && L.strokes.length).flatMap(viewsOf);    // each pile stands on what's under it
   const ms = ensureMS(W, Hh), cam = camera3D(W, Hh), g = ensureGrid(cam.ppd), stacks = buildStacks(layers);
   gl.bindFramebuffer(gl.FRAMEBUFFER, ms.fb); gl.viewport(0, 0, w, hgt);
   gl.colorMask(true, true, true, true); gl.depthMask(true);
-  gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const pc = pageRgb();
+  if (pc) gl.clearColor(pc[0], pc[1], pc[2], 1); else gl.clearColor(0, 0, 0, 0);
+  gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND);
   const key = cam.toObj(lightDir(120));
   if (ui.canvas3d && (doc.bgImage || doc.bg !== 'none')) {
@@ -169,17 +237,28 @@ function render3D(out, scale = 1) {
   gl.uniformMatrix4fv(u.uMVP, false, cam.mvp);
   gl.uniform1f(u.uDepth, ui.depth);
   gl.uniform1f(u.uRound, ui.canvas3d ? 0 : 1); gl.uniform1f(u.uCell, doc.w / g.nx);
-  gl.bindVertexArray(g.vao);
+  // which layer each view belongs to: a layer's piles share its lift, plus a hair each so they never z-fight
+  let li = -1; const lay = layers.map(L => (!L.pile || !L.pile.k ? ++li : li));
+  const pt = ensurePatch(), parts = layers.map(L => { const fr = fieldOf(L).tex._fr; return fr ? pilePatches(fr, g, L.pile) : null; });
   for (const pass of [0, 1]) {
     gl.uniform1i(u.uPass, pass);
     if (pass) { gl.colorMask(true, true, true, true); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
     else { gl.colorMask(false, false, false, false); gl.depthMask(true); gl.disable(gl.BLEND); }
     for (const [i, L] of layers.entries()) {
-      layerUniforms(u, L, layerTarget(L).tex, T.w, T.h);      // the light stays put in the room while the drawing turns
-      bindTex(1, stacks ? stacks[i].tex : null); gl.uniform1i(u.uStack, 1); gl.uniform1i(u.uHasStack, stacks ? 1 : 0);
+      layerUniforms(u, L, fieldOf(L).tex, T.w, T.h);      // the light stays put in the room while the drawing turns
+      bindTex(1, stacks && i ? stacks[i].tex : null); gl.uniform1i(u.uStack, 1); gl.uniform1i(u.uHasStack, stacks && i ? 1 : 0);
       // on the canvas, soft edges are lifted clear of what's under them; off it, the two halves meet at the rim
-      gl.uniform1f(u.uLift, ui.canvas3d ? .6 + .3 * (i + 1) : .03 * (i + 1));
+      gl.uniform1f(u.uLift, ui.canvas3d ? .6 + .3 * (lay[i] + 1) + .04 * (L.pile ? L.pile.k : 0) : .03 * (lay[i] + 1) + .004 * (L.pile ? L.pile.k : 0));
+      if (parts[i]) {
+        gl.bindVertexArray(pt.vao); gl.uniform2f(u.uUvScale, PATCH / g.nx, PATCH / g.ny);
+        for (const side of sides) {
+          gl.uniform1f(u.uSide, side);
+          for (const o of parts[i]) { gl.uniform2f(u.uUvOff, o[0], o[1]); gl.drawElements(gl.TRIANGLES, pt.n, gl.UNSIGNED_INT, 0); }
+        }
+        continue;
+      }
       const rows = layerRows(L, g);
+      gl.bindVertexArray(g.vao); gl.uniform2f(u.uUvOff, 0, 0); gl.uniform2f(u.uUvScale, 1, 1);
       if (rows.count) for (const side of sides) { gl.uniform1f(u.uSide, side); gl.drawElements(gl.TRIANGLES, rows.count, gl.UNSIGNED_INT, rows.offset); }
     }
   }
@@ -239,7 +318,7 @@ function enter3D() {
   board.classList.add('three'); board.classList.remove('nocursor', 'grab'); ring.classList.remove('on');
   zq('fit').setAttribute('aria-pressed', 'false');
   size3D();
-  animate3D(POSE);
+  animate3D(pose0());
 }
 function exit3D() {
   if (!three.on || three.leaving) return;

@@ -65,7 +65,9 @@ const DEF = {
 };
 const GEOM = new Set(['size', 'pressure', 'speed', 'tilt', 'vary', 'merge', 'pool', 'smooth', 'end', 'taper', 'pipe']);
 const BRUSHES = ['slip', 'metal', 'stone', 'clay'];
-const TOOLS = ['slip', 'stone', 'clay'];      // brushes offered in the pill; Metal is retired until a better one, but old Metal layers still render
+const TOOLS = ['clay', 'stone'];      // brushes offered in the dock (v2: Slip and Metal are retired from it, but their layers still render and stay editable)
+// shaping tools: a stroke of one reshapes the active layer's material (FS_MOD), like the eraser cuts it
+const MODS = { flatten: 'flat', roll: 'roll' };
 const NAMES = { slip: 'Slip', metal: 'Metal', stone: 'Stone', clay: 'Clay' };
 const PRESETS = { slip: SLIP_PRESETS, metal: METAL_PRESETS, stone: STONE_PRESETS, clay: CLAY_PRESETS };
 const BGS = [['Paper', '#F4F2EE'], ['Stone', '#E2DFD8'], ['Sand', '#CDBFAD'], ['Sage', '#7F9A7E'], ['Slate', '#6F747B'], ['Ink', '#161616'], ['Clear', 'none']];
@@ -73,7 +75,6 @@ const BGS = [['Paper', '#F4F2EE'], ['Stone', '#E2DFD8'], ['Sand', '#CDBFAD'], ['
    drawings from before scene light keep the look they were made with until it's turned on. */
 const LIGHT_DEF = { shadows: true, angle: 135, height: 38, soft: .45, fill: .32, shade: 1, paper: 'paper' };
 const LIGHT_OLD = { ...LIGHT_DEF, shadows: false, paper: 'plain' };
-const BOARDS = [['4:3', 1600, 1200], ['1:1', 1400, 1400], ['3:4', 1200, 1600], ['16:9', 1920, 1080], ['9:16', 1080, 1920]];
 const mergeA = m => lerp(4.5, 1.32, clamp(m, 0, 1));    // field peak / threshold. Lower peak = longer tails = more fusing
 const ERASE_A = 2.2;
 

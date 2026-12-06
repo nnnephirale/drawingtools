@@ -1,20 +1,24 @@
-/* Layout: one artboard centred in a stage, quiet frosted chrome floating around it (creative-tool-ui kit). */
+/* v2: the system's own type (SF Pro on Apple devices), 13px like a Mac inspector, neutral greys, pills.
+   One type scale: 13 for everything you read or press, 12 for secondary text and section labels, 11 for the
+   corner readout. Numbers use tabular figures of the same face, never a monospace. */
 :root{
-  --page-a:#fcfcfb; --page-b:#f2f1ee;
-  --ink:#1c1b19; --ink-2:#6b6862; --ink-3:#a3a09a;
-  --panel:rgba(252,251,249,0.93);
-  --line:rgba(0,0,0,0.055); --line-2:rgba(0,0,0,0.10);
-  --fillbg:#f1efeb; --fillfg:#e2dfd8; --card:#ffffff;
+  --page-a:#f7f7f7; --page-b:#f0f0f0;
+  --ink:#171717; --ink-2:#3f3f3f; --ink-3:#8b8b8b; --ink-4:#b3b3b3;
+  --glass:rgba(255,255,255,.74);
+  --line:rgba(0,0,0,.06); --line-2:rgba(0,0,0,.1);
+  --chip:#f1f1f1; --chip-h:#ebebeb; --btn:#ebebeb; --btn-h:#e1e1e1; --fill:#e3e3e3; --card:#ffffff;
   --white:#ffffff;
-  --danger:#c0787c;
-  --toast:rgba(28,27,25,.92);
+  --toast:rgba(23,23,23,.9);
   --ease:cubic-bezier(0.16,1,0.3,1);
-  --r:20px; --rail:306px;
+  --ease-out:cubic-bezier(0.23,1,0.32,1);
+  --float:0 0 0 .5px rgba(0,0,0,.07),0 1px 2px rgba(0,0,0,.04),0 10px 28px -10px rgba(0,0,0,.16);
+  --float-h:0 0 0 .5px rgba(0,0,0,.08),0 2px 4px rgba(0,0,0,.05),0 16px 36px -12px rgba(0,0,0,.2);
+  --r:22px; --rail:304px; --top:56px;
   --safe-b:env(safe-area-inset-bottom,0px);
   --safe-t:env(safe-area-inset-top,0px);
   --safe-l:env(safe-area-inset-left,0px);
   --safe-r:env(safe-area-inset-right,0px);
-  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif;
   color-scheme:light;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -22,8 +26,9 @@
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{
   background:linear-gradient(180deg,var(--page-a),var(--page-b));color:var(--ink);
-  font-family:var(--mono);font-weight:300;font-size:12px;-webkit-font-smoothing:antialiased;
+  font:400 13px/1.38 var(--font);letter-spacing:-.006em;-webkit-font-smoothing:antialiased;
+  font-variant-numeric:tabular-nums;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
 }
-button{font-family:inherit;touch-action:manipulation}
-
+button,input{font-family:inherit;touch-action:manipulation}
+svg.i{width:18px;height:18px;stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}

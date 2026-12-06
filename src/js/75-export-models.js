@@ -6,10 +6,9 @@ function heightGrid(cells) {
   const ctx = { field: makeTarget(fw, fh, FIELD), scratch: makeTarget(fw, fh, FIELD), erase: makeTarget(fw, fh, FIELD), group: makeTarget(fw, fh, FIELD), minSig: .7 * doc.w / fw };
   const out = makeTarget(nx + 1, ny + 1, FMT8), px = new Uint8Array((nx + 1) * (ny + 1) * 4);
   const hgt = new Float32Array((nx + 1) * (ny + 1));
-  for (const L of doc.layers) {
-    if (!L.visible || !L.strokes.length) continue;
+  for (const L of doc.layers.filter(L => L.visible && L.strokes.length).flatMap(viewsOf)) {   // piles stack their heights
     buildLayer(L, ctx);
-    const P = L.params, K = P.vol * ui.depth, enc = (P.edge + P.size * 2) * K + 1;
+    const P = L.params, K = P.vol * ui.depth, enc = (P.edge + P.size * 2) * (L.brush === 'clay' ? 2 : 1) * K + 1;   // clay piles higher
     gl.disable(gl.BLEND);
     fullscreen(PR.hgt, out, u => { hUniforms(u, L, ctx.field.tex); gl.uniform1f(u.uK, K); gl.uniform1f(u.uEnc, enc); });
     gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb);
@@ -148,18 +147,5 @@ async function exportModel(kind) {
     await deliverFile(blob, `slip-metal-${stamp()}.${kind}`, blob.type, `Saved ${kind.toUpperCase()} · ${mb} MB`);
   } catch (err) { console.error(err); toast('Export failed: ' + (err.message || err)); }
   finally { exporting = false; request(); }
-}
-function viewControls() {
-  return [sec('3D view'),
-    slider({ label: 'Depth', min: .3, max: 1.2, step: .05, suf: '×', hist: false, get: () => ui.depth, set: v => { ui.depth = v; request(); save(); } }),
-    hint('Turn Canvas off (just above 3D) and each stroke becomes a whole object with an underside, so you can turn it right round. Depth 1× keeps ropes round.'),
-    hint(isTouchUI
-      ? 'Drag to turn the drawing, all the way round if you like. Pinch to zoom, two fingers to move it. Fit returns to the starting angle.'
-      : 'Drag or scroll to turn, all the way round · right-drag or <kbd>Space</kbd>-drag to move · pinch or <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle · <kbd>3</kbd> back to drawing'),
-    sec('Model'),
-    h('div', { class: 'btnrow' },
-      h('button', { type: 'button', class: 'btn', onclick: () => exportModel('stl') }, 'Export STL'),
-      h('button', { type: 'button', class: 'btn', onclick: () => exportModel('glb') }, 'Export GLB')),
-    hint('STL is a closed 120 mm tile for 3D printing. GLB keeps the colours, for Blender or any 3D viewer. Both use this Depth.')];
 }
 

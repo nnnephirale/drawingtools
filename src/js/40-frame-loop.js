@@ -12,11 +12,12 @@ function frame() {
     if (m >= 1) drawing.morph = 0;
     layShape(drawing, m);
   }
-  if (drawing && !drawing.shape && !drawing.st.erase && drawing.L.params.pool > 0 && t0 - drawing.lastMove > 24) {
+  if (drawing && !drawing.shape && (drawing.st.mod || (!drawing.st.erase && drawing.L.params.pool > 0)) && t0 - drawing.lastMove > 24) {
     const p = drawing.st.pts, n = p.length;
-    if (n) p.push(p[n - 5], p[n - 4], p[n - 3], t0 - drawing.t0, p[n - 1]);    // still pen: let the slip pool
+    if (n) p.push(p[n - 5], p[n - 4], p[n - 3], t0 - drawing.t0, p[n - 1]);    // still pen: let the slip pool (or Flatten / Roll press deeper)
   }
-  for (const id of dirty) { const L = layerById(id); if (L) rebuild(L); }
+  for (const L of doc.layers) if (L.strokes.length) for (const V of viewsOf(L)) fieldOf(V);   // piles sized to what they hold now
+  for (const id of dirty) { const s = id.indexOf('/'); if (s < 0 || !dirty.has(id.slice(0, s))) rebuildId(id); }
   dirty.clear();
   if (drawing) renderLive(drawing.L, drawing.st);
   const moving = three.on && step3D(t0);       // may finish leaving 3D, so check again before drawing

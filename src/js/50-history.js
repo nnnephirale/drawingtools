@@ -2,7 +2,8 @@
    history + persistence
    ════════════════════════════════════════════════════════════════════ */
 const hist = { undo: [], redo: [] };
-const cloneLayers = ls => ls.map(L => ({ ...L, params: { ...L.params }, strokes: L.strokes.slice(), ops: (L.ops || []).map(o => ({ ...o })) }));
+const cloneAlt = a => a && Object.fromEntries(Object.entries(a).map(([k, v]) => [k, { ...v }]));
+const cloneLayers = ls => ls.map(L => ({ ...L, params: { ...L.params }, alt: cloneAlt(L.alt), strokes: L.strokes.slice(), ops: (L.ops || []).map(o => ({ ...o })) }));
 const snapshot = () => ({ w: doc.w, h: doc.h, bg: doc.bg, bgImage: doc.bgImage, light: { ...doc.light }, active: doc.active, layers: cloneLayers(doc.layers) });
 function commit(snap) {
   hist.undo.push(snap); if (hist.undo.length > 150) hist.undo.shift();
@@ -19,7 +20,7 @@ function restore(s) {
   doc = withLight({ w: s.w, h: s.h, bg: s.bg, bgImage: s.bgImage, light: s.light, active: s.active, layers: cloneLayers(s.layers) });
   gcTargets();
   for (const L of doc.layers) dirty.add(L.id);
-  if (sized) { view.z = 1; fit(); updateResolution(); }
+  if (sized) { view.z = view.zw = 1; fit(); updateResolution(); }
   const L = activeLayer();
   if (L) { ui.brush = L.brush; if (brushTool()) ui.tool = L.brush; }
   afterChange();
@@ -79,7 +80,7 @@ async function blobCanvas(b) {
   return cv;
 }
 async function docRecord(d, id) {
-  const layers = d.layers.map(L => ({ id: L.id, brush: L.brush, name: L.name, visible: L.visible, seed: L.seed, params: { ...L.params },
+  const layers = d.layers.map(L => ({ id: L.id, brush: L.brush, name: L.name, visible: L.visible, seed: L.seed, params: { ...L.params }, alt: cloneAlt(L.alt),
     strokes: L.strokes.map(s => ({ ...s, pts: packPts(s.pts) })),
     ops: (L.ops || []).map(o => ({ ...o, poly: o.poly && o.poly.map(r1), dx: r1(o.dx || 0), dy: r1(o.dy || 0) })) }));
   return { id, v: SESSION_V, renderer: RENDERER, w: d.w, h: d.h, bg: d.bg, light: d.light, active: d.active, layers,
@@ -106,7 +107,7 @@ function savePrefs() {
   if (isLab || !prefsReady) return;
   try {
     localStorage.setItem(KEY, JSON.stringify({ v: 2, cur: session ? session.id : null, last: lastParams,
-      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, canvas3d: ui.canvas3d, selAll: ui.selAll, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
+      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, canvas3d: ui.canvas3d, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
   } catch (e) {}
 }
 function save() {
@@ -152,7 +153,7 @@ function setDocument(d) {
   hist.undo.length = 0; hist.redo.length = 0; updUndo();
   gcTargets();
   for (const L of doc.layers) dirty.add(L.id);
-  view.z = 1; fit(); updateResolution();
+  view.z = view.zw = 1; fit(); updateResolution();
   const L = activeLayer();
   if (L) { ui.brush = L.brush; if (brushTool()) ui.tool = L.brush; }
   afterChange();
@@ -177,7 +178,7 @@ async function startSession(d, name) {
 }
 const newSession = () => guarded(async () => {
   await flush();
-  await startSession({ w: doc.w, h: doc.h, bg: doc.bg, bgImage: null, light: { ...LIGHT_DEF }, layers: [], active: null });
+  await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, bgImage: null, light: { ...LIGHT_DEF }, layers: [], active: null });
   toast(`${session.name} started`);
 });
 const deleteSession = id => guarded(async () => {
@@ -190,7 +191,7 @@ const deleteSession = id => guarded(async () => {
   if (session && session.id === id) {
     session = null;
     if (sessions.length) { const next = sessions[0]; session = next; setDocument(await docFromRecord(await DB.get('docs', next.id))); savePrefs(); }
-    else await startSession({ w: doc.w, h: doc.h, bg: doc.bg, bgImage: null, light: { ...LIGHT_DEF }, layers: [], active: null });
+    else await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, bgImage: null, light: { ...LIGHT_DEF }, layers: [], active: null });
   }
   renderSessions();
   toast(`${meta.name} deleted`, { label: 'Undo', fn: async () => {
@@ -240,10 +241,14 @@ function loadPrefs() {
   if (d.last) for (const b of BRUSHES) Object.assign(lastParams[b], d.last[b] || {});
   // v1 prefs predate the shared brush defaults: carry them over once
   if (d.v === 1) for (const b of BRUSHES) for (const k of GEOM) if (k !== 'taper') lastParams[b][k] = DEF[b][k];
+  const mods = ui.mods;
   if (d.ui) Object.assign(ui, d.ui, { exp: { ...ui.exp, ...(d.ui.exp || {}) } });
-  if (!TOOLS.includes(ui.brush)) ui.brush = 'stone';
+  ui.mods = { flatten: { ...mods.flatten, ...(d.ui?.mods?.flatten || {}) }, roll: { ...mods.roll, ...(d.ui?.mods?.roll || {}) } };
+  ui.open = { ...(ui.open || {}) };
+  if (!BRUSHES.includes(ui.brush)) ui.brush = 'clay';
+  if (!['brush', 'layers', 'board', 'files'].includes(ui.tab)) ui.tab = 'brush';
   ui.depth = clamp(+ui.depth || 1, .3, 1.2);
-  if (ui.tool !== 'erase' && !TOOLS.includes(ui.tool)) ui.tool = ui.brush;
+  if (ui.tool !== 'erase' && !MODS[ui.tool] && !BRUSHES.includes(ui.tool)) ui.tool = ui.brush;
   if (d.ui && d.ui.panel === false) panel.setAttribute('hidden-state', '');
   // v1 kept the one drawing in localStorage; it becomes the first session
   const legacy = d.v === 1 && Array.isArray(d.layers) ? { w: d.w, h: d.h, bg: d.bg, active: d.active, bgImage: null, layers: d.layers } : null;

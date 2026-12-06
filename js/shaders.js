@@ -14,14 +14,15 @@ const VS_STAMP = `#version 300 es
 layout(location=0) in vec2 aCorner;
 layout(location=1) in vec4 aStamp;   // x, y, sigma, weight (doc px)
 layout(location=2) in float aR;      // stroke radius at this stamp
-uniform vec2 uDoc; uniform float uMinSigma;
+uniform vec4 uRect;      // the part of the board the target covers, doc px (x, y, w, h): the whole board but for a pile
+uniform float uMinSigma;
 out vec2 vD; out float vW; out float vR;
 void main(){
   float s = max(aStamp.z, uMinSigma);
   vD = aCorner * 3.2;
   vW = aStamp.w; vR = aR;
   vec2 p = aStamp.xy + aCorner * s * 3.2;
-  vec2 c = p / uDoc * 2. - 1.;
+  vec2 c = (p - uRect.xy) / uRect.zw * 2. - 1.;
   gl_Position = vec4(c.x, -c.y, 0., 1.);
 }`;
 const FS_STAMP = `#version 300 es
@@ -35,14 +36,81 @@ void main(){
   float f = vW * k * uScale;
   // radius weighted by radius (b / g): where a wedge's hair-thin end lies inside a fat blob, a plain average
   // would let the many thin stamps drag the blob's radius, and its height, down into a pit
-  o = vec4(f, f * vR / 64., f * vR * vR / 4096., 0.);
+  // alpha = density × form, with form .5 neutral; Flatten pulls it towards 0, Roll towards 1 (see FS_MOD)
+  o = vec4(f, f * vR / 64., f * vR * vR / 4096., f * .5);
 }`;
 const FS_COPY = `#version 300 es
 precision highp float; in vec2 vUv; uniform sampler2D uSrc; out vec4 o;
 void main(){ o = texture(uSrc, vUv); }`;
+// one mip level from the one below: a bilinear read at each texel's centre, which is what generateMipmap gives
+// here bit for bit (sampling only the level below, set as the texture's base and max level)
+const FS_MIP = `#version 300 es
+precision highp float; uniform highp sampler2D uSrc; uniform vec2 uDst; out vec4 o;
+void main(){ o = textureLod(uSrc, gl_FragCoord.xy / uDst, 0.); }`;
 const FS_ERASE = `#version 300 es
 precision highp float; in vec2 vUv; uniform sampler2D uSrc, uE; uniform float uInv; out vec4 o;
-void main(){ vec4 f = texture(uSrc, vUv); float e = texture(uE, vUv).r * uInv; o = vec4(f.rgb * clamp(1. - e, 0., 1.), 0.); }`;
+void main(){ vec4 f = texture(uSrc, vUv); float e = texture(uE, vUv).r * uInv; o = f * clamp(1. - e, 0., 1.); }`;
+/* Flatten (uKind 0) and Roll (1): a stroke of the tool lays a soft mask (its stamps, like the eraser's) and
+   reshapes the material under it instead of cutting it. Every channel is density-weighted, so material drawn
+   later mixes in at its own weight, the way fresh clay pressed onto flattened clay is round again.
+   Below the ridge (R < uA) density is bent by a power curve that leaves the ridge where it is and moves only
+   the outline: a gaussian ridge's width scales by 1 / sqrt(p). Pools and merges (R >= uA) are left alone.
+   - Flatten presses it down: p < 1 spreads the outline wider, and the form channel shrinks the bevel so the
+     top goes low and flat, like a thumb pressing a ball of clay.
+   - Roll rolls it between the palms: p > 1 draws the outline in, a larger radius lifts it, and the form
+     channel takes the bevel to the full radius, so it comes out round all the way over.
+   Mask: 1 under one pass of the tool, a little past 1 where it was held still (pressing longer goes deeper). */
+const FS_MOD = `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc, uE; uniform float uInv, uK, uA; uniform int uKind; out vec4 o;
+void main(){
+  vec4 f = texture(uSrc, vUv);
+  if (f.r <= 0.) { o = f; return; }
+  float e = min(texture(uE, vUv).r * uInv / 2.2, 1.8);
+  e = smoothstep(0., 1., min(e, 1.)) + max(e - 1., 0.);
+  float k = e * uK;
+  float form = clamp(f.a / f.r, 0., 1.);
+  float p = 1., s = 1., tgt = .5;
+  if (uKind == 0) { p = 1. / (1. + .5 * k); tgt = 0.; }
+  else { p = 1. + .6 * k; s = 1. + .12 * k; tgt = 1.; }
+  float R = f.r * uInv, R2 = R < uA ? uA * pow(R / uA, p) : R, m = R2 / R;
+  form = mix(form, tgt, clamp(.6 * k, 0., 1.));
+  o = vec4(f.r * m, f.g * m * s, f.b * m * s * s, form * f.r * m);
+}`;
+/* Level: a merged stroke drawn mostly over clay already there (st.lv) smooths it instead of adding to it. Its
+   stamps are drawn on their own (uE); the clay under it, blurred by about the stroke's radius (uB, FS_BLUR), takes
+   the place of the clay as it was wherever the stroke covers it (ridges, creases and lumps soften, the volume
+   only spreading), and the two then meet as a smooth max: hollows fill up to the stroke, nothing gets thicker
+   than the thicker of the two, with a small fillet where they're equal. Every other channel is density-weighted. */
+const FS_LEVEL = `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc, uE, uB; uniform float uInv, uA, uJoin; out vec4 o;
+void main(){
+  vec4 f = texture(uSrc, vUv), n = texture(uE, vUv);
+  float Rn = n.r * uInv;
+  if (Rn <= 0.) { o = f; return; }
+  // a stroke joining a cut end (uJoin): the higher of the two, unblurred, so a tube meeting its own cut comes out
+  // the one tube. A soft max that never adds: each weighted by exp(30 R/A), so two equal heights stay that height,
+  // and where one rises past the other the crease is rounded over about a tenth of the body
+  if (uJoin > .5) { float Rf = f.r * uInv, m = max(Rf, Rn), wf = exp(30. * (Rf - m) / uA), wn = exp(30. * (Rn - m) / uA);
+    float t = wn / (wf + wn), R = mix(Rf, Rn, t); vec3 xn = n.gba / n.r, xf = f.r > 0. ? f.gba / f.r : xn;
+    o = vec4(R / uInv, mix(xf, xn, t) * (R / uInv)); return; }
+  vec4 s = mix(f, texture(uB, vUv), smoothstep(.05 * uA, .7 * uA, Rn));
+  // the blur may raise hollows and bring lumps down to a full body, never take a plain coil below it (a blur
+  // across a coil lowers its crest: at the stroke's thin ends nothing would cover that)
+  float Rs = max(s.r * uInv, min(f.r * uInv, uA));
+  s *= Rs / max(s.r * uInv, 1e-6);
+  float k = .3 * min(Rs, Rn), h = k > 0. ? max(k - abs(Rs - Rn), 0.) / k : 0.;
+  float R = max(Rs, Rn) + h * h * k * .25;
+  vec3 xn = n.gba / n.r, xs = s.r > 0. ? s.gba / s.r : xn;
+  o = vec4(R / uInv, mix(xs, xn, Rn / max(Rs + Rn, 1e-6)) * (R / uInv));
+}`;
+// a 13-tap gaussian along uDir (one tap per uDir, sigma 3 taps): the two halves of FS_LEVEL's blur
+const FS_BLUR = `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc; uniform vec2 uDir; out vec4 o;
+void main(){
+  vec4 a = vec4(0.); float ws = 0.;
+  for (int i = -6; i <= 6; i++) { float w = exp(-.5 * float(i * i) / 9.); a += w * texture(uSrc, vUv + uDir * float(i)); ws += w; }
+  o = a / ws;
+}`;
 /* Scene light. Everything on the board shares one key light and one sky. Three small buffers (half the field's
    resolution, in the board's uv) carry what a single layer can't know on its own:
    - heights: every visible layer's height summed (doc px), mipmapped, so blurred heights are one fetch away;
@@ -189,21 +257,36 @@ uniform sampler2D uField;
 uniform float uInv, uA, uBevel, uBulge, uPipe;
 uniform vec2 uDoc;
 // x = summed density R, y = the local radius (doc px)
-vec2 F(vec2 uv){ vec4 t = texture(uField, uv); return vec2(t.r * uInv, t.b / max(t.g, 1e-7) * 64.); }
+// z = form, -1 (flattened) .. 0 (as drawn) .. 1 (rolled); a small dead zone absorbs half-float rounding, so
+// anything never touched by Flatten or Roll shades exactly as before
+// A stacked pile's field covers only its own part of the board: uFRect is that part in uv (x, y, w, h), and
+// zero for a field of the whole board, which then reads exactly as it always did
+uniform vec4 uFRect;
+vec3 F3(vec2 uv){
+  if (uFRect.z > 0.) { uv = (uv - uFRect.xy) / uFRect.zw; if (any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) return vec3(0.); }
+  vec4 t = texture(uField, uv);
+  float fm = t.r > 1e-6 ? clamp(t.a / t.r * 2. - 1., -1., 1.) : 0.;
+  return vec3(t.r * uInv, t.b / max(t.g, 1e-7) * 64., sign(fm) * max(abs(fm) - .03, 0.) / .97); }
+vec2 F(vec2 uv){ return F3(uv).xy; }
+// the bevel under Flatten (a low flat top) and Roll (the full radius: round all the way over)
+float bev(float rad, float fm){ float b = min(rad, uBevel); return max(fm < 0. ? b * mix(1., .22, -fm) : mix(b, rad, fm), .5); }
 float lnA;
 // 0 at the silhouette, 1 on the ridge of a lone line (exact for a straight gaussian ridge)
 float innerE(float R){ return R >= uA ? 1. : 1. - sqrt(max(log(uA / R) / lnA, 0.)); }
-/* Piping (clay): where material piles up (density past a lone bead's peak, as at a held pen), the bead's own
-   curve carries on into a taller rounded dome, like icing from a bag. Its slope where it starts matches the
-   bead's, (rad / 2 lnA) per unit of over, so there's no crease, and it eases towards uPipe radii more, so
-   there's no flat top. The other materials cap at the bead and spread as a puddle instead. */
-float dome(float over, float B){ return B * uPipe * (1. - exp(-over / (2. * lnA * uPipe))); }
+/* Piping (clay): where material piles up (density past a lone bead's peak, as at a held pen, or where strokes
+   cross), the bead's own curve carries on upward. A lone bead is B·sqrt(1 + u), u = ln(R / uA) / lnA, from its
+   silhouette (u = -1) to its ridge (u = 0); past the ridge it keeps going as B·sqrt(1 + u + p·u²), so the slope
+   where it starts is the bead's (no crease) and nothing ever levels off. A held pen's pool is one gaussian, so
+   u falls off with the square of the distance and its top is round all the way over: a mound of clay, not
+   a puddle under glass. It used to ease towards a ceiling (uPipe radii more), which flattened every pool and
+   every scribbled fill into the same plateau. p grows with Bulge (uPipe); 0 is the bead's plain curve. */
+float dome(float over, float B){ float u = log(1. + over) / lnA; return B * (sqrt(1. + u + .8 * uPipe * u * u) - 1.); }
 float H(vec2 uv){
-  vec2 f = F(uv);
+  vec3 f = F3(uv);
   if (f.x <= 1.) return 0.;
   float rad = f.y;
   float over = max(f.x / uA - 1., 0.);
-  float B = max(min(rad, uBevel), .5);
+  float B = bev(rad, f.z);
   if (uPipe > 0.) { float t = min(innerE(f.x) * rad / B, 1.); return B * sqrt(1. - (1. - t) * (1. - t)) + dome(over, B); }
   float d = innerE(f.x) * rad + over * rad * .6;
   float t = min(d / B, 1.);
@@ -211,24 +294,28 @@ float H(vec2 uv){
 }
 // 0 at the board's edge, 1 a bevel's width in: a stroke that runs off the board closes there like at its outline
 float edgeT(vec2 uv){ vec2 d = min(uv, 1. - uv) * uDoc; return clamp(min(d.x, d.y) / uBevel, 0., 1.); }
+// clay's cap at the board's edge: none past a bevel's width in, so piled clay isn't cut off (the others keep
+// theirs everywhere, as they always had)
+float edgeCap(float te, float c){ return te < 1. ? c * (1. - (1. - te) * (1. - te)) : 1e9; }
 /* The same form for geometry. The bevel above meets the board with a vertical wall, which a grid can't follow:
    one vertex outside, the next already high, and the silhouette lands at a different height in every cell
    (a comb along each stroke once tilted). Here the wall has a finite slope and carries on below the board
    outside the stroke (the distance is signed), so every triangle crosses zero right at the silhouette. */
 float Hg(vec2 uv){
-  vec2 f = F(uv);
+  vec3 f = F3(uv);
   if (f.x <= .02) return -2. * uBevel;
   float rad = f.y;
   float over = max(f.x / uA - 1., 0.);
-  float B = max(min(rad, uBevel), .5);
+  float B = bev(rad, f.z);
   float te = edgeT(uv);
   if (uPipe > 0.) { float t = clamp(innerE(f.x) * rad / B, -1., 1.);
-    return min(B * (t < 0. ? 2. * t : 1. - (1. - t) * (1. - t)) + dome(over, B), uBevel * (1. - (1. - te) * (1. - te))); }
+    return min(B * (t < 0. ? 2. * t : 1. - (1. - t) * (1. - t)) + dome(over, B), edgeCap(te, max(uBevel, B))); }
   float t = clamp((innerE(f.x) * rad + over * rad * .6) / B, -1., 1.);
-  return min(B * (t < 0. ? 2. * t : 1. - (1. - t) * (1. - t)) + uBulge * rad * min(over, 1.2) * .3, uBevel * (1. - (1. - te) * (1. - te)));
+  return min(B * (t < 0. ? 2. * t : 1. - (1. - t) * (1. - t)) + uBulge * rad * min(over, 1.2) * .3, max(uBevel, B) * (1. - (1. - te) * (1. - te)));
 }
 // the bevel, also closed off at the board's edge (for the 3D view's shading)
-float Hc(vec2 uv){ float te = edgeT(uv); return min(H(uv), uBevel * sqrt(1. - (1. - te) * (1. - te))); }`;
+// (the cap is the bevel, or the full radius where Roll took it there; never lower than before)
+float Hc(vec2 uv){ float te = edgeT(uv); vec3 f = F3(uv); return min(H(uv), te < 1. || uPipe <= 0. ? max(uBevel, bev(f.y, f.z)) * sqrt(1. - (1. - te) * (1. - te)) : 1e9); }`;
 
 /* One visible layer into the scene buffers: its surface (uMode 0), its colour where it covers (1), the backdrop
    the colours start from (2), or what it will stand on (3). A layer stands on the layers below blurred over about
@@ -756,25 +843,26 @@ uniform int uHasStack;
 uniform mat4 uMVP;
 uniform float uVol, uDepth, uLift, uSide;
 uniform float uRound, uCell;      // off the canvas: round sides (see below), and the grid's spacing in doc px
+uniform vec2 uUvOff, uUvScale;    // where the grid lies on the board: the whole of it, or a patch over a pile
 out vec2 vUv; out vec3 vP;
 /* Off the canvas each stroke is two mirrored halves, so its side is where they meet. With Hg's gentle wall they
    met at an angle (a pointed, lens-shaped side). Here the grid vertex nearest each outline is moved onto it, at
    height zero, so the halves can use the same round profile as the shading and meet vertically: a round side.
    Snapping is also what keeps the steep wall from cutting a sawtooth outline across the grid cells. */
 float Hm(vec2 uv){
-  vec2 f = F(uv);
+  vec3 f = F3(uv);
   if (f.x <= .02) return -2. * uBevel;
   float rad = f.y, over = max(f.x / uA - 1., 0.);
-  float B = max(min(rad, uBevel), .5);
+  float B = bev(rad, f.z);
   float t = clamp((innerE(f.x) * rad + (uPipe > 0. ? 0. : over * rad * .6)) / B, -1., 1.);
   float h = t < 0. ? 2. * B * t : B * sqrt(1. - (1. - t) * (1. - t));
   h += uPipe > 0. ? dome(over, B) : uBulge * rad * min(over, 1.2) * .3;
   float te = edgeT(uv);
-  return min(h, uBevel * sqrt(1. - (1. - te) * (1. - te)));
+  return min(h, max(uBevel, B) * sqrt(1. - (1. - te) * (1. - te)));
 }
 void main(){
   lnA = log(uA);
-  vec2 uv = aUv;
+  vec2 uv = uUvOff + aUv * uUvScale;
   float h;
   if (uRound > 0.) {
     vec2 f = F(uv);
@@ -788,7 +876,7 @@ void main(){
   } else h = Hg(uv);
   vUv = uv;
   float z = h * uVol * uDepth + uLift;
-  if (uHasStack == 1) z += texture(uStack, uv).r;
+  if (uHasStack == 1) z += texture(uStack, uFRect.z > 0. ? (uv - uFRect.xy) / uFRect.zw : uv).r;   // a pile's stack covers its own part
   z *= uSide;
   vP = vec3(uv.x * uDoc.x, (1. - uv.y) * uDoc.y, z);
   gl_Position = uMVP * vec4(vP, 1.);
@@ -818,5 +906,5 @@ void main(){
   o = vec4(c * s, 1.);
 }`;
 
-return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_ERASE, FS_BG, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT, VS_SLAB, FS_SLAB };
+return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT, VS_SLAB, FS_SLAB };
 })();

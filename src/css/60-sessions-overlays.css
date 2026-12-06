@@ -1,50 +1,49 @@
-/* sessions */
+/* sessions (Files tab): image-first cards, the thumbnail inside a grey tile, the name and time under it */
 .sname{flex:1;min-width:0}
-.sess{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.scard{
-  position:relative;border:1px solid var(--line);background:var(--card);border-radius:13px;padding:6px;cursor:pointer;
-  color:var(--ink-2);min-width:0;
-  transition:transform .35s var(--ease),box-shadow .35s var(--ease),color .3s var(--ease),background .3s var(--ease);
-}
-.scard:hover{color:var(--ink);transform:translateY(-2px);box-shadow:0 8px 18px -10px rgba(0,0,0,.18)}
-.scard:active{transform:scale(.98)}
-.scard[aria-current="true"]{background:var(--fillbg);border-color:transparent;color:var(--ink)}
+.sess{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}
+.scard{position:relative;cursor:pointer;color:var(--ink-2);min-width:0;outline:none}
+.scard:active .sthumb{transform:scale(.98)}
 /* the image is pinned inside its 4:3 box: Safari doesn't resolve a % height inside aspect-ratio, so a tall
    drawing's thumbnail would otherwise grow the card down the whole panel */
-.sthumb{position:relative;aspect-ratio:4/3;min-height:0;border-radius:9px;background:var(--fillbg);overflow:hidden}
-.sthumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;animation:fadein .45s var(--ease)}
+.sthumb{position:relative;aspect-ratio:4/3;min-height:0;border-radius:16px;background:var(--chip);overflow:hidden;
+  transition:background .2s ease,transform .16s var(--ease-out),box-shadow .2s ease}
+.sthumb img{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);object-fit:contain;display:block;animation:fadein .45s var(--ease);
+  transition:transform .3s var(--ease)}
 @keyframes fadein{from{opacity:0}}
-.smeta{display:flex;flex-direction:column;gap:4px;padding:7px 3px 2px;min-width:0}
-.smeta .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;letter-spacing:.02em}
-.smeta small{color:var(--ink-3);font-size:10px}
+@media (hover:hover){ .scard:hover .sthumb{background:var(--chip-h)} .scard:hover .sthumb img{transform:translateY(-3px)} }
+.scard[aria-current="true"] .sthumb{box-shadow:inset 0 0 0 1.5px var(--ink-2)}
+.smeta{display:flex;flex-direction:column;gap:2px;padding:7px 2px 0;min-width:0}
+.smeta .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;color:var(--ink)}
+.smeta small{color:var(--ink-3);font-size:12px}
 .sdel{
-  position:absolute;top:10px;right:10px;width:24px;height:24px;border:0;border-radius:8px;padding:0;cursor:pointer;
-  background:rgba(255,255,255,.88);color:var(--ink-2);display:grid;place-items:center;opacity:0;
-  transition:opacity .25s var(--ease),color .25s var(--ease);
+  position:absolute;top:6px;right:6px;width:24px;height:24px;border:0;border-radius:999px;padding:0;cursor:pointer;
+  background:rgba(255,255,255,.9);color:var(--ink-2);display:grid;place-items:center;opacity:0;
+  box-shadow:0 1px 3px rgba(0,0,0,.1);transition:opacity .2s ease,color .2s ease;
 }
 .sdel svg.i{width:13px;height:13px}
 .scard:hover .sdel{opacity:1}
 .sdel:hover{color:var(--ink)}
-@media (hover:none){.scard[aria-current="true"] .sdel{opacity:1}.scard:hover{transform:none}}
-.btnrow{display:flex;gap:6px}
-.btnrow .btn{flex:1}
+@media (hover:none){.scard[aria-current="true"] .sdel{opacity:1}}
 
 .veil{
   position:fixed;inset:0;z-index:20;display:none;place-items:center;
-  background:rgba(250,250,248,.82);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
-  color:var(--ink-2);letter-spacing:.1em;text-transform:uppercase;font-size:11px;
+  background:rgba(250,250,250,.82);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+  color:var(--ink-2);font-size:15px;font-weight:500;
 }
 .veil.on{display:grid}
+/* the status pill: dark, floating, from the bottom centre */
 .toast{
-  position:fixed;left:50%;bottom:calc(92px + var(--safe-b));transform:translateX(-50%) translateY(8px);
-  background:var(--toast);color:var(--white);border-radius:999px;padding:9px 16px;
-  font-size:11px;letter-spacing:.06em;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
-  opacity:0;pointer-events:none;transition:opacity .35s var(--ease),transform .45s var(--ease);
+  position:fixed;left:50%;bottom:calc(150px + var(--safe-b));transform:translateX(-50%) translateY(8px);
+  background:var(--toast);color:#fff;border-radius:999px;padding:9px 9px 9px 16px;min-height:36px;
+  font-size:13px;font-weight:500;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  box-shadow:0 10px 30px -10px rgba(0,0,0,.35);
+  opacity:0;pointer-events:none;transition:opacity .2s ease,transform .3s var(--ease-out);
   z-index:30;white-space:nowrap;display:flex;align-items:center;gap:12px;
 }
+.toast:not(:has(button)){padding-right:16px}
 .toast.on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
-.toast button{appearance:none;border:0;background:rgba(255,255,255,.14);color:var(--white);border-radius:999px;height:24px;padding:0 10px;font:400 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
-.toast button:hover{background:rgba(255,255,255,.24)}
-.fatal{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--ink-2);line-height:1.8}
+.toast button{appearance:none;border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:999px;height:26px;padding:0 12px;font:500 12px/1 var(--font);cursor:pointer;transition:background .2s ease}
+.toast button:hover{background:rgba(255,255,255,.26)}
+.fatal{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--ink-2);line-height:1.6}
 @media (hover:none){.iconbtn:hover,.btn:hover,.mat:hover{transform:none}}
-@media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important}}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important;animation-duration:.01s!important}}

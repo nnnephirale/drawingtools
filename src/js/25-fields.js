@@ -1,7 +1,7 @@
 /* ════════════════════════════════════════════════════════════════════
    field building
    ════════════════════════════════════════════════════════════════════ */
-const T = { S: 1, w: 0, h: 0, layers: new Map(), live: null, scratch: null, erase: null, group: null };
+const T = { S: 1, w: 0, h: 0, layers: new Map(), live: null, scratch: null, erase: null, group: null, rectTmp: new Map(), liveP: new Map(), builds: 0 };
 const dirty = new Set();
 let needsDraw = true;
 
@@ -11,7 +11,8 @@ function drawStamps(target, buf, minSig) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb);
   gl.viewport(0, 0, target.w, target.h);
   gl.useProgram(PR.stamp.p);
-  gl.uniform2f(PR.stamp.u.uDoc, doc.w, doc.h);
+  const r = target.rect;      // a pile's target covers only its part of the board
+  if (r) gl.uniform4f(PR.stamp.u.uRect, r[0], r[1], r[2], r[3]); else gl.uniform4f(PR.stamp.u.uRect, 0, 0, doc.w, doc.h);
   gl.uniform1f(PR.stamp.u.uMinSigma, minSig);
   gl.uniform1f(PR.stamp.u.uScale, FIELD.scale);
   gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE);
@@ -31,24 +32,79 @@ function eraseInto(src, eTarget, dst) {
   gl.disable(gl.BLEND);
   fullscreen(PR.erase, dst, u => { bindTex(0, src.tex); bindTex(1, eTarget.tex); gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uE, 1); gl.uniform1f(u.uInv, 1 / FIELD.scale); });
 }
+/* A mask stroke into dst: the eraser cuts; Flatten and Roll reshape what's under them (FS_MOD in shaders.js).
+   Strokes stay raw either way, so every slider still retunes the material they pressed. */
+const isMask = st => !!(st && (st.erase || st.mod));
+function maskInto(src, eTarget, dst, st, P, box) {
+  if (st && st.lv) { levelInto(src, eTarget, dst, P, box, st.lv === 2); return; }
+  if (!st || !st.mod) { eraseInto(src, eTarget, dst); return; }
+  fieldGen++;
+  gl.disable(gl.BLEND);
+  fullscreen(PR.mod, dst, u => {
+    bindTex(0, src.tex); bindTex(1, eTarget.tex); gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uE, 1);
+    gl.uniform1f(u.uInv, 1 / FIELD.scale); gl.uniform1f(u.uK, st.k ?? .5); gl.uniform1i(u.uKind, st.mod === 'roll' ? 1 : 0); gl.uniform1f(u.uA, mergeA(P.merge));
+  });
+}
+/* A levelling stroke (st.lv, 27-piles) into dst: dst gets src, and inside the stroke's box (doc px) the clay is
+   blurred by about the stroke's radius and laid under it (FS_LEVEL). Only the box is worked: three passes there
+   and one copy (under whatever limit the caller set), so it costs what the stroke covers. */
+const LVT = new Map();
+function lvTmp(t) {
+  const key = t.w + 'x' + t.h;
+  let c = LVT.get(key);
+  if (!c) { if (LVT.size > 4) { for (const p of LVT.values()) p.forEach(freeTarget); LVT.clear(); } c = [makeTarget(t.w, t.h, FIELD), makeTarget(t.w, t.h, FIELD)]; LVT.set(key, c); }
+  return c;
+}
+function pxBox(t, b, pad) {         // doc-px box b on field target t, grown by pad texels: [x, y, w, h] for gl.scissor
+  const sx = T.w / doc.w, sy = T.h / doc.h, ox = t.rect ? t.tx : 0, oy = t.rect ? T.h - t.ty - t.h : 0;
+  const x0 = Math.max(Math.floor(b[0] * sx) - 1 - pad - ox, 0), x1 = Math.min(Math.ceil(b[2] * sx) + 1 + pad - ox, t.w);
+  const y0 = Math.max(Math.floor(T.h - b[3] * sy) - 1 - pad - oy, 0), y1 = Math.min(Math.ceil(T.h - b[1] * sy) + 1 + pad - oy, t.h);
+  return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)];
+}
+// (join = true: a stroke joining a cut end, st.lv = 2: no blur and no blend, just the higher of the two)
+function levelInto(src, eTarget, dst, P, box, join) {
+  fieldGen++;
+  gl.disable(gl.BLEND);
+  copyInto(src, dst);
+  const b = box || [0, 0, doc.w, doc.h], [A, B] = lvTmp(src);
+  const step = Math.max(.35, P.size * .5 * .7 * T.S / 3), reach = Math.ceil(step * 6) + 2;
+  gl.enable(gl.SCISSOR_TEST);
+  if (!join) {
+    gl.scissor(...pxBox(src, b, reach));
+    fullscreen(PR.blur, A, u => { bindTex(0, src.tex); gl.uniform1i(u.uSrc, 0); gl.uniform2f(u.uDir, step / src.w, 0); });
+  }
+  gl.scissor(...pxBox(src, b, 0));
+  if (!join) fullscreen(PR.blur, B, u => { bindTex(0, A.tex); gl.uniform1i(u.uSrc, 0); gl.uniform2f(u.uDir, 0, step / src.h); });
+  fullscreen(PR.level, dst, u => {
+    bindTex(0, src.tex); bindTex(1, eTarget.tex); bindTex(2, B.tex); gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uE, 1); gl.uniform1i(u.uB, 2);
+    gl.uniform1f(u.uInv, 1 / FIELD.scale); gl.uniform1f(u.uA, mergeA(P.merge)); gl.uniform1f(u.uJoin, join ? 1 : 0);
+  });
+  gl.disable(gl.SCISSOR_TEST);
+}
 function addInto(src, dst) {
   fieldGen++;
   gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE);
   fullscreen(PR.copy, dst, u => { bindTex(0, src.tex); gl.uniform1i(u.uSrc, 0); });
   gl.disable(gl.BLEND);
 }
-// ctx = { field, scratch, erase, group, minSig } (group only needed once the layer has moves)
+// ctx = { field, scratch, erase, group, minSig } (group only needed once the layer has moves). L may be one
+// pile of a layer (27-piles.js): then only that pile's strokes are drawn, and the masks that came after it began.
+const skipIn = (P, st, i) => !!P && (isMask(st) ? i < P.first : !P.keep.has(i));
 function buildLayer(L, ctx, bounds) {
+  T.builds++;           // a field was rebuilt: what was kept from it (the stroke in progress, the scene) is stale
   if (L.ops && L.ops.length) { buildMoved(L, ctx, bounds); return; }
   clearTarget(ctx.field);
   BUF.reset();
-  for (const st of L.strokes) {
-    if (st.erase) {
+  const P = L.pile;
+  for (let i = 0; i < L.strokes.length; i++) {
+    const st = L.strokes[i];
+    if (skipIn(P, st, i)) continue;
+    if (isMask(st) || st.lv) {
       drawStamps(ctx.field, BUF, ctx.minSig); BUF.reset();
       clearTarget(ctx.erase); EBUF.reset();
       strokeStamps(st, L.params, EBUF, doc.w, doc.h, ctx.minSig);
       drawStamps(ctx.erase, EBUF, ctx.minSig);
-      eraseInto(ctx.field, ctx.erase, ctx.scratch);
+      maskInto(ctx.field, ctx.erase, ctx.scratch, st, L.params, st.lv && stampBox(EBUF, ctx.minSig, [Infinity, Infinity, -Infinity, -Infinity]));
       swapTarget(ctx.field, ctx.scratch);
     } else {
       const n0 = BUF.n;
@@ -103,7 +159,7 @@ function buildMoved(L, ctx, bounds) {
   const flush = () => { drawStamps(ctx.field, BUF, ctx.minSig); BUF.reset(); };
   const eraseWith = (t, stamps) => {
     clearTarget(ctx.erase); drawStamps(ctx.erase, stamps, ctx.minSig);
-    eraseInto(t, ctx.erase, ctx.scratch); swapTarget(t, ctx.scratch);
+    maskInto(t, ctx.erase, ctx.scratch, stamps.st, L.params, stamps.st && stamps.st.lv && stampBox(stamps, ctx.minSig, [Infinity, Infinity, -Infinity, -Infinity])); swapTarget(t, ctx.scratch);
   };
   const place = j => {
     const g = groups[j];
@@ -116,10 +172,11 @@ function buildMoved(L, ctx, bounds) {
   for (let i = 0; i <= L.strokes.length; i++) {
     while (oi < ops.length && ops[oi].at <= i) place(oi++);
     if (i === L.strokes.length) break;
-    const st = L.strokes[i], erase = !!st.erase;
+    const st = L.strokes[i], erase = isMask(st) || !!st.lv;     // (a levelling stroke is laid over like a mask)
+    if (skipIn(L.pile, st, i)) continue;
     PIECE.reset(); strokeStamps(st, L.params, PIECE, doc.w, doc.h, ctx.minSig);
     const lab = placeStamps(L, i, PIECE, 0), a = PIECE.a;
-    if (erase) { flush(); EBUF.reset(); }
+    if (erase) { flush(); EBUF.reset(); EBUF.st = st; }
     const stay = erase ? EBUF : BUF, n0 = stay.n;
     for (let k = 0, q = 0; k < PIECE.n; k += 5, q++) {
       const j = lab[q];
@@ -128,7 +185,7 @@ function buildMoved(L, ctx, bounds) {
       if (j >= 0) {
         const g = groups[j];
         out = g[g.length - 1];
-        if (!out || erase || out.erase) { out = new FBuf(1024); out.erase = erase; g.push(out); }   // draws pool; erasures keep their place
+        if (!out || erase || out.erase) { out = new FBuf(1024); out.erase = erase; out.st = st; g.push(out); }   // draws pool; erasures keep their place
       }
       out.p(a[k], a[k + 1], a[k + 2], a[k + 3], a[k + 4]);
       if (bounds && !erase && j >= 0) growBounds(bounds, out, out.n - 5);
@@ -144,7 +201,7 @@ function eachPlaced(L, fn) {
     const st = L.strokes[i];
     PIECE.reset(); strokeStamps(st, L.params, PIECE, doc.w, doc.h, .7 / (T.S || 1));
     const lab = L.ops && L.ops.length ? placeStamps(L, i, PIECE, 0) : null;
-    for (let k = 0, q = 0; k < PIECE.n; k += 5, q++) if (!lab || lab[q] !== -2) fn(PIECE.a[k], PIECE.a[k + 1], PIECE.a[k + 4], !!st.erase);
+    for (let k = 0, q = 0; k < PIECE.n; k += 5, q++) if (!lab || lab[q] !== -2) fn(PIECE.a[k], PIECE.a[k + 1], PIECE.a[k + 4], isMask(st));
   }
 }
 function growBounds(b, buf, from) {
@@ -161,44 +218,16 @@ function layerTarget(L) {
   if (!t) { t = makeTarget(T.w, T.h, FIELD); clearTarget(t); T.layers.set(L.id, t); dirty.add(L.id); request(); }   // a target born mid-composite still needs its build frame
   return t;
 }
-function rebuild(L) { buildLayer(L, liveCtx(L)); }
-function renderLive(L, st) {
-  const src = layerTarget(L);
-  const minSig = .7 / T.S;
-  if (st.erase) {
-    clearTarget(T.erase); EBUF.reset();
-    strokeStamps(st, L.params, EBUF, doc.w, doc.h, minSig);
-    drawStamps(T.erase, EBUF, minSig);
-    eraseInto(src, T.erase, T.live);
-  } else {
-    copyInto(src, T.live);
-    BUF.reset(); strokeStamps(st, L.params, BUF, doc.w, doc.h, minSig);
-    drawStamps(T.live, BUF, minSig); BUF.reset();
-  }
-}
-function commitStroke(L, st) {
-  if (dirty.has(L.id)) return;              // a pending rebuild will include it
-  const src = layerTarget(L), minSig = .7 / T.S;
-  if (st.erase) {
-    clearTarget(T.erase); EBUF.reset();
-    strokeStamps(st, L.params, EBUF, doc.w, doc.h, minSig);
-    drawStamps(T.erase, EBUF, minSig);
-    eraseInto(src, T.erase, T.scratch);
-    swapTarget(src, T.scratch);
-  } else {
-    BUF.reset(); strokeStamps(st, L.params, BUF, doc.w, doc.h, minSig);
-    drawStamps(src, BUF, minSig); BUF.reset();
-  }
-}
 function resizeTargets(w, hgt) {
   for (const t of T.layers.values()) freeTarget(t);
-  T.layers.clear();
+  T.layers.clear(); freeRectTmp();
   freeTarget(T.live); freeTarget(T.scratch); freeTarget(T.erase); freeTarget(T.group);
   T.w = w; T.h = hgt;
   T.live = makeTarget(w, hgt, FIELD); T.scratch = makeTarget(w, hgt, FIELD); T.erase = makeTarget(w, hgt, FIELD); T.group = makeTarget(w, hgt, FIELD);
   for (const L of doc.layers) dirty.add(L.id);
 }
 function gcTargets() {
-  for (const [id, t] of T.layers) if (!layerById(id)) { freeTarget(t); T.layers.delete(id); }
+  const keep = new Set(doc.layers.flatMap(L => viewsOf(L).map(V => V.id)));
+  for (const [id, t] of T.layers) if (!keep.has(id) && !(layerById(id))) { freeTarget(t); T.layers.delete(id); }
 }
 

@@ -1,35 +1,76 @@
 /* ════════════════════════════════════════════════════════════════════
    view: fit / zoom / pan (creative-tool-ui canvas view, adapted for drawing)
    ════════════════════════════════════════════════════════════════════ */
-const view = { z: 1, x: 0, y: 0, r: 0 };      // r: the board's turn, radians (two fingers twist it, R steps it)
+const view = { z: 1, x: 0, y: 0, r: 0, zw: 1 };   // zw: the zoom last asked for, which a turn back upright returns to      // r: the board's turn, radians (two fingers twist it, R steps it)
 const zoomBar = $('#zoombar');
 const zq = s => zoomBar.querySelector(`[data-z="${s}"]`);
 let cssW = 0, cssH = 0;
 const pctOf = z => cssW ? cssW * z / doc.w * 100 : 100;
 const zOfPct = p => p / 100 * doc.w / Math.max(1, cssW);
 const atFit = () => Math.abs(view.z - 1) < .001 && Math.abs(view.x) < .5 && Math.abs(view.y) < .5;
+/* No edges. The board is the size of the drawing (and of its export) but is laid out to cover the window, and
+   the view never lets it uncover any of it: zoom stops where it would, pans stop at its ends, and a turn zooms
+   in just enough to keep the corners filled. The page behind is painted the board's colour (paintPage), so
+   the glide of an eased zoom or the way into 3D never shows a seam either. */
 function fit() {
   const sw = stage.clientWidth, sh = stage.clientHeight;
   if (!sw || !sh) return;
-  const k = Math.min(sw / doc.w, sh / doc.h);
+  const k = Math.max(sw / doc.w, sh / doc.h);
   cssW = Math.round(doc.w * k); cssH = Math.round(doc.h * k);
   board.style.width = cssW + 'px'; board.style.height = cssH + 'px';
+  board.style.left = Math.round((sw - cssW) / 2) + 'px'; board.style.top = Math.round((sh - cssH) / 2) + 'px';
   applyView(); scheduleRes();
   if (three.on) size3D();
 }
-/* The board moves freely at any zoom, like paper on a desk, until only a strip of it is left on screen. It
-   used to snap back to the centre at fit and below, and to a tight margin when zoomed in, so every pan and
-   pinch fought the clamp (read as recentring and twitching on the iPad). Fit brings it back. */
-const KEEP = 96;     // px of the board that always stays on screen
+/* A new drawing takes the window's shape, at least 1600 px on its long side and 1200 on its short one, so it
+   exports at a useful size and fills the window with nothing cut off. */
+function winDocSize() {
+  const sw = stage.clientWidth || innerWidth, sh = stage.clientHeight || innerHeight;
+  const s = Math.max(1600 / Math.max(sw, sh), 1200 / Math.min(sw, sh));
+  return [Math.round(sw * s), Math.round(sh * s)];
+}
+// the window as the turned board sees it: its extent along the board's own axes
+function winExtent(r) {
+  const c = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r)), sw = stage.clientWidth || cssW, sh = stage.clientHeight || cssH;
+  return [sw * c + sh * sn, sw * sn + sh * c];
+}
+// how far out the view goes: the whole drawing, turned as it is, inside the window with room for its crop marks
+// (drawCrop), then on to a quarter of that (ZOOM_OUT), for seeing it small. Past the cover (fit) the page around
+// it is painted the board's colour (paintPage), so zooming out shows more paper, with only the marks saying where
+// the drawing ends.
+const CROP_ROOM = 36, ZOOM_OUT = .25;
+const zMin = (r = view.r) => {
+  if (!cssW) return 1;
+  const c = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r)), sw = stage.clientWidth || cssW, sh = stage.clientHeight || cssH;
+  const mw = Math.max(sw / 2, sw - 2 * CROP_ROOM), mh = Math.max(sh / 2, sh - 2 * CROP_ROOM);
+  return Math.min(1, mw / (cssW * c + cssH * sn), mh / (cssW * sn + cssH * c)) * ZOOM_OUT;
+};
 function clampView() {
-  const c = Math.abs(Math.cos(view.r)), sn = Math.abs(Math.sin(view.r));
-  const bw = cssW * c + cssH * sn, bh = cssW * sn + cssH * c;      // the turned board's footprint
-  const sw = stage.clientWidth || cssW, sh = stage.clientHeight || cssH;
-  const mx = Math.max(0, (bw * view.z + sw) / 2 - KEEP), my = Math.max(0, (bh * view.z + sh) / 2 - KEEP);
-  view.x = clamp(view.x, -mx, mx); view.y = clamp(view.y, -my, my);
+  if (!cssW) return;
+  const [ex, ey] = winExtent(view.r);
+  view.z = Math.max(view.z, zMin());
+  // the window's centre, in the board's frame, may wander only as far as keeps the window on the board
+  const bx = Math.max(0, (cssW * view.z - ex) / 2), by = Math.max(0, (cssH * view.z - ey) / 2);
+  const c = Math.cos(view.r), sn = Math.sin(view.r);
+  let ox = -view.x * c - view.y * sn, oy = view.x * sn - view.y * c;          // R(-r)·(-v)
+  ox = clamp(ox, -bx, bx); oy = clamp(oy, -by, by);
+  view.x = -(ox * c - oy * sn); view.y = -(ox * sn + oy * c);                   // v = -R(r)·o
+}
+/* Crop marks. Past the cover the paper runs on beyond the drawing, so its edge is marked the way a print's trim
+   is: each edge carried on past the corners as a hairline, a short gap out, the same size on screen at any zoom.
+   They live in the board, so they glide and turn with it. */
+const cropEl = $('#crop');
+function drawCrop() {
+  if (!cssW) return;
+  const g = 6 / view.z, l = 18 / view.z, W = cssW, H = cssH;
+  let d = '';
+  for (const [x, y, sx, sy] of [[0, 0, -1, -1], [W, 0, 1, -1], [0, H, -1, 1], [W, H, 1, 1]])
+    d += `M${x + sx * g} ${y}H${x + sx * (g + l)}M${x} ${y + sy * g}V${y + sy * (g + l)}`;
+  cropEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  cropEl.innerHTML = `<path d="${d}"/>`;
 }
 function applyView() {
-  clampView();
+  clampView(); drawCrop();
   board.style.transform = `translate(${view.x}px, ${view.y}px) rotate(${view.r}rad) scale(${view.z})`;
   zq('pct').textContent = Math.round(pctOf(three.on ? three.zoom : view.z)) + '%';
   zq('fit').setAttribute('aria-pressed', String(!three.on && atFit() && Math.cos(view.r) > 1 - 1e-9));     // upright, too
@@ -40,10 +81,10 @@ function applyView() {
 const untransformedCentre = () => { const r = board.getBoundingClientRect(); return [r.left + r.width / 2 - view.x, r.top + r.height / 2 - view.y]; };
 function zoomAt(px, py, factor) {
   const [cx, cy] = untransformedCentre();
-  const z = clamp(view.z * factor, Math.min(1, zOfPct(5)), zOfPct(3200));
+  const z = clamp(view.z * factor, zMin(), Math.max(zMin(), zOfPct(3200)));
   const ix = (px - cx - view.x) / view.z, iy = (py - cy - view.y) / view.z;
   view.x = px - cx - z * ix; view.y = py - cy - z * iy; view.z = z;
-  applyView();
+  applyView(); view.zw = view.z;
 }
 let easeT;
 function eased(fn) {
@@ -56,7 +97,7 @@ const stageCentre = () => { const r = stage.getBoundingClientRect(); return [r.l
 // in 3D the same controls glide the camera instead; Fit returns to the starting angle
 const zoomToPct = p => three.on ? animate3D({ zoom: clamp(zOfPct(p), .25, 8) }, null, 500) : eased(() => { const [x, y] = stageCentre(); zoomAt(x, y, zOfPct(p) / view.z); });
 const zoomStep = d => three.on ? animate3D({ zoom: clamp(three.zoom * (d > 0 ? 1.5 : 1 / 1.5), .25, 8) }, null, 500) : eased(() => { const [x, y] = stageCentre(); zoomAt(x, y, d > 0 ? 1.5 : 1 / 1.5); });
-const fitView = () => three.on ? animate3D(POSE) : eased(() => { view.z = 1; view.x = 0; view.y = 0; view.r = Math.round(view.r / (2 * Math.PI)) * 2 * Math.PI; applyView(); });   // upright, the short way round
+const fitView = () => three.on ? animate3D(pose0()) : eased(() => { view.z = view.zw = 1; view.x = 0; view.y = 0; view.r = Math.round(view.r / (2 * Math.PI)) * 2 * Math.PI; applyView(); });   // upright, the short way round
 // a screen point → doc px, through the board's pan, turn and zoom
 function screenToDoc(px, py) {
   const [cx, cy] = untransformedCentre();
@@ -70,7 +111,8 @@ function screenToDoc(px, py) {
 const TURN_WAKE = 7 * Math.PI / 180, TURN_SNAP = 8 * Math.PI / 180, QUARTER = Math.PI / 2;
 const nearestTurn = r => Math.round(r / QUARTER) * QUARTER;
 const snapTurn = r => Math.abs(r - nearestTurn(r)) < TURN_SNAP ? nearestTurn(r) : r;
-const turnBy = d => eased(() => { view.r = nearestTurn(view.r) + d; applyView(); });
+// a turn zooms in only as far as keeps the window covered, and turning back gives the zoom back
+const turnBy = d => eased(() => { view.r = nearestTurn(view.r) + d; view.z = view.zw; applyView(); });
 let resT = 0;
 function scheduleRes() { clearTimeout(resT); resT = setTimeout(updateResolution, T.w ? 140 : 0); }
 function updateResolution() {
@@ -151,7 +193,7 @@ addEventListener('wheel', e => {
     e.preventDefault();
     const pinch = e.ctrlKey && !e.metaKey;
     zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * unit * (pinch ? .01 : .0025)));
-  } else if (view.z > 1) {
+  } else {
     e.preventDefault();
     view.x -= e.deltaX * unit; view.y -= e.deltaY * unit; applyView();
   }
@@ -162,7 +204,7 @@ addEventListener('wheel', e => {
     e.stopPropagation();
     menu.replaceChildren();
     const cur = Math.round(pctOf(three.on ? three.zoom : view.z));
-    for (const [label, p] of [['Fit', null], ...[25, 50, 100, 200, 400].map(p => [p + '%', p])]) {
+    for (const [label, p] of [['Fit', null], ...[25, 50, 100, 200, 400].filter(p => zOfPct(p) >= zMin() - 1e-3).map(p => [p + '%', p])]) {
       menu.append(h('button', { type: 'button', 'aria-current': String(p === null ? atFit() : cur === p),
         onclick: () => { menu.classList.remove('on'); p === null ? fitView() : zoomToPct(p); } }, label));
     }
