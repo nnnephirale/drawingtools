@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 4a07ad5717febed1 -->
+<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 7a25838e1e141aab -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -4773,7 +4773,7 @@ addEventListener('pagehide', () => saveNow());
 window.__sm = { doc: () => doc, ui, request, setTool, exportPNG, export3DPNG, exportModel, T, view, applyView, zoomToPct, dirty, renderPanel, three, animate3D, heightGrid, render3D,
   closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, screenToDoc, SC, lightOf, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
   stamps(st, P) { const b = new FBuf(); strokeStamps(st, P, b, doc.w, doc.h, .5); return Array.from(b.a.subarray(0, b.n)); },
-  joinSnap, joinR, joinLen, beadUnder,
+  joinSnap, joinR, joinLen, beadUnder, newLayer,
   setDoc(d) { doc = withLight(d); gcTargets(); for (const L of doc.layers) dirty.add(L.id); view.z = view.zw = 1; fit(); updateResolution(); afterChange(); },
   demo() { seedDemo(); this.setDoc(doc); } };
 if (/[?&]lab=/.test(location.search)) document.body.append(h('script', { src: 'dev/lab.js' }));   // local A/B against reference images (dev only)

@@ -464,3 +464,17 @@ ring. The new stroke also had its own width, so the line stepped in or out where
 
 - Zoom out now goes on past the whole drawing to a quarter of that size (`ZOOM_OUT` in `zMin`), on more paper,
   with the crop marks still at its corners. The zoom menu gains 25% where it fits. Fit is still the cover.
+
+## Round 26: Roll and Flatten settle instead of stacking up (7 Dec 2026)
+Her words: heavy use of Roll and Flatten on a "u" made it "ultra protrudy and sharp".
+- **Why.** Each Roll pass multiplied the stored radius by 1.07 and narrowed the outline by the same power curve
+  again, so ten passes left a rope 23 px high and 6 px wide: a thin fin whose ridge was a knife edge. Flatten never
+  took the radius back down, so going back and forth between the two kept lifting it.
+- **Now** each pass acts in proportion to how far the form can still go (the form channel, .5 as drawn, 1 fully
+  rolled, 0 fully flat). The first pass on fresh clay is as strong as before; later ones fade, so going over it
+  again and again settles into a round rope (ten passes: 18 high, 18 wide) or a flat pad. Roll on flattened clay,
+  or Flatten on rolled, gets the larger share and brings it back.
+- Roll's extra height is no longer stored in the radius (where it compounded). `F3` reads it from the form: up to
+  22% taller at full Roll. Anything never touched by Roll reads exactly as before.
+- Drawings with Roll or Flatten in them rebuild with the new rule, so the "u" calms down on its own.
+- `__sm.newLayer` added for checks.

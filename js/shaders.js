@@ -57,9 +57,11 @@ void main(){ vec4 f = texture(uSrc, vUv); float e = texture(uE, vUv).r * uInv; o
    the outline: a gaussian ridge's width scales by 1 / sqrt(p). Pools and merges (R >= uA) are left alone.
    - Flatten presses it down: p < 1 spreads the outline wider, and the form channel shrinks the bevel so the
      top goes low and flat, like a thumb pressing a ball of clay.
-   - Roll rolls it between the palms: p > 1 draws the outline in, a larger radius lifts it, and the form
-     channel takes the bevel to the full radius, so it comes out round all the way over.
-   Mask: 1 under one pass of the tool, a little past 1 where it was held still (pressing longer goes deeper). */
+   - Roll rolls it between the palms: p > 1 draws the outline in, and the form channel takes the bevel to the
+     full radius and lifts it a little (F3), so it comes out round all the way over.
+   Mask: 1 under one pass of the tool, a little past 1 where it was held still (pressing longer goes deeper).
+   Both act in proportion to how far the form can still go, so passes settle instead of compounding (a rope rolled
+   ten times used to stand 4× as tall as it was wide); Roll's lift is read from the form in F3, not stored. */
 const FS_MOD = `#version 300 es
 precision highp float; in vec2 vUv; uniform sampler2D uSrc, uE; uniform float uInv, uK, uA; uniform int uKind; out vec4 o;
 void main(){
@@ -69,12 +71,14 @@ void main(){
   e = smoothstep(0., 1., min(e, 1.)) + max(e - 1., 0.);
   float k = e * uK;
   float form = clamp(f.a / f.r, 0., 1.);
-  float p = 1., s = 1., tgt = .5;
-  if (uKind == 0) { p = 1. / (1. + .5 * k); tgt = 0.; }
-  else { p = 1. + .6 * k; s = 1. + .12 * k; tgt = 1.; }
+  // what's left to go: fresh clay (.5) gets the full pass, and each pass after it less, so going over and over
+  // settles into a round rope (or a flat pad) instead of a fin; Roll on flattened clay, or Flatten on rolled,
+  // gets more, and brings it back
+  float kk = k * (uKind == 0 ? form : 1. - form) * 2.;
+  float p = uKind == 0 ? 1. / (1. + .5 * kk) : 1. + .6 * kk, tgt = uKind == 0 ? 0. : 1.;
   float R = f.r * uInv, R2 = R < uA ? uA * pow(R / uA, p) : R, m = R2 / R;
   form = mix(form, tgt, clamp(.6 * k, 0., 1.));
-  o = vec4(f.r * m, f.g * m * s, f.b * m * s * s, form * f.r * m);
+  o = vec4(f.r * m, f.g * m, f.b * m, form * f.r * m);
 }`;
 /* Level: a merged stroke drawn mostly over clay already there (st.lv) smooths it instead of adding to it. Its
    stamps are drawn on their own (uE); the clay under it, blurred by about the stroke's radius (uB, FS_BLUR), takes
@@ -266,7 +270,9 @@ vec3 F3(vec2 uv){
   if (uFRect.z > 0.) { uv = (uv - uFRect.xy) / uFRect.zw; if (any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) return vec3(0.); }
   vec4 t = texture(uField, uv);
   float fm = t.r > 1e-6 ? clamp(t.a / t.r * 2. - 1., -1., 1.) : 0.;
-  return vec3(t.r * uInv, t.b / max(t.g, 1e-7) * 64., sign(fm) * max(abs(fm) - .03, 0.) / .97); }
+  fm = sign(fm) * max(abs(fm) - .03, 0.) / .97;
+  // rolled clay stands a little taller: up to 22% at full Roll, read from the form so it can't build up pass on pass
+  return vec3(t.r * uInv, t.b / max(t.g, 1e-7) * 64. * (1. + .22 * max(fm, 0.)), fm); }
 vec2 F(vec2 uv){ return F3(uv).xy; }
 // the bevel under Flatten (a low flat top) and Roll (the full radius: round all the way over)
 float bev(float rad, float fm){ float b = min(rad, uBevel); return max(fm < 0. ? b * mix(1., .22, -fm) : mix(b, rad, fm), .5); }
