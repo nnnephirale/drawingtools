@@ -98,8 +98,11 @@ $('#undo').onclick = undo;
 $('#redo').onclick = redo;
 
 function setTool(t) {
+  if (ui.ref) { ui.ref = null; refCancel(); drawRefFrame(); }
   if (t !== 'lasso') dropSel();
   if (t !== 'join') joinClear();
+  if (ui.tool === 'letters' && t !== 'letters') lettersOff();
+  if (t === 'letters') { exit3D(); ui.tool = t; lettersOn(); return; }
   if (t === 'view') { ui.tool = 'view'; enter3D(); afterChange(); return; }
   exit3D();
   if (t === 'lasso' || t === 'erase' || t === 'join' || MODS[t]) { ui.tool = t; afterChange(); return; }
@@ -135,7 +138,7 @@ function setParam(L, k, v) {
   request();
 }
 function afterChange() {
-  renderPanel(); updatePill(); updateGuides(); updateEmpty(); request(); save();
+  renderPanel(); updatePill(); updateGuides(); updateEmpty(); drawNodes(); request(); save();
 }
 function updateEmpty() { $('#empty').classList.toggle('off', doc.layers.some(L => L.strokes.length)); }
 
@@ -259,7 +262,7 @@ const SYM_ICONS = {
   xy: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18" stroke-dasharray="2 2.5"/><circle cx="7.5" cy="7.5" r="1.3"/><circle cx="16.5" cy="7.5" r="1.3"/><circle cx="7.5" cy="16.5" r="1.3"/><circle cx="16.5" cy="16.5" r="1.3"/></svg>',
   r6: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.2"/><path d="M12 4v4M12 16v4M5.1 8l3.4 2M15.5 14l3.4 2M5.1 16l3.4-2M15.5 10l3.4-2"/></svg>',
 };
-const KEYS_HINT = '<kbd>B</kbd> next clay or stone · <kbd>F</kbd> flatten · <kbd>R</kbd> roll · <kbd>E</kbd> erase · <kbd>L</kbd> select · <kbd>3</kbd> 3D · <kbd>[</kbd> <kbd>]</kbd> size · <kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo · hold <kbd>Space</kbd> to pan · <kbd>⌘</kbd>+scroll to zoom · <kbd>T</kbd> turn the board · <kbd>S</kbd> inspector';
+const KEYS_HINT = '<kbd>B</kbd> next clay or stone · <kbd>F</kbd> flatten · <kbd>R</kbd> roll · <kbd>E</kbd> erase · <kbd>L</kbd> select · <kbd>A</kbd> letters · <kbd>3</kbd> 3D · <kbd>[</kbd> <kbd>]</kbd> size · <kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo · hold <kbd>Space</kbd> to pan · <kbd>⌘</kbd>+scroll to zoom · <kbd>T</kbd> turn the board · <kbd>S</kbd> inspector';
 
 // a brush's presets as balls of the material, the one in use ringed; a picked one sets the active layer
 function presetBalls(brush, L) {
@@ -301,6 +304,8 @@ function renderCtx(anim) {
     if (sel.poly) items.push(h('button', { type: 'button', class: 'cbtn', title: 'Delete the selection (⌫)', onclick: () => deleteSel(),
       html: '<svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>Delete' }));
     else items.push(h('span', { class: 'chint' }, isTouchUI ? 'Circle to select · tap for everything' : 'Circle to select · click for everything'));
+  } else if (t === 'letters') {
+    items.push(...lettersCtx());
   } else if (t === 'join') {
     items.push(h('span', { class: 'chint' }, isTouchUI ? 'Tap a stroke to unmerge it, or merge it back' : 'Point at a stroke · click to unmerge it, or merge it back'),
       h('span', { class: 'csep' }), layerChip());
@@ -333,10 +338,14 @@ function renderCtx(anim) {
   }
   const key = ctxKey(), toolChanged = ctxEl._tool !== undefined && ctxEl._tool !== t;   // never on first paint
   const w0 = ctxEl.offsetWidth;
+  const typing = document.activeElement === ltField;
   const inner = h('div', { class: 'ctxin' }, ...items.filter(Boolean));
+  const kept = ltKeep; ltKeep = true;
   ctxEl.replaceChildren(inner);
   ctxEl.classList.toggle('empty', !items.length);
   ctxEl._key = key; ctxEl._tool = t;
+  if (typing && t === 'letters') ltField.focus({ preventScroll: true });
+  ltKeep = kept;
   requestAnimationFrame(() => $$('.segctl', ctxEl).forEach(s => s._upd()));
   markPresets();
   if (anim !== false && toolChanged && lastInput === 'pointer' && !reduceMotion && w0) {
@@ -401,8 +410,9 @@ function renderPanel() {
   const lp = pane('layers'); lp.replaceChildren();
   lp.append(h('div', { class: 'layers', id: 'layers' }),
     h('div', { class: 'btnrow', style: 'margin-top:6px' },
-      h('button', { type: 'button', class: 'btn primary', onclick: () => { mutate(() => { const nl = newLayer(ui.brush); doc.layers.push(nl); doc.active = nl.id; }); if (!brushTool()) ui.tool = ui.brush; afterChange(); } }, 'New layer')),
-    hint('Tap a name twice to rename it. Swipe a row to duplicate it.'),
+      h('button', { type: 'button', class: 'btn primary', onclick: () => { mutate(() => { const nl = newLayer(ui.brush); doc.layers.push(nl); doc.active = nl.id; }); if (!brushTool()) ui.tool = ui.brush; afterChange(); } }, 'New layer'),
+      h('button', { type: 'button', class: 'btn', onclick: pickRef }, 'Add reference')),
+    hint('Tap a name twice to rename it. Swipe a row to duplicate it. A reference is a picture to draw from: only you see it, never an export.'),
     group('clear', 'Clear', [h('div', { class: 'btnrow' },
       h('button', { type: 'button', class: 'btn quiet', onclick: clearLayer }, 'Clear layer'),
       h('button', { type: 'button', class: 'btn quiet', onclick: clearAll }, 'Clear all'))], false));
@@ -540,10 +550,11 @@ function renderLayers() {
   const box = $('#layers');
   if (!box) return;
   box.replaceChildren();
-  if (!doc.layers.length) { box.append(hint('No layers yet. Your first stroke makes one.')); return; }
-  for (let i = doc.layers.length - 1; i >= 0; i--) {
-    const L = doc.layers[i];
-    const btn = (icon, title, fn) => h('button', { type: 'button', title, html: icon, onclick: e => { e.stopPropagation(); fn(); } });
+  if (!doc.layers.length && !refsOf().length) { box.append(hint('No layers yet. Your first stroke makes one.')); return; }
+  const items = stackItems(), btn = (icon, title, fn) => h('button', { type: 'button', title, html: icon, onclick: e => { e.stopPropagation(); fn(); } });
+  for (let i = items.length - 1; i >= 0; i--) {
+    const L = items[i];
+    if (L.kind === 'ref') { box.append(...refRow(L, i, items.length, btn)); continue; }
     const row = h('div', { class: 'lrow' + (L.visible ? '' : ' hid'), 'aria-current': String(L.id === doc.active), role: 'button', tabindex: '0',
       'data-id': L.id, onclick: e => {
         if (performance.now() - (e.currentTarget._swiped || 0) < 400) return;      // the click that ends a swipe
@@ -558,12 +569,32 @@ function renderLayers() {
       h('span', { class: 'acts' },
         btn(ICON.dup, 'Duplicate (or swipe the row)', () => duplicateLayer(L.id)),
         btn(L.visible ? ICON.eye : ICON.eyeOff, L.visible ? 'Hide' : 'Show', () => { mutate(() => { L.visible = !L.visible; }); renderLayers(); request(); }),
-        i < doc.layers.length - 1 ? btn(ICON.up, 'Move up', () => moveLayer(i, 1)) : null,
-        i > 0 ? btn(ICON.down, 'Move down', () => moveLayer(i, -1)) : null,
+        i < items.length - 1 ? btn(ICON.up, 'Move up', () => moveItem(L.id, 1)) : null,
+        i > 0 ? btn(ICON.down, 'Move down', () => moveItem(L.id, -1)) : null,
         btn(ICON.del, 'Delete layer', () => deleteLayer(L.id))));
     swipeRow(row, L.id);
     box.append(row);
   }
+}
+// a reference's row: its picture for a ball, and while it's picked (its frame on the board) its opacity under it
+function refRow(r, i, n, btn) {
+  const on = ui.ref === r.id;
+  const row = h('div', { class: 'lrow ref' + (r.visible ? '' : ' hid'), 'aria-current': String(on), role: 'button', tabindex: '0', 'data-id': r.id,
+      title: on ? 'Drag it on the board to move it, a corner to resize it' : 'Move or resize it on the board',
+      onclick: () => selectRef(on ? null : r.id) },
+    h('img', { class: 'thumb', src: refThumb(r.img), alt: '' }),
+    h('span', { class: 'nm' }, r.name),
+    h('small', null, Math.round(r.opacity * 100) + '%'),
+    h('span', { class: 'acts' },
+      btn(r.visible ? ICON.eye : ICON.eyeOff, r.visible ? 'Hide' : 'Show', () => { mutate(() => { r.visible = !r.visible; }); renderLayers(); request(); }),
+      i < n - 1 ? btn(ICON.up, 'Move up', () => moveItem(r.id, 1)) : null,
+      i > 0 ? btn(ICON.down, 'Move down', () => moveItem(r.id, -1)) : null,
+      btn(ICON.del, 'Delete reference', () => deleteRef(r.id))));
+  if (!on) return [row];
+  const op = slider({ label: 'Opacity', min: 0, max: 1, step: .01, get: () => r.opacity,
+    set: v => { r.opacity = v; $('small', row).textContent = Math.round(v * 100) + '%'; request(); } });
+  op.classList.add('refop');
+  return [row, op];
 }
 // a sideways swipe past 56px duplicates; anything more vertical stays a scroll, anything shorter springs back
 function swipeRow(row, id) {
@@ -632,6 +663,7 @@ function renameLayer(id) {
   inp.focus(); inp.select();
 }
 function selectLayer(id) {
+  if (ui.ref) { ui.ref = null; drawRefFrame(); }
   if (!ui.selAll && id !== doc.active) dropSel();
   doc.active = id;
   const L = activeLayer();
@@ -655,7 +687,7 @@ function deleteLayer(id) {
 function clearLayer() {
   const L = activeLayer();
   if (!L || !L.strokes.length) return;
-  mutate(() => { L.strokes = []; });
+  mutate(() => { L.strokes = []; delete L.text; });
   dirty.add(L.id); afterChange();
   toast(`${L.name} cleared`, { label: 'Undo', fn: undo });
 }
@@ -669,10 +701,12 @@ function resizeDoc(w, hgt) {
   const dx = (w - doc.w) / 2, dy = (hgt - doc.h) / 2;
   if (dx || dy) {
     for (const L of doc.layers) {
-      L.strokes = L.strokes.map(s => { const p = s.pts.slice(); for (let i = 0; i < p.length; i += 5) { p[i] += dx; p[i + 1] += dy; } return { ...s, pts: p }; });
+      L.strokes = L.strokes.map(s => { const p = s.pts.slice(); for (let i = 0; i < p.length; i += 5) { p[i] += dx; p[i + 1] += dy; } return { ...s, pts: p, ...(s.lt ? { lt: { ...s.lt, x: s.lt.x + dx, y: s.lt.y + dy } } : {}) }; });
+      if (L.text) L.text = { ...L.text, x: L.text.x + dx, y: L.text.y + dy };
       if (L.ops) L.ops = L.ops.map(o => ({ ...o, poly: o.poly && o.poly.map((v, i) => v + (i % 2 ? dy : dx)) }));
       dirty.add(L.id);
     }
+    for (const r of refsOf()) { r.x += dx; r.y += dy; }
   }
   doc.w = w; doc.h = hgt;
   view.z = view.zw = 1; fit(); updateResolution();
@@ -681,6 +715,7 @@ function updateGuides() {
   const g = $('#guides');
   g.setAttribute('viewBox', `0 0 ${doc.w} ${doc.h}`);
   $('#selg').setAttribute('viewBox', `0 0 ${doc.w} ${doc.h}`);
+  drawRefFrame();
   updateGlass();
   const cx = doc.w / 2, cy = doc.h / 2, R = Math.hypot(doc.w, doc.h);
   const lines = [];

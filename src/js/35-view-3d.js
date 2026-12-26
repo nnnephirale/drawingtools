@@ -44,8 +44,9 @@ function camera3D(w, hgt) {
    zoom from rebuilding it every frame. */
 let grid = null;
 const GRID_STEPS = [96, 128, 192, 256, 384, 512];
-function ensureGrid(ppd) {
-  const want = Math.max(doc.w, doc.h) * ppd / 7, cells = GRID_STEPS.find(n => n >= want) || 512;
+function ensureGrid(ppd, thin) {
+  // a thin rope off the canvas (small letters) gets finer cells, down to 4 px, so its round side isn't cut from two or three
+  const want = Math.max(doc.w, doc.h) * ppd / (thin ? clamp(thin * ppd / 5, 4, 7) : 7), cells = GRID_STEPS.find(n => n >= want) || 512;
   const cell = Math.max(doc.w, doc.h) / cells, nx = Math.ceil(doc.w / cell), ny = Math.ceil(doc.h / cell);
   if (grid && grid.nx === nx && grid.ny === ny) return grid;
   if (grid) { gl.deleteVertexArray(grid.vao); gl.deleteBuffer(grid.vb); gl.deleteBuffer(grid.ib); }
@@ -210,7 +211,7 @@ function render3D(out, scale = 1) {
   const W = out ? out.w : canvas.width, Hh = out ? out.h : canvas.height;
   const w = Math.round(W * scale), hgt = Math.round(Hh * scale);
   const layers = doc.layers.filter(L => L.visible && L.strokes.length).flatMap(viewsOf);    // each pile stands on what's under it
-  const ms = ensureMS(W, Hh), cam = camera3D(W, Hh), g = ensureGrid(cam.ppd), stacks = buildStacks(layers);
+  const ms = ensureMS(W, Hh), cam = camera3D(W, Hh), g = ensureGrid(cam.ppd, ui.canvas3d ? 0 : Math.min(...layers.map(L => L.params.size))), stacks = buildStacks(layers);
   gl.bindFramebuffer(gl.FRAMEBUFFER, ms.fb); gl.viewport(0, 0, w, hgt);
   gl.colorMask(true, true, true, true); gl.depthMask(true);
   const pc = pageRgb();
@@ -236,7 +237,7 @@ function render3D(out, scale = 1) {
   gl.uniform3f(u.uCam, ...cam.eye);
   gl.uniformMatrix4fv(u.uMVP, false, cam.mvp);
   gl.uniform1f(u.uDepth, ui.depth);
-  gl.uniform1f(u.uRound, ui.canvas3d ? 0 : 1); gl.uniform1f(u.uCell, doc.w / g.nx);
+  gl.uniform1f(u.uRound, ui.canvas3d ? 0 : 1); gl.uniform2f(u.uStep, 1 / g.nx, 1 / g.ny);
   // which layer each view belongs to: a layer's piles share its lift, plus a hair each so they never z-fight
   let li = -1; const lay = layers.map(L => (!L.pile || !L.pile.k ? ++li : li));
   const pt = ensurePatch(), parts = layers.map(L => { const fr = fieldOf(L).tex._fr; return fr ? pilePatches(fr, g, L.pile) : null; });

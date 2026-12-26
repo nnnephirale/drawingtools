@@ -66,8 +66,11 @@ const FS_MOD = `#version 300 es
 precision highp float; in vec2 vUv; uniform sampler2D uSrc, uE; uniform float uInv, uK, uA; uniform int uKind; out vec4 o;
 void main(){
   vec4 f = texture(uSrc, vUv);
-  if (f.r <= 0.) { o = f; return; }
   float e = min(texture(uE, vUv).r * uInv / 2.2, 1.8);
+  // untouched clay is passed through bit for bit: recomposing it (form × density) rounds the last bit, which
+  // shifted the shading of a whole layer at every Roll or Flatten, and kept a stroke's first frame from being
+  // drawn as a part
+  if (f.r <= 0. || e <= 0.) { o = f; return; }
   e = smoothstep(0., 1., min(e, 1.)) + max(e - 1., 0.);
   float k = e * uK;
   float form = clamp(f.a / f.r, 0., 1.);
@@ -249,6 +252,19 @@ void main(){
   o = vec4(pow(max(col, 0.), vec3(1. / 2.2)), 1.);
 }`;
 
+/* A reference image: a picture laid over the board at its own place and size (uRect: x, y, w, h as parts of the
+   board, from the top left), at uOp opacity. Screen only: never lit, never exported. */
+const FS_REF = `#version 300 es
+precision highp float; in vec2 vUv;
+uniform sampler2D uTex; uniform vec4 uView, uRect; uniform float uOp;
+out vec4 o;
+void main(){
+  vec2 uv = uView.xy + vUv * uView.zw, d = (vec2(uv.x, 1. - uv.y) - uRect.xy) / uRect.zw;
+  if (d.x < 0. || d.y < 0. || d.x > 1. || d.y > 1.) { o = vec4(0.); return; }
+  vec4 c = texture(uTex, d);
+  o = vec4(c.rgb, 1.) * c.a * uOp;
+}`;
+
 /* The material shader. The field texture holds R = summed gaussian density, G = density × radius, B = density × radius²
    (the local radius is B / G, so thin stamps can't drag a fat one's radius down).
    Surface = where R > 1. From R we recover the distance to the silhouette, then build the height as a
@@ -366,8 +382,8 @@ precision highp float;
 ${mesh ? '#define MESH' : ''}
 in vec2 vUv;
 #ifdef MESH
-in vec3 vP;
-uniform vec3 uCam; uniform int uPass; uniform mat3 uRot; uniform float uSide, uDepth, uRound, uCell;
+in vec3 vP; in float vH;
+uniform vec3 uCam; uniform int uPass; uniform mat3 uRot; uniform float uSide, uDepth, uRound; uniform vec2 uStep;
 // textures are sampled at the surface's 3D position (TX), and every direction is turned into the room (OW)
 #define TX vec3
 #define OW(v) (uRot * (v))
@@ -643,10 +659,10 @@ void main(){
 #ifndef MESH
   a *= inDoc; shA *= inDoc;
 #endif
-  // off the canvas the outline is the snapped mesh's own edge (antialiased by MSAA). A soft cut there would
-  // leave a seam of pinholes where the halves meet, and where the outline curves the mesh's straight edges
-  // between snapped vertices run a little past it: cut only beyond a third of a grid cell
-  ${mesh ? 'if (uRound > 0.) { if (R < .3 || innerE(R) * c.y < -uCell * .3) discard; a = 1.; } if (uPass == 0) { if (a < .5) discard; o = vec4(0.); return; }' : ''}
+  // off the canvas the outline is the mesh's own edge (antialiased by MSAA): a soft cut there would leave a seam
+  // of pinholes where the halves meet. Left out: triangles lying flat on the seam outside the stroke (both halves
+  // have the same ones, so what's left still closes), and any that web across a narrow gap or a tight corner
+  ${mesh ? 'float dH = fwidth(vH); if (uRound > 0.) { if ((vH <= 0. && dH <= 0. && R < 1.) || innerE(R) * c.y < -uStep.x * uDoc.x * .4) discard; a = 1.; } if (uPass == 0) { if (a < .5) discard; o = vec4(0.); return; }' : ''}
   if (a <= 0. && shA < .002) { o = vec4(0.); return; }
 
   vec3 col = vec3(0.);
@@ -663,10 +679,19 @@ void main(){
     float k3 = uVol * uDepth;
     float cl = Hc(uv - vec2(t.x, 0.)), cr = Hc(uv + vec2(t.x, 0.)), cu = Hc(uv + vec2(0., t.y)), cd = Hc(uv - vec2(0., t.y));
     N0 = OW(normalize(vec3(-(cr - cl) / tDoc * k3, -(cd - cu) / tDoc * k3, uSide)));
-    // off the canvas, the sliver just past the outline (see the cut above) is the side, facing out, not up
-    if (uRound > 0. && R < 1.) {
-      float rl = F(uv - vec2(t.x, 0.)).x, rr = F(uv + vec2(t.x, 0.)).x, ru = F(uv + vec2(0., t.y)).x, rd = F(uv - vec2(0., t.y)).x;
-      N0 = OW(normalize(vec3(-(rr - rl), -(rd - ru), 1e-4)));
+    // off the canvas, the last cells before the seam are flat triangles standing in for a steep curve: there the
+    // slope is read from the height the surface really has, which is the same on both sides of every triangle.
+    // (Read from the field instead, each triangle turned at its own rate and the seam showed as a zigzag.)
+    if (uRound > 0.) {
+      float cell = uStep.x * uDoc.x, dn = innerE(R) * c.y, lim = min(1.2 * cell, .4 * c.y), k = 1. - smoothstep(lim, 2. * lim, dn);
+      if (k > 0.) {
+        vec2 e = vec2(.35 * cell) / uDoc;
+        vec2 g = vec2(F(uv + vec2(e.x, 0.)).x - F(uv - vec2(e.x, 0.)).x, F(uv - vec2(0., e.y)).x - F(uv + vec2(0., e.y)).x);
+        float q = clamp(vH / bev(c.y, F3(uv).z), 0., 1.);
+        // height q of a quarter circle: its normal rises q, and leans sqrt(1 - q*q) outwards, times the depth
+        vec3 n = normalize(vec3(-normalize(g + 1e-9) * sqrt(1. - q * q) * max(k3, .05), uSide * max(q, 1e-3)));
+        N0 = normalize(mix(N0, OW(n), k));
+      }
     }
 #endif
 #ifndef MESH
@@ -780,7 +805,7 @@ void main(){
         gRad = ga * (uKeyC * uL.z * (uLit == 1 ? texture(uLB, gq).g : 1.) + uSkyC * .75) * .5;   // cheap: paper-level light, typical occlusion
       }
       // the clay meets the board just below what we see; its lowest band sits in that crease
-      float crease = mix(.6, 1., smoothstep(0., .4, e0));
+      float crease = ${mesh ? 'uRound > 0. ? 1. : ' : ''}mix(.6, 1., smoothstep(0., .4, e0));
       vec3 amb = uSkyC * up * sAo + gRad * (1. - up) * crease;
       col = alb * (key + amb * crease) + alb * sss;
       // satin: the soft key mirrored as a broad sheen along the lit crest, tightening as Sheen goes up
@@ -848,13 +873,22 @@ uniform sampler2D uStack;
 uniform int uHasStack;
 uniform mat4 uMVP;
 uniform float uVol, uDepth, uLift, uSide;
-uniform float uRound, uCell;      // off the canvas: round sides (see below), and the grid's spacing in doc px
+uniform float uRound;             // off the canvas: round sides (see below)
+uniform vec2 uStep;               // the grid's spacing, in uv
 uniform vec2 uUvOff, uUvScale;    // where the grid lies on the board: the whole of it, or a patch over a pile
-out vec2 vUv; out vec3 vP;
+out vec2 vUv; out vec3 vP; out float vH;
 /* Off the canvas each stroke is two mirrored halves, so its side is where they meet. With Hg's gentle wall they
-   met at an angle (a pointed, lens-shaped side). Here the grid vertex nearest each outline is moved onto it, at
+   met at an angle (a pointed, lens-shaped side). Here the grid points along a stroke's outline are moved onto it, at
    height zero, so the halves can use the same round profile as the shading and meet vertically: a round side.
-   Snapping is also what keeps the steep wall from cutting a sawtooth outline across the grid cells. */
+   Which points move: those just inside it (under half a cell in, which would otherwise leave slivers and a bumpy
+   outline), and every point outside that shares a triangle's edge with one further in. So no triangle runs from
+   the stroke to beyond its outline, and the two halves share every point along the seam. (Going only by distance
+   missed cells the outline crossed diagonally, and blobs, where the distance is a guess: the halves stopped short
+   there and the far inside showed through.) */
+// well inside the stroke: more than half a cell from its outline (never less than it says on a pooled blob)
+bool deep(vec2 uv){ vec2 f = F(uv); return f.x > 1. && innerE(f.x) * f.y > .5 * uStep.x * uDoc.x; }
+// where the outline crosses between an inside point and an outside one
+vec2 rim(vec2 on, vec2 off){ for (int k = 0; k < 7; k++) { vec2 m = .5 * (on + off); if (F(m).x > 1.) on = m; else off = m; } return off; }
 float Hm(vec2 uv){
   vec3 f = F3(uv);
   if (f.x <= .02) return -2. * uBevel;
@@ -871,18 +905,30 @@ void main(){
   vec2 uv = uUvOff + aUv * uUvScale;
   float h;
   if (uRound > 0.) {
-    vec2 f = F(uv);
-    float sd = f.x > .02 ? innerE(f.x) * f.y : -1e4;     // signed distance to the outline, doc px, inside +
-    h = max(Hm(uv), 0.);      // outside lies flat on the seam: sloping away, its slivers poke through the other half
-    if (abs(sd) < uCell * .55) {
-      vec2 e = vec2(.5 * uCell) / uDoc;
-      vec2 g = vec2(F(uv + vec2(e.x, 0.)).x - F(uv - vec2(e.x, 0.)).x, F(uv + vec2(0., e.y)).x - F(uv - vec2(0., e.y)).x) / (e * uDoc);
-      if (dot(g, g) > 1e-12) { uv = clamp(uv - normalize(g) * sd / uDoc, 0., 1.); h = 0.; }
+    uv = clamp(uv, 0., 1.);
+    h = 0.;
+    float R = F(uv).x;
+    if (deep(uv)) h = max(Hm(uv), 0.);
+    else if (R > 5e-4) {
+      vec2 e = .5 * uStep, g = vec2(F(uv + vec2(e.x, 0.)).x - F(uv - vec2(e.x, 0.)).x, F(uv + vec2(0., e.y)).x - F(uv - vec2(0., e.y)).x);
+      g = dot(g, g) > 0. ? normalize(g) * uStep : vec2(0.);          // a cell's length, straight up the slope
+      if (R > 1.) { vec2 q = clamp(uv - g, 0., 1.); if (F(q).x <= 1.) uv = rim(uv, q); }
+      else {
+        // the six neighbours it shares an edge with (the cells are split along one diagonal)
+        vec2 hit = vec2(-1.);
+        for (int k = 0; k < 6; k++) {
+          vec2 d = k < 2 ? vec2(1., 0.) : k < 4 ? vec2(0., 1.) : vec2(1.), q = clamp(uv + (k % 2 == 0 ? d : -d) * uStep, 0., 1.);
+          if (deep(q)) { hit = q; break; }
+        }
+        if (hit.x >= 0.) { vec2 q = clamp(uv + g, 0., 1.); uv = rim(F(q).x > 1. ? q : hit, uv); }
+      }
     }
   } else h = Hg(uv);
   vUv = uv;
-  float z = h * uVol * uDepth + uLift;
-  if (uHasStack == 1) z += texture(uStack, uFRect.z > 0. ? (uv - uFRect.xy) / uFRect.zw : uv).r;   // a pile's stack covers its own part
+  vH = h;
+  float st = uHasStack == 1 ? texture(uStack, uFRect.z > 0. ? (uv - uFRect.xy) / uFRect.zw : uv).r : 0.;   // a pile's stack covers its own part
+  float z = h * uVol * uDepth + st;
+  if (uRound <= 0. || h > 0. || st > 0.) z += uLift;      // the seam itself isn't lifted: the halves meet there
   z *= uSide;
   vP = vec3(uv.x * uDoc.x, (1. - uv.y) * uDoc.y, z);
   gl_Position = uMVP * vec4(vP, 1.);
@@ -912,5 +958,5 @@ void main(){
   o = vec4(c * s, 1.);
 }`;
 
-return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT, VS_SLAB, FS_SLAB };
+return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT, VS_SLAB, FS_SLAB };
 })();

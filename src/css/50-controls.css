@@ -96,6 +96,9 @@
   color:var(--ink-2);touch-action:pan-y;transition:background .2s ease,color .2s ease,transform .35s var(--ease);
 }
 .lrow .ball{width:20px;height:20px}
+.lrow .thumb{width:20px;height:20px;border-radius:6px;object-fit:cover;flex:none;box-shadow:0 0 0 .5px rgba(0,0,0,.08)}
+.lrow.hid .thumb{opacity:.3}
+.refop{margin:2px 0 6px}
 /* swipe a row either way to duplicate it: the row follows the finger and the word slides in behind it */
 .lrow.swiping{transition:background .2s ease,color .2s ease}
 .lrow::before,.lrow::after{

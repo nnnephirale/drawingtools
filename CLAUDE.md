@@ -27,6 +27,9 @@ matches the area you're touching.
 - Any change that adds, moves or removes a file updates the map in `ARCHITECTURE.md` in the same commit.
   `node dev/build.mjs --check` fails when a file is missing from the map or `index.html` is stale; run it
   before every commit.
+- Every change Marilyn can see goes in `changelog.html` in the same turn: first in `CHANGES` under its day, and in
+  `FEATURES` / `SHORTCUTS` if they changed. Plain words, no file paths. When seeing it says more than reading it, add
+  a figure (`FIGURES`) recorded with `node scripts/changes-clips.mjs <name>`, and look at the recording first.
 - After each round, add a "Round N" section to `DESIGN-NOTES.md`: what changed and why, in plain words.
 - Commit straight to `main` once a round is verified, after asking. Don't push unless asked.
 
@@ -40,6 +43,10 @@ matches the area you're touching.
    - `await __sm.test.stl()`: `watertight`, `outward`, size in mm · `.glb()`: validity, bbox, winding, unlit
    - `await __sm.test.glbPreview()`: renders the GLB in three.js over the page (`.closePreview()`)
    - `await __sm.test.png3d()` · `await __sm.test.bench()`: GPU ms per 3D frame, still and moving
+   - `__sm.test.busy({ layers, stack, shadows })`: a heavy board · `await __sm.test.drag(tool, { check: true })`:
+     GPU ms per frame of a drag (press, each move, release), and each checked frame against a full redraw
+   - `__sm.test.undo({ n, check: true })`: ms per undo and redo frame, each checked the same way
+   - The preview pane must be showing for timings: a hidden pane throttles timers and the GPU.
 4. Preview screenshots often lag a frame or two behind; trust `__sm.test.state()` and take a second
    screenshot before believing a visual glitch. Time the GPU with `bench()` (readPixels after N renders),
    never with the frame loop.

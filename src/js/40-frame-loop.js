@@ -28,6 +28,7 @@ function frame() {
     clearTimeout(three.settle);
     if (busy && !moving) three.settle = setTimeout(request, 160);   // the sharp frame once hands come off
   } else compositeScreen();
+  undoDamage = null;
   needsDraw = false;
   lastMs = lastMs ? lerp(lastMs, performance.now() - t0, .2) : performance.now() - t0;
   updateStat();

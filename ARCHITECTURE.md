@@ -20,9 +20,9 @@ page order; a new file takes a free number between its neighbours and gets its o
 | CSS file | Owns |
 |---|---|
 | `src/css/00-tokens.css` | Colour, type (the system font, 13px) and easing tokens on `:root`, page background and base type. |
-| `src/css/10-stage.css` | The full-window stage and the edgeless board, the clear board's checker on the page, the 3D window, empty state, guides, brush ring, the lasso. |
+| `src/css/10-stage.css` | The full-window stage and the edgeless board, the clear board's checker on the page, the 3D window, empty state, guides, brush ring, the lasso, a reference's frame, the points on letters. |
 | `src/css/20-chrome.css` | The top bar: Files button and the drawing's name, status text, zoom bar and its menu, image button, the Export button and its popover. |
-| `src/css/30-tool-pill.css` | The dock (brushes, Flatten / Roll / Erase, Select, 3D, undo) and the context bar above it (preset balls, size, strength, canvas, depth). |
+| `src/css/30-tool-pill.css` | The dock (brushes, Flatten / Roll / Erase, Select, 3D, undo) and the context bar above it (preset balls, size, strength, canvas, depth, the Letters field). |
 | `src/css/40-panel.css` | The inspector: glass, dark glass, tabs, the material header, disclosure groups, phone layout. |
 | `src/css/50-controls.css` | Fill-bar sliders, rows, toggles, colour swatches, segmented controls, material chips, background swatches, layer rows (swipe to duplicate), buttons. |
 | `src/css/60-sessions-overlays.css` | Drawing cards (Files), the drop veil, the toast, the fatal message, touch and reduced-motion rules. |
@@ -43,7 +43,10 @@ page order; a new file takes a free number between its neighbours and gets its o
 | `src/js/45-view.js` | 2D view: cover-fit and the clamp that keeps the window covered at any zoom, pan or turn (`zMin`, `clampView`), `winDocSize` for new drawings, the zoom bar, board rotation, resolution, the close-up. |
 | `src/js/50-history.js` | Undo and redo, sessions in IndexedDB (save, open, rename, delete, thumbnails), session files, prefs. |
 | `src/js/55-input.js` | Pen, mouse, finger and Force Touch: strokes, hold to snap (line, arc, circle), taps, two-finger gestures, lasso selection and moving it. |
+| `src/js/56-glyphs.js` | The alphabet for Letters: each character as rope lines with points (`GLYPHS`, `MARKS`, `glyphOf`). A new character goes here. |
+| `src/js/57-letters.js` | Letters: words as strokes (`st.lt`, `L.text`), laying them out (`setText`), their stamps (`letterStamps`), the text field, pulling points and moving letters, strokes drawn onto a letter (`attach`), a reused shape (`lastShape`), Reset. |
 | `src/js/60-ui.js` | The dock and its context bar (`renderCtx`), the inspector (Brush, Layers, Board, Files) with disclosure groups, the Export popover, the drawing's name, the page colour (`paintPage`, `pageRgb`) and glass tone, toast, sliders and segments, layers, drawings list. |
+| `src/js/62-references.js` | Reference pictures: in the layer stack with stroke layers (`stackItems`, `setStack`, `moveItem`), adding one (`loadRefFile`), drawing them on screen only (`drawRef`), the frame on the board to move and resize one (`refDown`, `refMove`, `refUp`), row thumbnails. |
 | `src/js/65-images-in.js` | Dropping or picking an image to draw on (`loadImageFile`). |
 | `src/js/70-export-png.js` | `renderCanvas` at any scale, `deliverFile`, `exportPNG`, `export3DPNG`. |
 | `src/js/75-export-models.js` | Models: `heightGrid`, `buildModel`, `stlBlob`, `glbBlob`, `exportModel`. |
@@ -54,7 +57,7 @@ page order; a new file takes a free number between its neighbours and gets its o
 
 | File | Owns |
 |---|---|
-| `js/shaders.js` | Every GLSL source, as a classic script loaded before the app (so the page opens from disk). `GL_H` is the height chunk shared by 2D, 3D and export (`F3` carries the form channel, `bev()` the bevel Flatten and Roll change); `FS_MOD` reshapes a field under a Flatten or Roll stroke; `FS_LEVEL` (with `FS_BLUR`) smooths it under a stroke drawn over clay; `fsComp(mesh)` is the material shader. Edited directly, not built. |
+| `js/shaders.js` | Every GLSL source, as a classic script loaded before the app (so the page opens from disk). `GL_H` is the height chunk shared by 2D, 3D and export (`F3` carries the form channel, `bev()` the bevel Flatten and Roll change); `FS_MOD` reshapes a field under a Flatten or Roll stroke; `FS_LEVEL` (with `FS_BLUR`) smooths it under a stroke drawn over clay; `FS_REF` lays a reference picture on screen; `fsComp(mesh)` is the material shader. Edited directly, not built. |
 
 ## Dev tools (not part of the published tool)
 
@@ -64,3 +67,10 @@ page order; a new file takes a free number between its neighbours and gets its o
 | `dev/test.js` | `__sm.test.*` checks, loaded by `index.html?test` (see CLAUDE.md → Running and checking). |
 | `dev/lab.js` | A/B against reference images (`?lab=metal|ceramic`). |
 | `dev/serve.sh` | The local server on :4178 used by the preview pane and `STARTTHIS.command`. |
+
+## Documentation
+
+| File | Owns |
+|---|---|
+| `changelog.html` | The page for the person using the tool: features, shortcuts and dated changes, with comments, clips and stills baked in. Edited directly (the lists near the top of its script); its media block is written by the recorder below. |
+| `scripts/changes-clips.mjs` | Records those clips and stills from the real app (`node scripts/changes-clips.mjs <name>`). Needs Chrome, ffmpeg and the Playwright copy in the design-dissect skill. |

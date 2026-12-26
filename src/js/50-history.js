@@ -4,7 +4,8 @@
 const hist = { undo: [], redo: [] };
 const cloneAlt = a => a && Object.fromEntries(Object.entries(a).map(([k, v]) => [k, { ...v }]));
 const cloneLayers = ls => ls.map(L => ({ ...L, params: { ...L.params }, alt: cloneAlt(L.alt), strokes: L.strokes.slice(), ops: (L.ops || []).map(o => ({ ...o })) }));
-const snapshot = () => ({ w: doc.w, h: doc.h, bg: doc.bg, bgImage: doc.bgImage, light: { ...doc.light }, active: doc.active, layers: cloneLayers(doc.layers) });
+const cloneRefs = rs => (rs || []).map(r => ({ ...r }));
+const snapshot = () => ({ w: doc.w, h: doc.h, bg: doc.bg, bgImage: doc.bgImage, light: { ...doc.light }, active: doc.active, layers: cloneLayers(doc.layers), refs: cloneRefs(doc.refs) });
 function commit(snap) {
   hist.undo.push(snap); if (hist.undo.length > 150) hist.undo.shift();
   hist.redo.length = 0; updUndo(); docDirty = true; save();
@@ -14,12 +15,42 @@ let editSnap = null;
 const beginEdit = () => { if (!editSnap) editSnap = snapshot(); };
 const endEdit = () => { if (editSnap) { commit(editSnap); editSnap = null; } };
 const beginEditDoc = beginEdit, endEditDoc = endEdit;
+/* What a layer's field is built from: its strokes (as objects: an edit always makes a new one, so snapshots
+   share the old), moves, brush and the geometry settings. A layer whose key is the same before and after an
+   undo keeps its field (and its piles), so undo rebuilds only the layers the step changed. */
+const stIds = new WeakMap(); let stN = 0;
+const stId = st => { let i = stIds.get(st); if (i === undefined) stIds.set(st, i = ++stN); return i; };
+const headKey = L => [L.brush, [...GEOM].map(k => L.params[k]).join(','), (L.ops || []).map(o => JSON.stringify(o)).join(';')].join('|');
+const fieldKey = L => headKey(L) + '|' + L.strokes.map(stId).join(',');
+const DBUF = new FBuf();
+// the doc-px box of every stroke from the first one a and b don't share (an undo's is usually one stroke)
+function strokesBox(a, b, P) {
+  let i = 0;
+  while (i < a.strokes.length && i < b.strokes.length && a.strokes[i] === b.strokes[i]) i++;
+  const box = [Infinity, Infinity, -Infinity, -Infinity], minSig = .7 / T.S;
+  for (const st of [...a.strokes.slice(i), ...b.strokes.slice(i)]) { DBUF.reset(); strokeStamps(st, P, DBUF, doc.w, doc.h, minSig); stampBox(DBUF, minSig, box); }
+  return box;
+}
 function restore(s) {
   dropSel();
-  const sized = s.w !== doc.w || s.h !== doc.h;
-  doc = withLight({ w: s.w, h: s.h, bg: s.bg, bgImage: s.bgImage, light: s.light, active: s.active, layers: cloneLayers(s.layers) });
+  const sized = s.w !== doc.w || s.h !== doc.h, was = new Map(doc.layers.map(L => [L.id, L]));
+  doc = withLight({ w: s.w, h: s.h, bg: s.bg, bgImage: s.bgImage, light: s.light, active: s.active, layers: cloneLayers(s.layers), refs: cloneRefs(s.refs) });
+  if (ui.ref && !refById(ui.ref)) ui.ref = null;
+  refDrag = null; ltDrag = null; ltNew = null;
+  const changed = [];
+  for (const L of doc.layers) {
+    const o = was.get(L.id);
+    if (!o || sized || fieldKey(o) !== fieldKey(L)) { dirty.add(L.id); changed.push([o, L]); continue; }
+    const c = pileMemo.get(o);
+    if (c) pileMemo.set(L, { ...c, views: null });   // same field: keep it, and its piles (views are remade on the new layer)
+  }
+  // only strokes of one layer changed: the next frame may redo just their box (the scene and the screen check
+  // that nothing else changed since they were drawn). Two undos before a frame add up when they're the same layer.
+  const [o, n] = changed.length === 1 ? changed[0] : [];
+  const d = o && headKey(o) === headKey(n) && was.size === doc.layers.length ? { id: n.id, box: strokesBox(o, n, n.params), gen: fieldGen, builds: T.builds } : null;
+  const u = undoDamage;
+  undoDamage = !d ? null : !u ? d : u.id === d.id ? { ...u, box: [Math.min(u.box[0], d.box[0]), Math.min(u.box[1], d.box[1]), Math.max(u.box[2], d.box[2]), Math.max(u.box[3], d.box[3])] } : null;
   gcTargets();
-  for (const L of doc.layers) dirty.add(L.id);
   if (sized) { view.z = view.zw = 1; fit(); updateResolution(); }
   const L = activeLayer();
   if (L) { ui.brush = L.brush; if (brushTool()) ui.tool = L.brush; }
@@ -42,7 +73,9 @@ let sessions = [];        // every session's meta, newest first
 let docDirty = false, saveT = 0, thumbT = 0, saving = Promise.resolve();
 let prefsReady = false;    // never overwrite stored prefs (or an unmigrated drawing) before boot has read them
 const r1 = v => Math.round(v * 10) / 10, r3 = v => Math.round(v * 1000) / 1000;
-function packPts(p) { const o = new Array(p.length); for (let i = 0; i < p.length; i += 5) { o[i] = r1(p[i]); o[i + 1] = r1(p[i + 1]); o[i + 2] = r3(p[i + 2]); o[i + 3] = Math.round(p[i + 3]); o[i + 4] = Math.round(p[i + 4] * 100) / 100; } return o; }
+function packPts(p, fine) {
+  if (fine) return p.map(v => Math.round(v * 1000) / 1000);      // scaled along with a letter: small shapes need the decimals
+  const o = new Array(p.length); for (let i = 0; i < p.length; i += 5) { o[i] = r1(p[i]); o[i + 1] = r1(p[i + 1]); o[i + 2] = r3(p[i + 2]); o[i + 3] = Math.round(p[i + 3]); o[i + 4] = Math.round(p[i + 4] * 100) / 100; } return o; }
 
 const DB = {
   ok: false, db: null,
@@ -80,15 +113,17 @@ async function blobCanvas(b) {
   return cv;
 }
 async function docRecord(d, id) {
-  const layers = d.layers.map(L => ({ id: L.id, brush: L.brush, name: L.name, visible: L.visible, seed: L.seed, params: { ...L.params }, alt: cloneAlt(L.alt),
-    strokes: L.strokes.map(s => ({ ...s, pts: packPts(s.pts) })),
+  const layers = d.layers.map(L => ({ id: L.id, brush: L.brush, name: L.name, visible: L.visible, seed: L.seed, params: { ...L.params }, alt: cloneAlt(L.alt), ...(L.text ? { text: L.text } : {}),
+    strokes: L.strokes.map(s => ({ ...s, pts: packPts(s.pts, s.of) })),
     ops: (L.ops || []).map(o => ({ ...o, poly: o.poly && o.poly.map(r1), dx: r1(o.dx || 0), dy: r1(o.dy || 0) })) }));
-  return { id, v: SESSION_V, renderer: RENDERER, w: d.w, h: d.h, bg: d.bg, light: d.light, active: d.active, layers,
+  const refs = await Promise.all((d.refs || []).map(async ({ img, ...r }) => ({ ...r, img: await canvasBlob(img) })));
+  return { id, v: SESSION_V, renderer: RENDERER, w: d.w, h: d.h, bg: d.bg, light: d.light, active: d.active, layers, refs,
     bgImage: d.bgImage ? await canvasBlob(d.bgImage) : null };
 }
 async function docFromRecord(r) {
   const d = withLight({ w: r.w, h: r.h, bg: r.bg, light: r.light, active: r.active, bgImage: r.bgImage ? await blobCanvas(r.bgImage).catch(() => null) : null,
-    layers: (r.layers || []).map(L => ({ ...L, params: { ...DEF[L.brush], ...L.params } })) });
+    layers: (r.layers || []).map(L => ({ ...L, params: { ...DEF[L.brush], ...L.params } })),
+    refs: (await Promise.all((r.refs || []).map(async x => ({ ...x, img: x.img ? await blobCanvas(x.img).catch(() => null) : null })))).filter(x => x.img) });
   if (!d.layers.some(L => L.id === d.active)) d.active = d.layers.length ? d.layers[d.layers.length - 1].id : null;
   return d;
 }
@@ -212,8 +247,10 @@ async function saveSessionFile() {
   if (!session) return;
   await flush();
   const rec = await docRecord(doc, session.id);
-  const bgImage = rec.bgImage ? await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(rec.bgImage); }) : null;
-  const out = { app: 'slip-metal', ...rec, bgImage, name: session.name, created: session.created };
+  const dataOf = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+  const bgImage = rec.bgImage ? await dataOf(rec.bgImage) : null;
+  const refs = await Promise.all(rec.refs.map(async x => ({ ...x, img: await dataOf(x.img) })));
+  const out = { app: 'slip-metal', ...rec, bgImage, refs, name: session.name, created: session.created };
   delete out.id;
   const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
   const slug = session.name.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'session';
@@ -224,7 +261,9 @@ const openSessionFile = file => guarded(async () => {
   try {
     const d = JSON.parse(await file.text());
     if (d.app !== 'slip-metal' || !Array.isArray(d.layers)) throw new Error('not a session');
-    rec = { ...d, bgImage: d.bgImage ? await (await fetch(d.bgImage)).blob() : null };
+    const blobOfUrl = async u => (await fetch(u)).blob();
+    rec = { ...d, bgImage: d.bgImage ? await blobOfUrl(d.bgImage) : null,
+      refs: await Promise.all((Array.isArray(d.refs) ? d.refs : []).map(async x => ({ ...x, img: await blobOfUrl(x.img).catch(() => null) }))) };
   } catch (e) { toast("That file isn't a saved session"); return; }
   await flush();
   const taken = new Set(sessions.map(s => s.name));

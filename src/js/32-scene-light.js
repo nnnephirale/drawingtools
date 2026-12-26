@@ -13,7 +13,7 @@ const SC = { w: 0, h: 0, hT: null, aT: null, lb: null, ok: true, sig: '' };
 // 2 occlusion only, for the 3D view) and the light
 let SCN = { S: null, mode: 0, li: null };
 const PAPER = { plain: 0, paper: 1, folded: 2 };
-const withLight = d => { d.light = { ...LIGHT_OLD, ...(d.light || {}) }; return d; };
+const withLight = d => { d.light = { ...LIGHT_OLD, ...(d.light || {}) }; if (!Array.isArray(d.refs)) d.refs = []; return d; };
 
 const imgIds = new WeakMap(); let imgSeq = 0;
 const imgId = c => { if (!c) return 0; let i = imgIds.get(c); if (!i) { i = ++imgSeq; imgIds.set(c, i); } return i; };
@@ -121,7 +121,7 @@ function sceneAdd(S, L, tex, k) {
   const inner = boxAnd(own, S.clipIn), outer = boxAnd(own, S.clip);
   S.baseOf.set(L.id, [bt, c]);
   gl.disable(gl.BLEND);
-  if (!boxEmpty(inner)) {
+  if (!boxEmpty(inner) && !S.noBase) {
     // the blur reads the heights' mip levels, brought up to date first (only the redone box, while drawing)
     if (k && S.clip) mipBox(S.hT, S.clip, S.w, S.h);
     else if (k) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, S.hT.tex); gl.generateMipmap(gl.TEXTURE_2D); gl.bindTexture(gl.TEXTURE_2D, null); }
@@ -180,13 +180,33 @@ function sceneKeep(S, key) {
   blitBox(S.hT, S.hTk, all); blitBox(S.aT, S.aTk, all);
   S.keep = key;
 }
-function sceneRedo(S, vs, s, li, steps) {
-  const sx = S.w / doc.w, sy = S.h / doc.h, b = liveBox;
+// the keep buffers built afresh (what sceneKeep would have taken mid-rebuild): the backdrop and the views below
+// s, their surfaces and colours only. Their bases are already where they belong, and stay.
+// (clip: only that box of them, for a one-off redo that won't be followed by others elsewhere: an undo)
+function sceneUnder(S, vs, s, clip) {
+  if (!S.hTk || S.hTk.w !== S.w || S.hTk.h !== S.h) { freeTarget(S.hTk); freeTarget(S.aTk); S.hTk = makeTarget(S.w, S.h, FIELD); S.aTk = makeTarget(S.w, S.h, FMT8); }
+  const keep = [S.hT, S.aT, S.baseOf];
+  S.hT = S.hTk; S.aT = S.aTk;
+  if (clip) scissorBox(clip);
+  sceneBegin(S, vs.length);
+  gl.disable(gl.SCISSOR_TEST);
+  S.noBase = true; S.clip = S.clipIn = clip || null;
+  for (let k = 0; k < s; k++) sceneAdd(S, vs[k][0], vs[k][1], k);
+  S.noBase = false; S.clip = S.clipIn = null;
+  [S.hT, S.aT, S.baseOf] = keep;
+}
+// the scene texels a change in doc-px box b reaches from view s up: R (the blurred bases read twice the widest
+// blur around it) and Rin (the bases redone)
+function redoBoxes(S, vs, s, b) {
+  const sx = S.w / doc.w, sy = S.h / doc.h;
   const F = [Math.floor(b[0] * sx), Math.floor(S.h - b[3] * sy), Math.ceil(b[2] * sx), Math.ceil(S.h - b[1] * sy)];
   let blur = 2;
   for (let k = Math.max(s, 1); k < vs.length; k++) { const P = vs[k][0].params; blur = Math.max(blur, 2 ** (Math.max(0, Math.log2(P.size * .9 * P.vol / (doc.w / S.w))) + 1) + 2); }
   const grow = p => [clamp(F[0] - p, 0, S.w), clamp(F[1] - p, 0, S.h), clamp(F[2] + p, 0, S.w), clamp(F[3] + p, 0, S.h)];
-  const R = grow(Math.ceil(2 * blur) + 2), Rin = grow(Math.ceil(blur) + 1);
+  return [grow(Math.ceil(2 * blur) + 2), grow(Math.ceil(blur) + 1)];
+}
+function sceneRedo(S, vs, s, li, steps, b = liveBox) {
+  const sx = S.w / doc.w, sy = S.h / doc.h, [R, Rin] = redoBoxes(S, vs, s, b);
   blitBox(S.hTk, S.hT, R); blitBox(S.aTk, S.aT, R);
   S.clip = R; S.clipIn = Rin;
   for (let k = s; k < vs.length; k++) {
@@ -216,15 +236,31 @@ function updateScene() {
   if (!SC.ok) { freeScene(SC); SC.ok = false; return false; }
   const Lt = doc.light, steps = ui.previewShadows ? SHADOW_STEPS : 0;
   const vs = doc.layers.filter(L => L.visible).flatMap(texViews);     // a layer's piles each stand on what's under them
-  const look = [SC.w, SC.h, doc.bg, imgId(doc.bgImage), Lt.angle, Lt.height, Lt.soft, steps, T.builds, drawing ? drawing.L.id : '',
+  const lookOf = (id, builds = T.builds) => [SC.w, SC.h, doc.bg, imgId(doc.bgImage), Lt.angle, Lt.height, Lt.soft, steps, builds, id,
     ...vs.map(([L]) => `${L.id}:${L.params.vol}:${L.params.merge}:${L.params.edge}:${L.params.size}:${L.params.color || L.params.c1}`)].join('|');
-  const sig = fieldGen + '|' + look;
+  const look = lookOf(drawing ? drawing.L.id : '');
+  const sig = fieldGen + '|' + look, was = SC.sig;
   if (sig === SC.sig) return true;
   SC.sig = sig;
+  // a stroke just committed exactly as its last frame showed it (liveAdopt, 27-piles): the scene stands
+  if (!drawing && liveAdopt && liveAdopt.gen === fieldGen && was === liveAdopt.before + '|' + lookOf(liveAdopt.id)) { SC.keep = ''; return true; }
   const li = lightOf();
-  // a stroke in progress: after its first frame, only the box it reaches is redone (sceneRedo)
+  // a stroke in progress: only the box it changed is redone (sceneRedo)
   const s = drawing && liveBox && isFinite(liveBox[0]) ? vs.findIndex(v => v[2]) : -1, key = s >= 0 ? `${liveFrom}|${s}|${look}` : '';
   if (key && SC.keep === key) { sceneRedo(SC, vs, s, li, steps); SC.did = 'part'; return true; }
+  // its first frame too, when the scene was up to date just before it: what lies under the drawn view is laid
+  // again on its own (nothing at all when it's the bottom one), instead of the whole scene and its light
+  if (key && SC.keep !== key && was === liveGen0 + '|' + lookOf('')) {
+    sceneUnder(SC, vs, s); SC.keep = key;
+    sceneRedo(SC, vs, s, li, steps); SC.did = 'part'; return true;
+  }
+  // an undo that changed only some strokes of one layer, when the scene was up to date just before it: the same,
+  // in the box those strokes cover
+  const ud = !drawing && undoDamage, us = ud && was === ud.gen + '|' + lookOf('', ud.builds) ? vs.findIndex(v => v[0].id.split('/')[0] === ud.id) : -1;
+  if (us >= 0) {
+    sceneUnder(SC, vs, us, redoBoxes(SC, vs, us, ud.box)[0]); SC.keep = '';
+    sceneRedo(SC, vs, us, li, steps, ud.box); SC.did = 'part'; return true;
+  }
   SC.keep = ''; SC.did = 'full';
   sceneBegin(SC, vs.length);
   vs.forEach(([L, tex], k) => { if (k === s) sceneKeep(SC, key); sceneAdd(SC, L, tex, k); });

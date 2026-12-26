@@ -24,6 +24,7 @@
     <canvas id="c"></canvas>
     <svg class="guides" id="guides" preserveAspectRatio="none"></svg>
     <svg class="guides selg" id="selg" preserveAspectRatio="none"></svg>
+    <svg class="guides refg" id="refg" preserveAspectRatio="none"></svg>
     <svg class="guides crop" id="crop" preserveAspectRatio="none" aria-hidden="true"></svg>
   </div>
   <div class="empty" id="empty">Draw anywhere. Slow down to swell, pause to pool.</div>
@@ -74,6 +75,9 @@
         <i class="thumb"></i>
         <button data-tool="clay" title="Clay (B)"><span class="ball" id="ballClay"></span><span class="lbl">Clay</span></button>
         <button data-tool="stone" title="Stone (B)"><span class="ball" id="ballStone"></span><span class="lbl">Stone</span></button>
+        <button data-tool="letters" title="Letters: type a word, then pull and draw on it (A)">
+          <svg class="i" viewBox="0 0 24 24"><path d="M5.5 18.5L12 5l6.5 13.5M8 13.8h8"/></svg><span class="lbl">Letters</span>
+        </button>
         <span class="dsep"></span>
         <button data-tool="flatten" title="Flatten: press it down (F)">
           <svg class="i" viewBox="0 0 24 24"><path d="M12 3.5v6.5M9.2 7.4L12 10.2l2.8-2.8"/><path d="M4 16.5c0-1.7 3.6-2.8 8-2.8s8 1.1 8 2.8-3.6 2.8-8 2.8-8-1.1-8-2.8z"/></svg><span class="lbl">Flatten</span>
@@ -142,7 +146,10 @@
 @@ js/45-view.js
 @@ js/50-history.js
 @@ js/55-input.js
+@@ js/56-glyphs.js
+@@ js/57-letters.js
 @@ js/60-ui.js
+@@ js/62-references.js
 @@ js/65-images-in.js
 @@ js/70-export-png.js
 @@ js/75-export-models.js

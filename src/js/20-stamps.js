@@ -46,6 +46,7 @@ function beadsOf(st, P, W, H, minSig) { const b = []; BEADBUF.reset(); strokeSta
 function strokeStamps(st, P, out, W, H, minSig, beads) {
   const pts = st.pts, n = pts.length / 5;
   if (!n) return;
+  if (st.lt) { letterStamps(st, P, out, W, H, minSig); return; }      // a typed letter (57-letters)
   const erase = isMask(st), mouse = !!st.m && !erase;
   const A = erase ? ERASE_A : mergeA(P.merge);
   const base = (erase ? st.size : P.size) * .5;

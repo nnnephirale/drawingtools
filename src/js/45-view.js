@@ -70,7 +70,7 @@ function drawCrop() {
   cropEl.innerHTML = `<path d="${d}"/>`;
 }
 function applyView() {
-  clampView(); drawCrop();
+  clampView(); drawCrop(); drawRefFrame(); drawNodes();
   board.style.transform = `translate(${view.x}px, ${view.y}px) rotate(${view.r}rad) scale(${view.z})`;
   zq('pct').textContent = Math.round(pctOf(three.on ? three.zoom : view.z)) + '%';
   zq('fit').setAttribute('aria-pressed', String(!three.on && atFit() && Math.cos(view.r) > 1 - 1e-9));     // upright, too

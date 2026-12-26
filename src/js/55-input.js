@@ -79,7 +79,7 @@ function startStroke(e) {
 }
 function endStroke() {
   const { L, st, snap, J } = drawing;
-  updateJoins(L, st, J);
+  updateJoins(L, st, J); attach(L, st);
   drawing = null; liveDone();
   if (!st.pts.length || (isMask(st) && !L.strokes.length)) { request(); return; }
   L.strokes.push(st);
@@ -280,11 +280,13 @@ stage.addEventListener('pointerdown', e => {
     tapDown(e, touches.size);
     if (touches.size >= 2 || penSeen) {
       if (drawing && drawing.touch) cancelStroke();
-      selCancel();
+      selCancel(); refCancel(); ltCancel();
       startGesture(); return;
     }
+    if (ui.ref && !drawing && refDown(e)) return;
     if (ui.tool === 'lasso') selDown(e);
     else if (ui.tool === 'join') joinTap(e);
+    else if (ui.tool === 'letters') ltDown(e);
     else if (!drawing) startStroke(e);
     return;
   }
@@ -297,7 +299,8 @@ stage.addEventListener('pointerdown', e => {
   }
   if (e.button !== 0) return;
   if (e.pointerType === 'pen') { penSeen = true; touches.clear(); gesture = null; tapInfo = null; }
-  if (ui.tool === 'lasso') selDown(e); else if (ui.tool === 'join') joinTap(e); else startStroke(e);
+  if (ui.ref && refDown(e)) return;
+  if (ui.tool === 'lasso') selDown(e); else if (ui.tool === 'join') joinTap(e); else if (ui.tool === 'letters') ltDown(e); else startStroke(e);
 });
 stage.addEventListener('pointermove', e => {
   if (three.on) { orbitMove(e); return; }
@@ -311,7 +314,9 @@ stage.addEventListener('pointermove', e => {
     view.x = panDrag.vx + e.clientX - panDrag.x; view.y = panDrag.vy + e.clientY - panDrag.y; applyView(); return;
   }
   if (drawing && drawing.id === e.pointerId) { addSamples(e); request(); }
+  if (refDrag && refDrag.id === e.pointerId) refMove(e);
   if ((lasso && lasso.id === e.pointerId) || (selDrag && selDrag.id === e.pointerId)) selMove(e);
+  if (ltDrag && ltDrag.id === e.pointerId) ltMove(e);
   if (e.pointerType !== 'touch') moveRing(e);
 });
 function pointerEnd(e) {
@@ -323,13 +328,18 @@ function pointerEnd(e) {
   }
   if (panDrag && panDrag.id === e.pointerId) { panDrag = null; board.classList.remove('grab'); endMove(); }
   if (drawing && drawing.id === e.pointerId) { if (e.type === 'pointercancel') cancelStroke(); else endStroke(); }
+  if (refDrag && refDrag.id === e.pointerId) refUp(e);
   if ((lasso && lasso.id === e.pointerId) || (selDrag && selDrag.id === e.pointerId)) selUp(e);
+  if (ltDrag && ltDrag.id === e.pointerId) ltUp(e);
 }
 stage.addEventListener('pointerup', pointerEnd);
 stage.addEventListener('pointercancel', pointerEnd);
 stage.addEventListener('pointerleave', e => { if (!drawing) ring.classList.remove('on'); if (ui.tool === 'join') joinShow(null); });
 function moveRing(e) {
+  if (ui.ref) { ring.classList.remove('on'); board.classList.remove('nocursor'); refHover(e); return; }
+  board.classList.remove('refmove', 'refnw', 'refne');
   if (ui.tool === 'join') { ring.classList.remove('on'); board.classList.remove('nocursor'); if (!spaceDown && !panDrag) joinShow(joinFind(e), e); return; }
+  if (ui.tool === 'letters') { ring.classList.remove('on'); board.classList.remove('nocursor'); ltHover(e); return; }
   if (ui.tool === 'lasso') {
     ring.classList.remove('on'); board.classList.remove('nocursor');
     board.classList.toggle('selmove', !!(sel.poly && inPoly(sel.poly, ...screenToDoc(e.clientX, e.clientY))));
@@ -526,8 +536,9 @@ addEventListener('keydown', e => {
   else if (k === '3') setTool(ui.tool === 'view' ? ui.brush : 'view');
   else if (k === 'c' && ui.tool === 'view') setCanvas3d(!ui.canvas3d);
   else if (k === 's') togglePanel();
-  else if (k === 'escape') { if (sel.poly) dropSel(); else togglePanel(false); }
+  else if (k === 'escape') { if (ui.ref) selectRef(null); else if (sel.poly) dropSel(); else togglePanel(false); }
   else if (k === 'l') setTool(ui.tool === 'lasso' ? ui.brush : 'lasso');
+  else if (k === 'a') { e.preventDefault(); setTool(ui.tool === 'letters' ? ui.brush : 'letters'); }
   else if (k === 'j') setTool(ui.tool === 'join' ? ui.brush : 'join');
   else if ((k === 'backspace' || k === 'delete') && sel.poly) { e.preventDefault(); deleteSel(); }
   else if (k === '0') fitView();

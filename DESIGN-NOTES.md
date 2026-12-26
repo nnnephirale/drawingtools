@@ -478,3 +478,97 @@ Her words: heavy use of Roll and Flatten on a "u" made it "ultra protrudy and sh
   22% taller at full Roll. Anything never touched by Roll reads exactly as before.
 - Drawings with Roll or Flatten in them rebuild with the new rule, so the "u" calms down on its own.
 - `__sm.newLayer` added for checks.
+
+## Round 27: Roll and Flatten without the lag (7 Dec 2026)
+Her words: "improve performance so it's more buttery especially for roll flatten latency".
+- **Where the time went.** Every frame of a drag redrew everything the stroke had reached since the press, so a
+  sweep across the board ended up repainting most of the screen each frame. The screen's margin around it was also
+  far too wide (Edge plus a radius: ~200 doc px of clay on every side), and the press and the release each rebuilt
+  the whole scene light and screen once, a 30–120 ms hitch at both ends of every stroke.
+- **Now each frame redoes only what changed since the last one**: the stamps that differ from last frame's (the
+  new samples, the smoothed tail, a pool growing) with their reach (`liveChanged`, 27-piles). The screen's margin
+  is what the shader actually reads around a pixel (the drop shadow, when there is one, and a texel for the
+  normal). A stroke drawn over clay (levelling) still redoes its whole reach, since its blur spans it.
+- **The press** is a part redo too, when the scene and screen were up to date just before it: what lies under the
+  drawn layer is laid again on its own (nothing when it's the bottom one) and only the first stamps' box is redone.
+- **The release** keeps what the last frame drew, when the stroke commits with the very stamps that frame used
+  (`liveAdopt`): the field comes out the same bit for bit, so there's nothing to redraw.
+- **Roll and Flatten leave untouched clay exactly as it was.** They used to rewrite every pixel of the layer,
+  rounding the last bit of its form, which shifted the shading of the whole layer by a level or two at each pass.
+- **Measured** against Round 26 in the same preview pane (1600×1200 board, a 90-step drag, median of three), one
+  clay layer with shadows: press 160 → 55 ms, frames p50 22 → 16 and p90 53 → 34 ms, release 54 → 16 ms. Two
+  overlapping layers with shadows: p50 41 → 23 ms, release 122 → 20 ms. The pane's timings swing a lot (a GPU that
+  idles between drags clocks down); with it warm, a press measured 12–17 ms and a release ~7 ms. Every checked
+  frame matches a full redraw pixel for pixel, or within one level in a few pixels with shadows on.
+- **Still heavy:** several overlapping layers with shadows on (~20 ms a frame): the layers above blur what they
+  stand on over their radius, and a shadow reaches far, so the redone box stays large.
+- `__sm.test.busy()` and `__sm.test.drag()` added; `__sm.liveDone` exposed for checks.
+
+## Round 28: Undo without the lag (10 Dec 2026)
+Her words: "command z is quite laggy at the moment".
+- **Where the time went.** An undo or redo rebuilt every layer's field from its strokes, then the whole scene light
+  and the whole screen: on a four-layer board with shadows, 60–80 ms for each ⌘Z, however small the stroke.
+- **Only the layers the step changed are rebuilt.** A layer's field is keyed by what it's built from (its stroke
+  objects, moves, brush and geometry settings, `fieldKey` in 50-history); one whose key is the same before and
+  after keeps its field and its piles.
+- **Only the undone stroke's box is redrawn**, when the step changed nothing but some strokes of one layer and the
+  scene and screen were up to date just before it (`undoDamage`). It's the press's part redo from Round 27: what lies
+  under that layer is laid again, this time only inside the box (`sceneUnder` with a clip), then the box is redone
+  from that layer up, and the screen redraws that box and the light's reach from it. Anything else (a colour or
+  setting, a deleted layer, a move) still redraws whole, as before.
+- **Measured** in the preview pane: a short stroke's undo on four layers with shadows, ~75 → ~20 ms; one layer,
+  ~15 → ~10 ms. A stroke across the whole board still redraws half the screen (~40 ms with shadows). Every checked
+  frame matches a full redraw, or within one to three levels in a few hundred pixels with shadows on (the part
+  redo's shadow mipmaps, as while drawing).
+- `__sm.undo`, `redo`, `hist` exposed; `__sm.test.undo({ n, check })` added.
+
+## Round 29: Reference pictures (10 Dec 2026)
+Her words: "allow image references to be uploaded, automatically at 50% opacity (adjustable), will be the lowermost
+layer (adjustable), toggleable visibility. can adjust size and position".
+- **Add reference** (Layers tab, next to New layer) brings in a picture at 50%, at the bottom of the stack, fitted
+  inside the part of the board on screen with room round it, and picked, so its frame is already up.
+- **In the stack.** A reference's row sits among the layers with the picture as its ball, its opacity beside the
+  name, and eye, up, down and delete like any layer. It remembers how many stroke layers are under it (`z`), so
+  reordering the layers round it, or adding one on top, leaves it where it was put (`stackItems`, 62-references).
+- **Picking its row** puts a frame on the board: drag inside to move it, a corner to resize it (the opposite corner
+  stays and the picture keeps its shape). Corners stay the same size on screen at any zoom. A tap off the frame,
+  Esc, any tool or another layer puts the frame away, and that tap draws nothing. Its opacity slider shows under
+  the row while it's picked. Every move, resize, reorder, hide and opacity change is one undo step.
+- **Only you see it.** It's drawn on screen only (`FS_REF`), between the layers it sits between, and is never lit,
+  never casts or catches a shadow, and never goes into a PNG, STL, GLB or the 3D view. It's saved with the drawing
+  and in session files. Dropping or pasting an image still sets the board's background, as before.
+- Drawing over a reference keeps the boxed redraws of Rounds 27–28: checked frames match a full redraw exactly.
+
+## Round 30: No more gaps along the side in 3D (27 Dec 2026)
+Marilyn's words: "fix the gaps" (small grey gaps where a stroke's two halves meet, canvas off, seen from the side).
+- **Why they were there.** The halves were pulled to the outline by a distance estimate. It missed cells the
+  outline crossed diagonally, and is only a guess on pooled blobs, so the halves stopped short and the far inside
+  showed through.
+- **Now the mesh finds the outline itself.** Points just inside the outline, and outside points sharing a triangle's
+  edge with one further in, are moved onto it by halving the distance seven times. Both halves share those points.
+  Triangles lying flat outside the stroke are left out. Near the seam the shading normal follows the round profile,
+  or the join reads as a dark zigzag.
+- **Thin ropes get finer cells** (down to 4 px, `ensureGrid`) with the canvas off. A first version that moved only
+  outside points made thin letters bumpy; moving the ones just inside, and the finer cells, cured it.
+- **Measured** as pixels where the far inside or background shows through a stroke seen from the side: clay 452 to 23
+  and, lower down, 845 to 4; stone 91 to 70 and 49 to 49. What's left was not traced one by one; on stone it may be
+  gaps between strokes or pits. Thin letters at zoom 0.8 cost 3 to 4 ms more a frame (8 ms); the rest is about the same.
+- 2D is identical, and 3D with the canvas on is within one level in a few pixels.
+
+## Round 31: Letters (27 Dec 2026)
+Marilyn's words: "would like the ability to modify letters ... type letters or words in, then it converts and becomes
+drawable", with a video by ivantsankoo as the reference.
+- **Letters (A)** sits in the dock after Stone. Type in the field above the dock and each letter becomes clay or stone.
+  Drag a point to pull the letter out, drag its body to move it, or draw on it with Clay or Stone. Tap empty board
+  for other words; tap a word to edit it.
+- **A letter is one stroke** (`st.lt`), so every slider and tool, 3D, export and undo work on it without a second path.
+  That is why the alphabet is our own rope lines (`56-glyphs`) and not a font: a font gives outlines, not a line the
+  brush can follow. One rounded style, Latin letters, accents, numbers and common punctuation; others are skipped
+  with a message.
+- **A pulled point fades along the line as a power of distance**, which gives the thorns in the video, and stretched
+  clay gets thinner. Parts of a letter lay only what's missing where they meet, so there's no lump at a junction.
+- **What you draw on a letter belongs to it** (`st.of`): it moves and scales with it. Type the same letter again and
+  it comes back in its last shape, with what was drawn on it. Reset returns to the plain letters.
+- Typing is one undo step per visit to the field. On phones the dock was wider than the screen with one more tool, so
+  its buttons are tighter there.
+- **Measured:** 6 to 14 ms a keystroke on a 13-letter line; 17 ms frames while pulling a point.

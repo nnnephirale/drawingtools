@@ -85,11 +85,11 @@ function layerUniforms(u, L, tex, tw, th) {
   return Ld;
 }
 /* The screen is composited into SCR.t and copied to the canvas. While a stroke is drawn, every frame after its
-   first redraws only the box it can have changed: the stroke's reach so far (liveBox, grown by how far a layer's
-   bevel and drop shadow read around a pixel) and, with scene light, the box the light was redone in. Anything
+   first redraws only the box it can have changed: what the stroke changed since the last frame (liveBox, grown by
+   how far a layer reads its field around a pixel) and, with scene light, the box the light was redone in. Anything
    else that changes (the view, a setting, the scene rebuilt whole) changes SCR.key or SC.did, and the frame is
    drawn whole. scrClip is that box in canvas px, which drawLayer and scissorTo keep inside. */
-const SCR = { t: null, key: '' };
+const SCR = { t: null, key: '', rest: '' };
 let scrClip = null;
 function screenBox(b, w, h, view) {
   const x0 = Math.floor((b[0] / doc.w - view[0]) / view[2] * w), x1 = Math.ceil((b[2] / doc.w - view[0]) / view[2] * w);
@@ -100,22 +100,43 @@ function screenBox(b, w, h, view) {
 function compositeScreen() {
   SCN = { S: SC, mode: updateScene() ? 1 : 0, li: lightOf() };
   const w = canvas.width, h = canvas.height, view = closeup.uv;
-  if (!SCR.t || SCR.t.w !== w || SCR.t.h !== h) { freeTarget(SCR.t); SCR.t = makeTarget(w, h, FMT8); SCR.key = ''; }
+  if (!SCR.t || SCR.t.w !== w || SCR.t.h !== h) { freeTarget(SCR.t); SCR.t = makeTarget(w, h, FMT8); SCR.key = SCR.rest = ''; }
   const live = drawing && liveBox && isFinite(liveBox[0]);
-  const key = live ? [liveFrom, SCN.mode, view.join(), doc.bg, imgId(doc.bgImage), JSON.stringify(doc.light),
-    ...doc.layers.map(L => L.visible ? L.id + JSON.stringify(L.params) : '')].join('|') : '';
+  const lookAt = builds => [SCN.mode, view.join(), doc.bg, imgId(doc.bgImage), JSON.stringify(doc.light), builds, refsSig(),
+    ...doc.layers.map(L => L.visible ? L.id + JSON.stringify(L.params) : '')].join('|');
+  const look = lookAt(T.builds);
+  const key = live ? liveFrom + '|' + look : '';
   let box = null;
-  if (key && key === SCR.key && SC.did !== 'full') {
-    const P = drawing.L.params, pad = (P.size * .24 + 3) * P.vol * 1.6 + P.size * .5 + (P.edge ?? 40) + 16;
+  // past a stroke's first frame, or at its first when the screen was drawn whole from the same fields just before
+  if (live && SC.did !== 'full' && (key === SCR.key || (liveGen0 >= 0 && SCR.rest === liveGen0 + '|' + look))) {
+    // how far a layer reads its field around a pixel: its drop shadow (up to 1.6× its distance) and the normal's
+    // one-texel step. The bevel is read at the pixel itself, so Edge doesn't widen it (it used to add Edge and a
+    // radius: some 200 doc px of clay redrawn on every side, every frame)
+    const P = drawing.L.params, pad = (P.shadow > 0 ? (P.size * .24 + 3) * P.vol * 1.6 : 0) + 3 * doc.w * view[2] / w + 2;
     box = [liveBox[0] - pad, liveBox[1] - pad, liveBox[2] + pad, liveBox[3] + pad];
     if (SCN.mode && SC.did === 'part') { const q = SC.part; box = [Math.min(box[0], q[0]), Math.min(box[1], q[1]), Math.max(box[2], q[2]), Math.max(box[3], q[3])]; }
   }
+  // an undo that changed only some strokes of one layer, drawn over a screen that was whole and at rest just before
+  const ud = !live && undoDamage && SC.did !== 'full' && SCR.rest === undoDamage.gen + '|' + lookAt(undoDamage.builds) && layerById(undoDamage.id);
+  if (ud) {
+    const P = ud.params, b = undoDamage.box, pad = (P.shadow > 0 ? (P.size * .24 + 3) * P.vol * 1.6 : 0) + 3 * doc.w * view[2] / w + 2;
+    box = [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
+    if (SCN.mode && SC.did === 'part') { const q = SC.part; box = [Math.min(box[0], q[0]), Math.min(box[1], q[1]), Math.max(box[2], q[2]), Math.max(box[3], q[3])]; }
+  }
+  // the frame after a stroke committed exactly as its last frame showed it: nothing to redraw
+  const adopt = !live && liveAdopt && liveAdopt.gen === fieldGen && SC.did !== 'full' && SCR.key === liveAdopt.from + '|' + look;
+  if (!live) liveAdopt = null;
+  if (adopt) box = [0, 0, 0, 0];
   SCR.key = key;
+  SCR.rest = !live && (!box || adopt || ud) ? fieldGen + '|' + look : '';     // the screen as the fields stand, at rest: what a stroke may start from
   scrClip = box ? screenBox(box, w, h, view) : null;
   if (!scrClip || (scrClip[2] && scrClip[3])) {
     if (scrClip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...scrClip); }
     drawBg(SCR.t, false, view);
-    for (const L of doc.layers) if (L.visible) for (const [V, tex] of texViews(L)) drawLayer(V, tex, SCR.t, T.w, T.h, view);
+    // reference pictures (62-references) between the layers they sit between
+    const N = doc.layers.length, refsAt = k => { for (const r of refsOf()) if (r.visible && Math.min(r.z, N) === k) drawRef(r, SCR.t, view); };
+    doc.layers.forEach((L, k) => { refsAt(k); if (L.visible) for (const [V, tex] of texViews(L)) drawLayer(V, tex, SCR.t, T.w, T.h, view); });
+    refsAt(N);
   }
   scrClip = null; gl.disable(gl.SCISSOR_TEST);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, SCR.t.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);

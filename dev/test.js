@@ -6,6 +6,10 @@
      await __sm.test.glb()          // structure, bbox, winding; .glbPreview() renders it in three.js
      await __sm.test.bench()        // GPU ms per 3D frame, still and moving, canvas on/off, two zooms
      await __sm.test.flat()         // back to 2D
+     __sm.test.busy({ layers: 4 })  // a heavy board: wavy clay and stone lines (stack: true piles them)
+     await __sm.test.drag('roll', { check: true })   // GPU ms per frame of a drag; check compares each
+                                                     // frame with a full redraw, pixel for pixel
+     __sm.test.undo({ n: 3, check: true })           // ms per undo and redo frame, the same check
 
    Not part of the published tool. */
 (() => {
@@ -81,6 +85,82 @@
       return test.state();
     },
     async pose(p) { sm.animate3D(p, null, 1); await frame(); await frame(); return test.state().pose; },
+    busy({ layers = 4, stack = false, shadows = false } = {}) {
+      const Ls = [];
+      for (let l = 0; l < layers; l++) {
+        const L = sm.newLayer(l % 2 ? 'stone' : 'clay');
+        for (let w = 0; w < 4; w++) {
+          const pts = [];
+          for (let i = 0; i <= 600; i++) { const u = i / 600; pts.push(150 + u * 1300, 200 + w * 250 + l * 20 + 90 * Math.sin(u * 30 + w + l) + 40 * Math.cos(u * 13), .5, i * 8, 1); }
+          L.strokes.push({ id: `b${l}.${w}`, seed: 7, sym: 'off', erase: false, hasP: true, hasT: false, pts, ...(stack && w ? { stack: true } : {}) });
+        }
+        Ls.push(L);
+      }
+      sm.setDoc({ w: 1600, h: 1200, bg: '#E2DFD8', bgImage: null, layers: Ls, active: Ls[0].id });
+      sm.doc().light.shadows = shadows; sm.request();
+      return test.state();
+    },
+    /* A drag with the tool across the window, one synthetic pointer event and one frame at a time, timed to
+       the GPU's finish (readPixels). check: at every 15th frame the screen is grabbed, then the live stroke
+       forgotten and the same frame drawn whole, and the two compared (time is frozen meanwhile, so a held
+       still doesn't add a sample between them). */
+    async drag(tool, { n = 120, check = false, first = check, y = .45 } = {}) {
+      sm.setTool(tool); await wait(250);
+      const st = document.querySelector('#stage'), R = st.getBoundingClientRect(), cv = document.querySelector('#c'), px = new Uint8Array(4);
+      const ev = (type, i) => st.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, bubbles: true, isPrimary: true, pressure: .5,
+        clientX: R.left + R.width * (.08 + .84 * i / n), clientY: R.top + R.height * y + R.height * .12 * Math.sin(i / 12) }));
+      const sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+      const grab = () => { const a = new Uint8Array(cv.width * cv.height * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, cv.width, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+      const now = performance.now, clock = () => now.call(performance), ms = [], diffs = [];
+      const timed = f => { sync(); const t0 = clock(); f(); sm.frame(); sync(); return clock() - t0; };
+      let down;
+      { const t = clock(); performance.now = () => t;
+        try {
+          down = timed(() => ev('pointerdown', 0));
+          if (first) {      // the first frame against the same frame drawn with nothing kept from before it
+            const A = grab(); sm.liveDone(); sm.SC.sig = ''; sm.frame(); const B = grab();
+            let d = 0, mx = 0; for (let k = 0; k < A.length; k++) if (A[k] !== B[k]) { d++; mx = Math.max(mx, Math.abs(A[k] - B[k])); }
+            diffs.push(`0:${d}/${mx}`);
+          }
+        } finally { performance.now = now; } }
+      for (let i = 1; i <= n; i++) {
+        const t = clock(); performance.now = () => t;
+        try {
+          ms.push(timed(() => ev('pointermove', i)));
+          if (check && i % 15 === 0) {
+            const A = grab(); sm.liveDone(); sm.frame(); const B = grab();
+            let d = 0, mx = 0; for (let k = 0; k < A.length; k++) if (A[k] !== B[k]) { d++; mx = Math.max(mx, Math.abs(A[k] - B[k])); }
+            diffs.push(`${i}:${d}/${mx}`);
+          }
+        } finally { performance.now = now; }
+      }
+      const up = timed(() => ev('pointerup', n));
+      if (check) {      // the frame after release against the board drawn whole from scratch
+        const A = grab(); sm.SC.sig = ''; sm.frame(); const B = grab();
+        let d = 0, mx = 0; for (let k = 0; k < A.length; k++) if (A[k] !== B[k]) { d++; mx = Math.max(mx, Math.abs(A[k] - B[k])); }
+        diffs.push(`up:${d}/${mx}`);
+      }
+      const q = p => +[...ms].sort((a, b) => a - b)[Math.floor(p * (ms.length - 1))].toFixed(1);
+      return { tool, down: +down.toFixed(1), p50: q(.5), p90: q(.9), max: q(1), up: +up.toFixed(1), ...(check ? { diffs: diffs.join(' ') } : {}) };
+    },
+    /* n undos then n redos, each timed with its frame to the GPU's finish; check: each frame against the board
+       drawn whole from scratch (every field rebuilt, the scene redone). */
+    undo({ n = 3, check = false } = {}) {
+      const cv = document.querySelector('#c'), px = new Uint8Array(4), clock = () => performance.now();
+      const sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+      const grab = () => { const a = new Uint8Array(cv.width * cv.height * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, cv.width, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+      const ms = [], diffs = [];
+      sm.frame();
+      for (const step of [...Array(n).fill(sm.undo), ...Array(n).fill(sm.redo)]) {
+        sync(); const t0 = clock(); step(); sm.frame(); sync(); ms.push(+(clock() - t0).toFixed(1));
+        if (check) {
+          const A = grab(); sm.SC.sig = ''; for (const L of sm.doc().layers) sm.dirty.add(L.id); sm.frame(); const B = grab();
+          let d = 0, mx = 0; for (let k = 0; k < A.length; k++) if (A[k] !== B[k]) { d++; mx = Math.max(mx, Math.abs(A[k] - B[k])); }
+          diffs.push(`${d}/${mx}`);
+        }
+      }
+      return { undo: ms.slice(0, n), redo: ms.slice(n), ...(check ? { diffs: diffs.join(' ') } : {}) };
+    },
     async flat() { if (sm.ui.tool === 'view') { sm.setTool(sm.ui.brush); await wait(750); } return test.state(); },
     async demo() { await test.flat(); sm.demo(); await wait(300); return test.state(); },
 

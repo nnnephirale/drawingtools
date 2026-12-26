@@ -46,6 +46,17 @@
 .ctx .seg{height:32px;border-radius:999px;min-width:150px}
 .ctx .seg .thumb,.ctx .seg button{border-radius:999px}
 .chint{font-size:12px;color:var(--ink-3);padding:0 6px 0 2px}
+/* Letters: the words, in a field that grows a line at a time */
+.ctx:has(.ltfield){border-radius:24px}
+.ctxin:has(.ltfield){height:auto;min-height:48px}
+.ltfield{
+  appearance:none;border:0;outline:0;resize:none;width:220px;padding:7px 14px;border-radius:16px;background:var(--chip);color:var(--ink);
+  font:500 13px/18px var(--font);letter-spacing:-.01em;scrollbar-width:none;user-select:text;-webkit-user-select:text;
+  transition:background .2s ease,box-shadow .2s ease;
+}
+.ltfield::placeholder{color:var(--ink-3)}
+.ltfield:focus{background:var(--white);box-shadow:var(--float)}
+@media (pointer:coarse){ .ltfield{font-size:16px;width:180px} }
 /* preset colours: each one a small ball of the material; the one in use is ringed */
 .pballs{display:flex;align-items:center;gap:1px}
 .pb{
@@ -87,4 +98,8 @@
   .ctx{overflow-x:auto;scrollbar-width:none}
   .ctx .ctrl{width:150px}
 }
-@media (max-width:480px){ .tools .lbl{display:none} .dsep{margin:0 2px} }
+@media (max-width:480px){
+  .tools .lbl{display:none} .dsep,.psep{margin:0 1px}
+  .dock{padding:0 6px;gap:0;max-width:calc(100vw - 12px)} .tools{gap:0}
+  .tools button{padding:0;width:32px;justify-content:center} .tools button[aria-pressed="true"]{width:40px} .pi{width:30px}
+}

@@ -186,14 +186,42 @@ function scissorTo(fr, pad, w, hgt, view = WHOLE) {
    stands in for it until the stroke ends. A stacked stroke is T.live alone, on top. A mask previews on
    every pile. liveViews is what the layer being drawn on shows meanwhile: [view, texture] pairs. */
 let liveViews = null, liveTop = null;
-/* A held pen redraws the stroke every frame. Past its first frame only the box the stroke has reached so far
-   (liveBox, doc px) is redone: the rest of T.live already holds what it was laid from, and the scene light
+/* A held pen redraws the stroke every frame. Past its first frame only the box its stamps changed since the
+   last frame (liveBox, doc px) is redone: the rest of T.live already holds what it was laid from, and the scene light
    keeps what's under it the same way (updateScene). liveFrom says what T.live was laid from (the stroke, the
    pile it joins, the layer's fields): when that changes, the whole frame is redone once. */
 let liveBox = null, liveFrom = '';
-function stampBox(buf, minSig, b) {
+/* liveBox is only what changed since the last frame: the stamps that differ from the last frame's (a held pen's
+   new samples, the smoothed tail, a pool growing), each with its reach. A long drag used to redo everything it
+   had reached so far, every frame, so the screen it repainted grew with the stroke (most of it by the end of a
+   sweep across the board). liveAll is that whole reach, still what levelling blurs over. */
+let liveAll = null, livePrev = new Float32Array(0), livePrevN = 0;
+// fieldGen as it stood before a stroke's first frame drew anything: the scene and the screen compare it with what
+// they were last drawn from, and if nothing else changed meanwhile, that first frame is a part redo too
+let liveGen0 = -1;
+/* Release: when the stroke commits straight into its field with the very stamps its last frame drew, the field
+   comes out as that frame's T.live, bit for bit, so the scene light and the screen are already right. liveAdopt
+   says so (the field generation after the commit, and what the last frame was drawn from), and the next frame
+   keeps them instead of redrawing everything. */
+let liveAdopt = null, liveLastN = 0, liveLastFrom = '';
+// an undo or redo that changed only some strokes of one layer (restore, 50-history): the box they cover (doc px),
+// and the field and build counts the scene and screen stood at just before, so the next frame redoes that box alone
+let undoDamage = null;
+function liveChanged(buf, minSig) {
+  const a = buf.a, n = buf.n, m = Math.min(n, livePrevN);
+  let i = 0;
+  while (i < m && a[i] === livePrev[i]) i++;
+  i -= i % 5;
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  stampBox({ a: livePrev, n: livePrevN }, minSig, b, i); stampBox(buf, minSig, b, i);
+  if (livePrev.length < n) livePrev = new Float32Array(Math.max(n, livePrev.length * 2));
+  livePrev.set(a.subarray(i, n), i); livePrevN = n;
+  if (!isFinite(b[0])) { const k = Math.max(0, n - 5); b[0] = b[2] = a[k] || 0; b[1] = b[3] = a[k + 1] || 0; }   // nothing moved: an empty box
+  return b;
+}
+function stampBox(buf, minSig, b, from = 0) {
   const a = buf.a;
-  for (let k = 0; k < buf.n; k += 5) {
+  for (let k = from; k < buf.n; k += 5) {
     const e = Math.max(a[k + 2], minSig) * 3.2 + 2;
     if (a[k] - e < b[0]) b[0] = a[k] - e; if (a[k + 1] - e < b[1]) b[1] = a[k + 1] - e;
     if (a[k] + e > b[2]) b[2] = a[k] + e; if (a[k + 1] + e > b[3]) b[3] = a[k + 1] + e;
@@ -319,7 +347,7 @@ function beadUnder(L, st, J, fromEnd, base, A, minSig) {
   const dist = (x, y) => { let m = Infinity; for (let i = 0; i < near.length; i += 2) m = Math.min(m, Math.hypot(near[i] - x, near[i + 1] - y)); return m; };
   let best = null, bd = base * 1.2;
   for (const o of L.strokes) {
-    if (o === st || isMask(o) || o.shape === 'circle' || (o.sym && o.sym !== 'off') || o.pts.length < 10) continue;
+    if (o === st || isMask(o) || o.lt || o.shape === 'circle' || (o.sym && o.sym !== 'off') || o.pts.length < 10) continue;
     const m = o.pts.length / 5;
     for (const e of [0, 1]) {
       if (o[e ? 'j1' : 'j0'] || o[e ? 'jg1' : 'jg0']) continue;  // that end joined something itself: no bead
@@ -439,7 +467,8 @@ function joinEnds(L, st, J, base, A, minSig) {
     if (gap) st[end ? 'jg1' : 'jg0'] = 1; else delete st[end ? 'jg1' : 'jg0'];
   }
 }
-function liveDone() { for (const t of T.liveP.values()) freeTarget(t); T.liveP.clear(); liveViews = null; liveTop = null; liveBox = null; liveFrom = ''; }
+function liveDone() { for (const t of T.liveP.values()) freeTarget(t); T.liveP.clear(); liveViews = null; liveTop = null; if (livePrevN) { liveLastN = livePrevN; liveLastFrom = liveFrom; }
+  liveBox = liveAll = null; liveFrom = ''; livePrevN = 0; liveGen0 = -1; }
 function renderLive(L, st) {
   if (drawing && drawing.st === st && drawing.J) updateJoins(L, st, drawing.J);
   const views = viewsOf(L), minSig = .7 / T.S, mask = isMask(st), buf = mask ? EBUF : BUF;
@@ -455,7 +484,11 @@ function renderLive(L, st) {
   }
   const from = `${st.id}|${j}|${st.lv || 0}|${T.builds}|${T.w}x${T.h}|${views.map(V => V.id).join(',')}`, again = from === liveFrom;
   liveFrom = from;
-  liveBox = stampBox(buf, minSig, again && liveBox ? liveBox : [Infinity, Infinity, -Infinity, -Infinity]);
+  if (!again) liveGen0 = fieldGen;
+  liveAll = stampBox(buf, minSig, again && liveAll ? liveAll : [Infinity, Infinity, -Infinity, -Infinity]);
+  if (!again) livePrevN = 0;
+  liveBox = liveChanged(buf, minSig);
+  if (!again || st.lv) liveBox = liveAll;     // levelling blurs the pile over the whole reach, which grows with it
   const clip = again ? liveBox : null;
   if (mask) {
     liveViews = views.map(V => {
@@ -470,7 +503,7 @@ function renderLive(L, st) {
   if (st.lv) {               // levelling: the stroke drawn on its own, then laid over its pile (FS_LEVEL)
     const V = views[j], t = fieldOf(V), c = t.rect ? rectCtx(t) : null, e = c ? c.erase : T.erase, out = c ? liveRect(V.id, t) : T.live;
     clipTo(e, clip); clearTarget(e); drawStamps(e, BUF, minSig);
-    clipTo(out, clip); maskInto(t, e, out, st, L.params, liveBox);
+    clipTo(out, clip); maskInto(t, e, out, st, L.params, liveAll);
     gl.disable(gl.SCISSOR_TEST); BUF.reset();
     liveViews = views.map((W, k) => k === j ? [W, out.tex, true] : [W, fieldOf(W).tex]);
     return;
@@ -497,15 +530,22 @@ function commitStroke(L, st) {
     const i = L.strokes.length - 1, k = isMask(st) ? -1 : pileInfo(L).of[i];
     if (k !== 0 || views[0].pile.first === i) { dirty.add(k > 0 ? views[k].id : L.id); for (const V of views) fieldOf(V); request(); return; }
   }
-  const src = layerTarget(L);
+  const src = layerTarget(L), last = liveLastN, from = liveLastFrom;
+  liveLastN = 0; liveAdopt = null;
+  const same = buf => { if (src.rect || st.lv || buf.n !== last) return false; for (let k = 0; k < buf.n; k++) if (buf.a[k] !== livePrev[k]) return false; return true; };
+  const gen = fieldGen;
+  let adopt;
   if (isMask(st) || st.lv) {
     clearTarget(T.erase); EBUF.reset();
     strokeStamps(st, L.params, EBUF, doc.w, doc.h, minSig);
+    adopt = same(EBUF);
     drawStamps(T.erase, EBUF, minSig);
     maskInto(src, T.erase, T.scratch, st, L.params, st.lv && stampBox(EBUF, minSig, [Infinity, Infinity, -Infinity, -Infinity]));
     swapTarget(src, T.scratch);
   } else {
     BUF.reset(); strokeStamps(st, L.params, BUF, doc.w, doc.h, minSig);
+    adopt = same(BUF);
     drawStamps(src, BUF, minSig); BUF.reset();
   }
+  if (adopt) liveAdopt = { gen: fieldGen, before: gen, id: L.id, from };
 }
