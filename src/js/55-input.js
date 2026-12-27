@@ -33,7 +33,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 stage.addEventListener('contextmenu', e => e.preventDefault());
 
 function pushSample(ev) {
-  const [x, y] = screenToDoc(ev.clientX, ev.clientY);
+  const [x, y] = pointOn(drawing.L, ev);
   let p = .5, al = 1;
   if (ev.pointerType === 'pen') {
     p = ev.pressure;
@@ -181,7 +181,7 @@ function trySnap(loose) {
   for (let i = 1; i < n; i++) U.push(U[i - 1] + Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]));
   const L = U[n - 1];
   d.src = { U: U.map(u => u / L), X, Y, pts: p.slice(0, n * 5) };       // the hold's samples are dropped: no pool at the end
-  d.shape = sh; d.base = { ...sh }; d.pen0 = screenToDoc(d.still.x, d.still.y);
+  d.shape = sh; d.base = { ...sh }; d.pen0 = onto(d.L, ...screenToDoc(d.still.x, d.still.y));
   d.morph = performance.now();
   d.st.shape = sh.kind;
   layShape(d, 0);
@@ -204,7 +204,7 @@ function layShape(d, m) {
 }
 // pen still down after the snap: reshape from where the pen went since
 function adjustShape(e) {
-  const d = drawing, b = d.base, sh = d.shape, [x, y] = screenToDoc(e.clientX, e.clientY);
+  const d = drawing, b = d.base, sh = d.shape, [x, y] = pointOn(d.L, e);
   if (sh.kind === 'circle') {
     const r0 = Math.hypot(d.pen0[0] - b.cx, d.pen0[1] - b.cy), r1 = Math.hypot(x - b.cx, y - b.cy);
     sh.r = b.r * r1 / Math.max(r0, 1e-3);
@@ -359,7 +359,7 @@ function moveRing(e) {
   if (spaceDown || panDrag) { ring.classList.remove('on'); return; }
   const L = activeLayer();
   const size = ui.tool === 'erase' ? ui.eraser : MODS[ui.tool] ? ui.mods[ui.tool].size : (L ? L.params.size : lastParams[ui.brush].size);
-  const d = Math.max(4, size * cssW * view.z / doc.w);
+  const d = Math.max(4, size * cssW * view.z / doc.w * (brushTool() || ui.tool === 'erase' || MODS[ui.tool] ? seenScale(L) : 1));
   ring.style.width = ring.style.height = d + 'px';
   ring.style.transform = `translate(${e.clientX - d / 2}px, ${e.clientY - d / 2}px)`;
   ring.classList.toggle('erase', ui.tool === 'erase');
@@ -389,7 +389,7 @@ function drawSel(dx = 0, dy = 0) {
 const scopeLayers = () => doc.layers.filter(L => L.visible && L.strokes.length && (ui.selAll || L.id === doc.active));
 function hasInside(L, poly) {
   let hit = false;
-  eachPlaced(L, (x, y, r, erase) => { if (!hit && !erase && inPoly(poly, x, y)) hit = true; });
+  eachPlaced(L, (x, y, r, erase) => { if (!hit && !erase && inPoly(poly, ...seen(L, x, y))) hit = true; });
   return hit;
 }
 function dropSel() {
@@ -403,7 +403,8 @@ function selectAll(ls = scopeLayers()) {
   const b = [Infinity, Infinity, -Infinity, -Infinity];
   for (const L of ls) eachPlaced(L, (x, y, r, erase) => {
     if (erase) return;
-    const e = r * 2.2 + 6; b[0] = Math.min(b[0], x - e); b[1] = Math.min(b[1], y - e); b[2] = Math.max(b[2], x + e); b[3] = Math.max(b[3], y + e);
+    [x, y] = seen(L, x, y);
+    const e = (r * 2.2 + 6) * seenScale(L); b[0] = Math.min(b[0], x - e); b[1] = Math.min(b[1], y - e); b[2] = Math.max(b[2], x + e); b[3] = Math.max(b[3], y + e);
   });
   if (!isFinite(b[0])) { toast('Nothing to select'); return; }
   setSel([b[0], b[1], b[2], b[1], b[2], b[3], b[0], b[3]], ls);
@@ -442,13 +443,13 @@ function selMove(e) {
       const L = layerById(id);
       if (!L) continue;
       let op = sel.ops.get(id);
-      if (!liveOp(L, op)) { op = { at: L.strokes.length, poly: sel.poly.slice(), dx: 0, dy: 0 }; L.ops = [...(L.ops || []), op]; sel.ops.set(id, op); }
-      g.base.set(op, [op.dx, op.dy]);
+      if (!liveOp(L, op)) { op = { at: L.strokes.length, poly: mapPts(sel.poly, (x, y) => onto(L, x, y)), dx: 0, dy: 0 }; L.ops = [...(L.ops || []), op]; sel.ops.set(id, op); }
+      g.base.set(op, [op.dx, op.dy, L]);
     }
   }
   const [x, y] = screenToDoc(e.clientX, e.clientY);
   g.dx = x - g.x0; g.dy = y - g.y0;
-  for (const [op, [bx, by]] of g.base) { op.dx = bx + g.dx; op.dy = by + g.dy; }
+  for (const [op, [bx, by, L]] of g.base) { const a = onto(L, g.x0, g.y0), b = onto(L, x, y); op.dx = bx + b[0] - a[0]; op.dy = by + b[1] - a[1]; }      // along each piece's own plane
   for (const id of sel.layers) dirty.add(id);
   drawSel(g.dx, g.dy); request();
 }
@@ -480,7 +481,7 @@ function deleteSel() {
       if (!L) continue;
       const op = sel.ops.get(id);
       if (liveOp(L, op)) op.del = true;     // the op's own lasso already holds exactly what was selected
-      else L.ops = [...(L.ops || []), { at: L.strokes.length, poly: sel.poly.slice(), dx: 0, dy: 0, del: true }];
+      else L.ops = [...(L.ops || []), { at: L.strokes.length, poly: mapPts(sel.poly, (x, y) => onto(L, x, y)), dx: 0, dy: 0, del: true }];
       dirty.add(id);
     }
   });
@@ -496,7 +497,7 @@ let joinKey = '';
 function joinFind(e) {
   const L = activeLayer();
   if (!L || !L.visible || !L.strokes.length) return null;
-  const [x, y] = screenToDoc(e.clientX, e.clientY), i = strokeAt(L, x, y);
+  const [x, y] = pointOn(L, e), i = strokeAt(L, x, y);
   return i >= 0 && pileInfo(L).touch[i] ? { L, i, st: L.strokes[i] } : null;
 }
 function joinShow(hit, e) {
@@ -554,7 +555,6 @@ addEventListener('keydown', e => {
   else if (k === 'j') setTool(ui.tool === 'join' ? ui.brush : 'join');
   else if ((k === 'backspace' || k === 'delete') && sel.poly) { e.preventDefault(); deleteSel(); }
   else if (k === '0') fitView();
-  else if (k === 't' && ui.tool === 'view') setSpin(!ui.spin);
   else if (k === 't' && !three.on) turnBy(e.shiftKey ? -QUARTER : QUARTER);
   else if (k === '1') zoomToPct(100);
   else if (k === '=' || k === '+') zoomStep(1);

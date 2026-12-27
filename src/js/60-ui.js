@@ -85,8 +85,6 @@ function updatePill() {
   updateBalls();
   if (ui.tool === 'lasso' && ctxEl._key !== ctxKey()) renderCtx(false);
 }
-// the turntable (35-view-3d)
-function setSpin(v) { ui.spin = v; renderCtx(false); request(); save(); }
 // glide the selection thumb; the very first placement lands without motion
 function placeThumb(th, target) {
   const first = !th._placed;
@@ -160,7 +158,7 @@ function slider(o) {
   const beginEdit = o.hist === false ? () => {} : beginEditDoc, endEdit = o.hist === false ? () => {} : endEditDoc;   // view settings aren't undo steps
   const inp = h('input', { type: 'range', min: o.min, max: o.max, step: o.step, 'aria-label': o.label });
   const b = h('b');
-  const row = h('div', { class: 'ctrl', title: o.title || null }, h('span', null, o.label), b, inp);
+  const row = h('div', { class: 'ctrl' + (o.cls ? ' ' + o.cls : ''), title: o.title || null }, h('span', null, o.label), b, inp);
   const upd = () => {
     const v = o.get();
     inp.value = v; b.textContent = fmtNum(v, o.step, o.suf);
@@ -291,7 +289,7 @@ function applyPreset(brush, pr) {
 
 /* The context bar: what the chosen tool needs next, right above the dock. Rebuilt on every panel render; it
    only animates (a short fade and width glide) when the tool itself changed by pointer, never on a key press. */
-const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly, ui.spin].join('|');
+const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly].join('|');
 function layerChip(prefix) {
   const L = activeLayer();
   if (!L) return null;
@@ -301,15 +299,14 @@ function layerChip(prefix) {
 function renderCtx(anim) {
   const L = activeLayer(), t = ui.tool, items = [];
   if (t === 'view') {
-    const hands = seg(HANDS, () => three.hand, v => { three.hand = v; board.classList.toggle('pieces', v !== 'turn'); renderCtx(false); });
+    const hands = seg(HANDS, () => three.hand, v => { three.hand = v; board.classList.toggle('pieces', v !== 'turn'); renderCtx(false); request(); });
     if (three.hand !== 'turn') items.push(hands,
-      L ? slider({ label: 'Forward', min: -PLACE_MAX, max: PLACE_MAX, step: 5, title: 'How far this layer stands in front of the drawing, or behind it', get: () => Math.round(L.place ? L.place.z : 0),
-        set: v => { setPlace(L, { ...(L.place || newPlace(L)), z: v }); request(); } }) : null,
-      L && L.place ? h('button', { type: 'button', class: 'cbtn', title: 'Puts this layer back in the drawing', onclick: () => layFlat(L) }, 'Lay flat') : null,
+      ...(L ? [['X', 'x', SLIDE_MAX, 1, 'Left or right'], ['Y', 'y', SLIDE_MAX, -1, 'Down or up'], ['Z', 'z', PLACE_MAX, 1, 'Behind the drawing or in front of it']].map(([label, k, max, s, title]) =>
+        slider({ label, cls: 'axis', min: -max, max, step: 5, title, get: () => Math.round(((L.place && L.place[k]) || 0) * s) + 0, set: v => { setPlace(L, { ...(L.place || newPlace(L)), [k]: v * s }); request(); } })) : []),
+      L && L.place ? h('button', { type: 'button', class: 'cbtn', title: 'Puts this layer back where it was drawn', onclick: () => layFlat(L) }, 'Put back') : null,
       h('span', { class: 'csep' }), layerChip());
     else items.push(hands, h('span', { class: 'csep' }),
-      h('button', { type: 'button', class: 'cbtn ctog', 'aria-pressed': String(ui.spin), title: 'Turn on its own, like on a turntable (T)', onclick: () => setSpin(!ui.spin) }, h('i'), 'Turntable'),
-      ui.spin ? seg([['steady', 'Steady', 'The same speed all the way round'], ['ease', 'Ease', 'Slow while it faces you, quick past the sides']], () => ui.spinEase ? 'ease' : 'steady', v => { ui.spinEase = v === 'ease'; request(); save(); }) : null,
+      reduceMotion ? null : seg([['steady', 'Steady', 'The same speed all the way round'], ['ease', 'Ease', 'Slow while it faces you, quick past the sides']], () => ui.spinEase ? 'ease' : 'steady', v => { ui.spinEase = v === 'ease'; request(); save(); }),
       slider({ label: 'Depth', min: .3, max: 1.2, step: .05, suf: '×', hist: false, get: () => ui.depth, set: v => { ui.depth = v; request(); save(); } }),
       h('span', { class: 'csep' }),
       h('button', { type: 'button', class: 'cbtn', title: 'For 3D printing, 120 mm on its longer side: a closed tile, or the pieces themselves once some have been moved', onclick: () => exportModel('stl') }, 'STL'),
@@ -381,8 +378,8 @@ function renderPanel() {
   // Brush: the active layer's material first (what you came to tune), how the stroke behaves folded below
   const bp = pane('brush'); bp.replaceChildren();
   if (ui.tool === 'view') bp.append(group('view', '3D view', [hint(isTouchUI
-    ? 'Drag to turn the drawing, all the way round. Pinch to zoom, two fingers to move it. Fit returns to the starting angle. Move and Tilt take hold of one layer at a time.'
-    : 'Drag or scroll to turn · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. <b>Move</b> and <b>Tilt</b> take hold of one layer at a time.')]));
+    ? 'It turns on its own; drag to turn it yourself, all the way round. Pinch to zoom, two fingers to move it. Fit returns to the starting angle. Move and Tilt hold it still and take hold of one layer at a time.'
+    : 'It turns on its own; drag or scroll to turn it yourself · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. <b>Move</b> and <b>Tilt</b> hold it still and take hold of one layer at a time.')]));
   bp.append(h('div', { class: 'mhead' }, h('span', { class: 'ball', style: `background:${ballCss(L || { brush, params: P })}` }),
     h('div', { class: 't' }, h('b', null, P.preset || NAMES[brush]), h('small', null, `${NAMES[brush]}${L ? ' · ' + L.name : ''}`))));
   let finish;

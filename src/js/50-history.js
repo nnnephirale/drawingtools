@@ -142,7 +142,7 @@ function savePrefs() {
   if (isLab || !prefsReady) return;
   try {
     localStorage.setItem(KEY, JSON.stringify({ v: 4, cur: session ? session.id : null, last: lastParams,
-      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spin: ui.spin, spinEase: ui.spinEase, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
+      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spinEase: ui.spinEase, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
   } catch (e) {}
 }
 function save() {
@@ -292,7 +292,7 @@ function loadPrefs() {
   if (!(d.v >= 4)) for (const b of BRUSHES) lastParams[b].light = DEF[b].light;
   const mods = ui.mods;
   if (d.ui) delete d.ui.canvas3d;
-  if (d.ui) Object.assign(ui, d.ui, { exp: { ...ui.exp, ...(d.ui.exp || {}) } });
+  if (d.ui) Object.assign(ui, d.ui, { exp: { ...ui.exp, ...(d.ui.exp || {}) }, spin: ui.spin });      // (older ones saved the turntable's switch, which is gone)
   ui.mods = { flatten: { ...mods.flatten, ...(d.ui?.mods?.flatten || {}) }, roll: { ...mods.roll, ...(d.ui?.mods?.roll || {}) } };
   ui.open = { ...(ui.open || {}) };
   if (!BRUSHES.includes(ui.brush)) ui.brush = OPEN_BRUSH;

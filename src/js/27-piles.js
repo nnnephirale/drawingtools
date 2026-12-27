@@ -111,7 +111,7 @@ function strokeShape(L, i) {
   const pts = thinStamps(L, i, PIECE);
   let d = '';
   for (let j = 0; j < pts.length; j += 4) {
-    const x = pts[j], y = pts[j + 1], r = Math.max(pts[j + 2], 2);
+    const [x, y] = seen(L, pts[j], pts[j + 1]), r = Math.max(pts[j + 2], 2) * seenScale(L);      // where 2D shows it
     d += `M${(x - r).toFixed(1)},${y.toFixed(1)}a${r.toFixed(1)},${r.toFixed(1)} 0 1,0 ${(2 * r).toFixed(1)},0a${r.toFixed(1)},${r.toFixed(1)} 0 1,0 ${(-2 * r).toFixed(1)},0`;
   }
   return d;

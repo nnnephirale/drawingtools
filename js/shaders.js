@@ -1063,6 +1063,30 @@ void main(){
   if (uEnc > 0.) { float x = floor(clamp(hh / uEnc, 0., 1.) * 65535. + .5), hi = floor(x / 256.); o = vec4(hi / 255., (x - hi * 256.) / 255., 0., 1.); }
   else o = vec4(hh, 0., 0., 0.);
 }`;
+/* 2D with pieces in depth: the shadow they throw on the paper behind them, as darkness. For each pixel, the point of the
+   paper seen there (uGz: how far back it lies), then how much of the light reaches it, softer the further off whatever
+   blocks it is, as sunVis does between pieces. */
+const FS_GROUND = `#version 300 es
+precision highp float; precision highp sampler2DShadow; in vec2 vUv;
+uniform vec4 uView; uniform vec2 uDoc, uOrg; uniform vec3 uEye; uniform float uGz, uSunSoft, uAmt, uQ;      // uQ: how much of the sampling to do, 1 or, while drawing, a third
+ uniform mat4 uSunM;
+uniform sampler2D uSunD; uniform sampler2DShadow uSunC; out vec4 o;
+void main(){
+  vec2 uv = uView.xy + vUv * uView.zw, doc = vec2(uv.x, 1. - uv.y) * uDoc + uOrg;
+  vec3 s = (uSunM * vec4(uEye.xy + (doc - uEye.xy) * (uEye.z - uGz) / uEye.z, uGz, 1.)).xyz * .5 + .5;
+  o = vec4(0.);
+  if (s.x < 0. || s.y < 0. || s.x > 1. || s.y > 1.) return;
+  s.z = min(s.z, .9995);
+  float a0 = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+  float wide = clamp(uSunSoft * .16, .003, .05), d = 0., k = 0.;
+  for (int i = 0; i < int(24. * uQ); i++) { float q = sqrt((float(i) + .5) / (24. * uQ)), a = a0 + float(i) * 2.39996;
+    float z = textureLod(uSunD, s.xy + q * wide * vec2(cos(a), sin(a)), 0.).r; if (z < s.z - .001) { d += z; k += 1.; } }
+  if (k < .5) return;
+  float w = clamp((s.z - d / k) * uSunSoft, .0007, wide), v = 0.;
+  for (int i = 0; i < int(33. * uQ); i++) { float q = sqrt((float(i) + .5) / (33. * uQ)), a = a0 + float(i) * 2.39996;
+    v += texture(uSunC, vec3(s.xy + q * w * vec2(cos(a), sin(a)), s.z - .0006)); }
+  o = vec4(0., 0., 0., uAmt * (1. - v / (33. * uQ)));
+}`;
 
-return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_GEO, FS_NONE, VS_MESH, FS_DEPTH, FS_HGT };
+return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_GEO, FS_NONE, VS_MESH, FS_DEPTH, FS_HGT, FS_GROUND };
 })();

@@ -349,8 +349,8 @@ function drawNodes() {
   if (L) {
     settleMoves(L);
     const r = clamp(L.text.s / k * .012, 2, 3.5) * k;
-    for (const st of L.strokes) if (st.lt && !st.lt.cut) letterNodes(st.lt).forEach(([x, y], n) => {
-      const hot = ltHot && ltHot.i === st.lt.i && ltHot.n === n;
+    for (const st of L.strokes) if (st.lt && !st.lt.cut) letterNodes(st.lt).forEach((q, n) => {
+      const [x, y] = seen(L, ...q), hot = ltHot && ltHot.i === st.lt.i && ltHot.n === n;
       out += `<circle class="node" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(hot ? 6 * k : r).toFixed(2)}" stroke-width="${k.toFixed(3)}"/>`;
     });
   }
@@ -393,7 +393,7 @@ function showVersions(L) {
   const c = Math.cos(view.r), sn = Math.sin(view.r), [cx, cy] = untransformedCentre(), k = docPerPx();
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const mv of [st.lt.mv, null, ...all.map(v => v.st.lt.mv)]) for (const p of letterPaths({ ...st.lt, mv })) p.X.forEach((v, j) => {
-    const dx = (v - doc.w / 2) / k, dy = (p.Y[j] - doc.h / 2) / k, x = cx + view.x + dx * c - dy * sn, y = cy + view.y + dx * sn + dy * c;
+    const [vx, vy] = seen(L, v, p.Y[j]), dx = (vx - doc.w / 2) / k, dy = (vy - doc.h / 2) / k, x = cx + view.x + dx * c - dy * sn, y = cy + view.y + dx * sn + dy * c;
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
   });
   const w = ltVer.offsetWidth, hh = ltVer.offsetHeight, pad = L.params.size / k * .6 + 12, top = 66, low = $('#ctx').getBoundingClientRect().top - 10 - hh;
@@ -407,12 +407,12 @@ function ltHit(e) {
   const [x, y] = screenToDoc(e.clientX, e.clientY), A = textLayer(), reach = (e.pointerType === 'touch' ? 24 : 12) * docPerPx();
   if (A) {
     let best = null, bd = reach;
-    for (const st of A.strokes) if (st.lt && !st.lt.cut) letterNodes(st.lt).forEach(([nx, ny], n) => { const d = Math.hypot(nx - x, ny - y); if (d < bd) { bd = d; best = { L: A, i: st.lt.i, n }; } });
+    for (const st of A.strokes) if (st.lt && !st.lt.cut) letterNodes(st.lt).forEach((q, n) => { const [nx, ny] = seen(A, ...q), d = Math.hypot(nx - x, ny - y); if (d < bd) { bd = d; best = { L: A, i: st.lt.i, n }; } });
     if (best) return best;
   }
   for (const L of [A, ...[...doc.layers].reverse().filter(l => l !== A)]) {
     if (!L || !L.visible || !L.text || !L.strokes.length) continue;
-    const k = strokeAt(L, x, y), id = k >= 0 && letterId(L.strokes[k]);
+    const k = strokeAt(L, ...onto(L, x, y)), id = k >= 0 && letterId(L.strokes[k]);
     if (id) return { L, i: id };
   }
   return null;
@@ -442,7 +442,7 @@ function ltMove(e) {
     });
   }
   if (!g.hit) return;
-  const [x, y] = screenToDoc(e.clientX, e.clientY), lt = { ...g.st.lt }, u = 100 / lt.s, dx = (x - g.x) * u, dy = (y - g.y) * u, n = g.hit.n;
+  const [x, y] = pointOn(g.hit.L, e), [gx, gy] = onto(g.hit.L, g.x, g.y), lt = { ...g.st.lt }, u = 100 / lt.s, dx = (x - gx) * u, dy = (y - gy) * u, n = g.hit.n;
   if (n === undefined) { const o = lt.off || [0, 0]; lt.off = [o[0] + dx, o[1] + dy]; }
   else { const o = (lt.mv && lt.mv[n]) || [0, 0]; lt.mv = { ...(lt.mv || {}), [n]: [o[0] + dx, o[1] + dy] }; }
   const now = letterPaths(lt), swap = new Map([[g.st, letterStroke(lt, { ...g.st, pts: 0 })]]);

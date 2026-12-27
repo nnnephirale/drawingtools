@@ -104,6 +104,8 @@ function screenBox(b, w, h, view) {
   return [a, c, Math.max(0, clamp(x1, 0, w) - a), Math.max(0, clamp(y1, 0, h) - c)];
 }
 function compositeScreen() {
+  if (anyPlaced()) { compositePieces(); return; }
+  if (MS) freeMS();      // the last piece went back into the drawing
   SCN = { S: SC, mode: updateScene() ? 1 : 0, li: lightOf() };
   const w = canvas.width, h = canvas.height, view = closeup.uv;
   if (!SCR.t || SCR.t.w !== w || SCR.t.h !== h) { freeTarget(SCR.t); SCR.t = makeTarget(w, h, FMT8); SCR.key = SCR.rest = ''; }

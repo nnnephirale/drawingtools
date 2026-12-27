@@ -29,6 +29,7 @@ function frame() {
     const busy = (moving && !three.spinning) || t0 - three.touched < 140;
     SCN = { S: SC, mode: updateScene() ? 2 : 0, li: lightOf() };    // occlusion only: the room's light turns with the view
     render3D(null, busy ? .6 : three.spinning ? three.spinRes : 1);
+    drawArrows();
     clearTimeout(three.settle);
     if (busy && !moving) three.settle = setTimeout(request, 160);   // the sharp frame once hands come off
   } else compositeScreen();

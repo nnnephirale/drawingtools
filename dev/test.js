@@ -77,13 +77,14 @@
     },
     // into 3D (or adjust it): depth, then jump to a pose without the glide
     async view({ depth, pose } = {}) {
+      sm.ui.spin = false;                          // a pose asked for stays put
       if (depth != null) sm.ui.depth = depth;
       if (sm.ui.tool !== 'view') { sm.setTool('view'); await wait(950); }
       if (pose) { sm.animate3D(pose, null, 1); await frame(); await frame(); }
       sm.renderPanel(); sm.request(); await frame();
       return test.state();
     },
-    async pose(p) { sm.animate3D(p, null, 1); await frame(); await frame(); return test.state().pose; },
+    async pose(p) { sm.ui.spin = false; sm.animate3D(p, null, 1); await frame(); await frame(); return test.state().pose; },
     busy({ layers = 4, stack = false, shadows = false } = {}) {
       const Ls = [];
       for (let l = 0; l < layers; l++) {

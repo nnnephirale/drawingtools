@@ -26,7 +26,7 @@ const rectOf = b => { const x = Math.floor(b[0]), y = Math.floor(b[1]); return {
 const boxOf = r => [r.x, r.y, r.x + r.w, r.y + r.h];
 // Fit: the home filling the window, or, once the drawing has grown past it, the whole drawing with some air round it
 function fitPose() {
-  const b = inkBox();
+  const b = shownBox();
   if (!cssW || !b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return { z: 1, x: 0, y: 0 };
   const a = doc.bgImage ? boxOr(b, homeBox()) : b, kx = cssW / doc.w, ky = cssH / doc.h;
   const z = Math.min(1, stage.clientWidth * .86 / ((a[2] - a[0]) * kx), stage.clientHeight * .76 / ((a[3] - a[1]) * ky));
@@ -68,7 +68,7 @@ function winDocSize() {
 const ZOOM_OUT = .25, FAR = 1e5;
 const zMin = () => {
   if (!cssW) return 1;
-  const b = boxOr(inkBox(), homeBox());
+  const b = boxOr(shownBox(), homeBox());
   return Math.min(1, stage.clientWidth / ((b[2] - b[0]) * cssW / doc.w), stage.clientHeight / ((b[3] - b[1]) * cssH / doc.h)) * ZOOM_OUT;
 };
 function clampView() {
@@ -140,6 +140,7 @@ function winBox(v = view) {
 const winSlack = () => 2 * doc.w / Math.max(1, cssW * view.z);       // the home's rounding to whole css px
 const sharpEnough = r => resCap(r) >= .85 * Math.min(cssW * screenDpr() * view.z / doc.w, 1.2);
 function pickTile(also) {
+  also = boxOr(also, placedPart());
   const W = boxOr(winBox(), also), home = { x: 0, y: 0, w: doc.w, h: doc.h };
   if (boxIn(W, homeBox(), winSlack())) return home;
   const near = growBox(W, (W[2] - W[0]) * .3, (W[3] - W[1]) * .3), all = rectOf(boxOr(boxOr(near, homeBox()), inkBox()));
@@ -155,7 +156,7 @@ function setTile(r) {
 function keepTile(also) {
   if (drawing || !T.w || !cssW) return;
   if (three.on) { keepTile3D(); return; }
-  const W = boxOr(winBox(), also);
+  const W = boxOr(boxOr(winBox(), also), placedPart());
   if (boxIn(W, boxOf(tile), winSlack()) && (isHome(tile) || sharpEnough(tile))) return;
   setTile(pickTile(also));
 }

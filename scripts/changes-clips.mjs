@@ -122,6 +122,7 @@ const PAPER = '#F4F2EE', SAND = '#CDBFAD';
 /* an empty board (or one with strokes on it), the panel away. o: { bg, paper, brush, params, tool, strokes, tab } */
 const board = o => {
   const PAPER = '#F4F2EE';                       // runs in the page, so it can't see the one above
+  window.__sm.ui.spin = false;                   // the turntable holds still but in its own clip
   const sm = window.__sm, L = { ...sm.doc().layers[0], id: 'a', name: o.brush === 'stone' ? 'Stone' : 'Clay', brush: o.brush || 'clay', visible: true, strokes: o.strokes || [], ops: undefined };
   const CLAY = { size: 52, pressure: .7, speed: .1, tilt: .2, vary: .22, merge: .18, pool: .8, smooth: .92, end: 'drop', taper: 1.2, color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral' };
   const STONE = { size: 52, pressure: .84, speed: .15, tilt: .33, vary: .31, merge: .28, pool: .54, smooth: .92, end: 'drop', taper: 1.2, color: '#8E8B86', pits: .85, facets: 0, grit: .75, scale: 1, relief: 1, gloss: .06, shine: .6, vol: 1.75, edge: 11, light: 120, lh: 34, lf: .32, shadow: 0, preset: 'Comet Pit' };
@@ -220,8 +221,8 @@ const CLIPS = {
     await turn([110, 200], [640, 190], 2.4); await f.wait(1.4);
   }),
   turntable: b => film('turntable', b, { ...APP, setup: [board, { bg: SAND, strokes: [line('s', WAVE, { dur: 2200, hold: 1.6 })], params: { size: 70 } }], cursor: [420, 310] }, async f => {
-    await f.page.evaluate(() => { __sm.ui.spin = false; __sm.ui.spinEase = false; });
-    await f.wait(.2); await f.click('[data-tool=view]', .6); await f.wait(.9); await out3D(f, .7); await f.click('.ctx .ctog', .6); await f.wait(3.2); await f.click('.ctx .seg [data-v=ease]', .6); await f.wait(5);
+    await f.page.evaluate(() => { __sm.ui.spin = true; __sm.ui.spinEase = false; });
+    await f.wait(.2); await f.click('[data-tool=view]', .6); await f.wait(.9); await out3D(f, .7); await f.wait(3.2); await f.click('.ctx .seg [data-v=ease]', .6); await f.wait(5);
   }),
   endless: b => film('endless', b, { ...APP, view: [1100, 688], setup: [board, { strokes: [line('s', [[200, 420], [480, 260], [800, 520], [1120, 330]], { dur: 2200 })], params: { size: 60 } }], cursor: [420, 330] }, async f => {
     const end = () => f.page.evaluate(() => { const [a, b] = __sm.screenToDoc(0, 0), [c] = __sm.screenToDoc(100, 0), k = 100 / (c - a); return [(1120 - a) * k, (330 - b) * k]; });

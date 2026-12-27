@@ -9,16 +9,22 @@ function showsPast(L) {
   const P = L.params, sh = doc.light.shadows ? 1 / Math.tan(doc.light.height * Math.PI / 180) : 0;
   return (P.size * .24 + 3) * P.vol * 1.6 + 8 + P.size * .9 * P.vol * sh;
 }
-const inkRect = () => { const b = inkBox(showsPast); return b ? rectOf(b) : rectOf(homeBox()); };
+function inkRect() {
+  const b = shownBox(showsPast);
+  if (!b || !anyPlaced()) return rectOf(b || homeBox());
+  // pieces stand off the paper, so their shadows land further along the light
+  const d = lightOf().dir, far = Math.max(0, ...doc.layers.map(L => L.place && inked(L) ? L.place.z : 0)) - groundZ(), k = far / Math.max(d[2], .15);
+  return rectOf(boxOr(b, [b[0] - d[0] * k, b[1] - d[1] * k, b[2] - d[0] * k, b[3] - d[1] * k]));
+}
 // a session's thumbnail: its home, or, once the drawing has grown past it, the drawing
 function thumbRect() {
-  const b = inkBox();
+  const b = shownBox();
   if (!b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return rectOf(homeBox());
   return rectOf(growBox(doc.bgImage ? boxOr(b, homeBox()) : b, Math.max(b[2] - b[0], b[3] - b[1]) * .05));
 }
 // render part of the sheet (r, doc px: the home unless told otherwise) at scale S into a 2D canvas. crop trims it to the
 // drawing; bare leaves out the ground and its shade altogether
-const renderCanvas = (S, transparent, crop, r = rectOf(homeBox()), bare) => onTile(r, () => renderTile(S, transparent, crop, bare));
+const renderCanvas = (S, transparent, crop, r = rectOf(homeBox()), bare) => !bare && anyPlaced() ? renderPieces(S, transparent, r) : onTile(r, () => renderTile(S, transparent, crop, bare));
 function renderTile(S, transparent, crop, bare) {
   const w = Math.max(1, Math.round(tile.w * S)), hgt = Math.max(1, Math.round(tile.h * S));
   S = w / tile.w;

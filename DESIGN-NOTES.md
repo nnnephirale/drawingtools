@@ -661,3 +661,27 @@ the three @jimmysimpson_ videos.
   layer 36 to 12 ms, three layers 87 to 39, two with stone 49 to 31; close up 47 to 14, 100 to 48, 64 to 48. One layer
   is inside the 16 ms target, several are not. What is left is shading several layers per pixel.
 - The mesh splits each cell round a centre point. One diagonal per cell left a saw edge on outlines running the other way.
+
+## Round 37: Pieces move on X, Y and Z, and 2D shows them where they are (27 Dec 2026)
+Marilyn's words: "in 3d mode, it should be possible to move the pieces in x y z axis" and "exiting 3d mode to 2d should still
+reflect the depth and position (rn it looks like it undoes it? or is just not obvious enough)". It did undo it: 2D ignored a
+layer's place altogether.
+- **Move** slides the layer under the pointer across the drawing's plane (seen nearly edge on, the upright plane that faces you),
+  or along one of three arrows at its middle: X across, Y up, Z towards you. The bar has X, Y and Z sliders in place of Forward,
+  and Put back in place of Lay flat, since a piece can now have been slid as well as lifted.
+- **Turn became Turntable**, and its on/off switch went: "it's always checked by default, what's in question is ease or steady".
+  The drawing always turns in that mode, with Steady or Ease beside it, and holds still in Move and Tilt or while you hold
+  it. T no longer does anything in 3D. With Reduce Motion on it doesn't turn by itself.
+- **2D is the same scene seen straight on**, from a fixed point over the home's middle. The drawing's own plane stays exactly where
+  it was; a nearer piece is larger, one behind smaller and hidden by what's in front, a tilted one foreshortened, and all of them
+  throw a soft shadow on the paper, which is what makes the depth readable. The paper lies behind the furthest piece.
+- **Leaving 3D lands on that picture**: the camera glides to where 2D looks from, its lens changing with it, then the paper's
+  shadow fades in.
+- **Every 2D tool works on a moved layer** where it shows: strokes, eraser, Flatten, Roll, snapping, Select, Join and Letters
+  map the pointer onto the piece's own plane. Fit, PNG export and thumbnails take in the pieces where they show.
+- A drawing with no moved piece takes the old path untouched and renders byte for byte as before.
+- **Speed.** With pieces moved, 2D redraws whole every frame. On a dense screen it shades fewer pixels while a stroke, a selection
+  or a letter is being dragged, redoes the light map every other frame, and sharpens on release. Drawing on a moved layer, three
+  layers at 2828 × 2121: 50 to 33 ms a frame. That is still over the 16 ms target, and flat drawings are far quicker (about 2 ms).
+- `seenBox` was already the name of a function in 62-references; a second one silently replaced it and Fit went wrong. The build
+  now refuses two functions of one name.

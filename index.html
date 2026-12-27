@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 c3a9f2d22085e653 -->
+<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 ea19195440ffb703 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -64,6 +64,17 @@ body.clear{
 }
 .board.three.grabbing{cursor:grabbing}
 .board.three .guides,.board.three ~ .empty{display:none}
+/* Move: the arrows at the middle of the layer in hand */
+.gizmo{position:fixed;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
+body:not(:has(.board.three)) .gizmo{display:none}
+.gizmo path{fill:none;stroke:rgba(23,23,23,.82);stroke-width:1.5;stroke-linecap:round}
+.gizmo .tip{fill:rgba(23,23,23,.82);stroke-linejoin:round}
+.gizmo .halo{stroke:rgba(255,255,255,.85);stroke-width:4.5}
+.gizmo circle{fill:#fff;stroke:rgba(23,23,23,.65)}
+.gizmo text{font:500 11px/1 var(--font);fill:rgba(23,23,23,.82);stroke:rgba(255,255,255,.85);stroke-width:3;paint-order:stroke;text-anchor:middle;dominant-baseline:central}
+.gizmo g{transition:opacity .16s ease}
+.gizmo .on path:not(.halo){stroke-width:2.5}
+.gizmo .off{opacity:.3}
 .board.nocursor{cursor:none}
 .board.lasso{cursor:default}
 .board.lasso.selmove{cursor:move}
@@ -240,7 +251,9 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
 .ctxin{display:flex;align-items:center;gap:8px;white-space:nowrap;height:48px}
 .ctx .csep{width:1px;height:20px;background:var(--line-2);margin:0 2px;flex:none}
 .ctx .ctrl{width:184px;height:32px;border-radius:999px;padding:0 13px}
+.ctx .ctrl.axis{width:112px}
 .ctx .seg{height:32px;border-radius:999px;min-width:150px}
+.ctx .seg button{flex:1 0 auto;padding:0 12px}
 .ctx .seg .thumb,.ctx .seg button{border-radius:999px}
 .chint{font-size:12px;color:var(--ink-3);padding:0 6px 0 2px}
 /* Letters: the words, in a field that grows a line at a time */
@@ -302,14 +315,6 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
 .cbtn svg.i{width:16px;height:16px}
 .cbtn .chev{width:12px;height:12px;color:var(--ink-3);margin-right:-3px}
 .cbtn .nm{max-width:120px;overflow:hidden;text-overflow:ellipsis}
-.ctog{gap:8px;padding-left:10px}
-.ctog i{position:relative;width:16px;height:16px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--line-2);background:var(--white);flex:none;
-  transition:background .2s ease,box-shadow .2s ease}
-.ctog[aria-pressed="true"] i{background:var(--ink);box-shadow:none}
-.ctog[aria-pressed="true"] i::after{
-  content:"";position:absolute;left:5.5px;top:2.5px;width:3.5px;height:7px;
-  border:solid var(--white);border-width:0 1.5px 1.5px 0;transform:rotate(42deg);
-}
 
 /* narrow windows: the shaping and view tools drop their words (titles keep them) */
 @media (max-width:1120px){ body:has(.panel:not([hidden-state])) .tools button:not([data-tool="clay"]):not([data-tool="stone"]) .lbl{display:none} }
@@ -438,7 +443,7 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
   content:"";position:absolute;left:5.5px;top:2.5px;width:3.5px;height:7px;
   border:solid var(--white);border-width:0 1.5px 1.5px 0;transform:rotate(42deg);
 }
-.panel.dark .row input[type=checkbox]:checked::after,.panel.dark .ctog[aria-pressed="true"] i::after{border-color:#171717}
+.panel.dark .row input[type=checkbox]:checked::after{border-color:#171717}
 .swatch{position:relative;width:22px;height:22px;border-radius:999px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);overflow:hidden;cursor:pointer;flex:none}
 .swatch input{position:absolute;inset:-10px;width:44px;height:44px;opacity:0;cursor:pointer;border:0;padding:0}
 .hex{width:92px}
@@ -601,6 +606,7 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
   <div class="empty" id="empty">Draw anywhere. Slow down to swell, pause to pool.</div>
 </div>
 <div class="ring" id="ring"></div>
+<svg class="gizmo" id="gizmo" aria-hidden="true"></svg>
 <div class="jtip" id="jtip"></div>
 <div class="ltver" id="ltver" role="group" aria-label="Versions of this letter" inert></div>
 
@@ -838,7 +844,7 @@ let doc = { w: 1600, h: 1200, bg: '#E2DFD8', bgImage: null, light: { ...LIGHT_OL
    side of it. tile is the part of the endless sheet the height fields hold right now (doc px), and follows the
    window (45-view.js); it's never saved, and moving it touches no stroke. */
 let tile = { x: 0, y: 0, w: 1600, h: 1200 };
-const ui = { tool: OPEN_BRUSH, brush: OPEN_BRUSH, sym: 'off', eraser: 44, mods: { flatten: { size: 70, k: .6 }, roll: { size: 56, k: .6 } }, open: {}, depth: 1, spin: false, spinEase: false, selAll: true, stack: false, snap: true, previewShadows: true, ref: null, tab: 'brush', exp: { scale: 2, transparent: true, crop: true } };
+const ui = { tool: OPEN_BRUSH, brush: OPEN_BRUSH, sym: 'off', eraser: 44, mods: { flatten: { size: 70, k: .6 }, roll: { size: 56, k: .6 } }, open: {}, depth: 1, spin: true, spinEase: false, selAll: true, stack: false, snap: true, previewShadows: true, ref: null, tab: 'brush', exp: { scale: 2, transparent: true, crop: true } };
 let refDrag = null;      // a reference being moved or resized on the board (62-references)
 const lastParams = { slip: { ...DEF.slip }, metal: { ...DEF.metal }, stone: { ...DEF.stone }, clay: { ...DEF.clay } };
 const activeLayer = () => doc.layers.find(L => L.id === doc.active) || null;
@@ -867,7 +873,7 @@ gl.getExtension('EXT_color_buffer_half_float');
 gl.getExtension('EXT_float_blend');
 
 // GLSL lives in js/shaders.js
-const { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_GEO, FS_NONE, VS_MESH, FS_DEPTH, FS_HGT } = window.SM_SHADERS;
+const { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_GEO, FS_NONE, VS_MESH, FS_DEPTH, FS_HGT, FS_GROUND } = window.SM_SHADERS;
 
 function compile(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -898,6 +904,7 @@ const PR = {
   geo: program(VS_GEO, FS_NONE, ['gV']),
   depth: program(VS_MESH, FS_DEPTH),
   hgt: program(VS_FULL, FS_HGT),
+  ground: program(VS_FULL, FS_GROUND),
   scene: program(VS_FULL, FS_SCENE),
   light: program(VS_FULL, FS_LIGHT),
 };
@@ -1530,7 +1537,7 @@ function strokeShape(L, i) {
   const pts = thinStamps(L, i, PIECE);
   let d = '';
   for (let j = 0; j < pts.length; j += 4) {
-    const x = pts[j], y = pts[j + 1], r = Math.max(pts[j + 2], 2);
+    const [x, y] = seen(L, pts[j], pts[j + 1]), r = Math.max(pts[j + 2], 2) * seenScale(L);      // where 2D shows it
     d += `M${(x - r).toFixed(1)},${y.toFixed(1)}a${r.toFixed(1)},${r.toFixed(1)} 0 1,0 ${(2 * r).toFixed(1)},0a${r.toFixed(1)},${r.toFixed(1)} 0 1,0 ${(-2 * r).toFixed(1)},0`;
   }
   return d;
@@ -2076,6 +2083,8 @@ function screenBox(b, w, h, view) {
   return [a, c, Math.max(0, clamp(x1, 0, w) - a), Math.max(0, clamp(y1, 0, h) - c)];
 }
 function compositeScreen() {
+  if (anyPlaced()) { compositePieces(); return; }
+  if (MS) freeMS();      // the last piece went back into the drawing
   SCN = { S: SC, mode: updateScene() ? 1 : 0, li: lightOf() };
   const w = canvas.width, h = canvas.height, view = closeup.uv;
   if (!SCR.t || SCR.t.w !== w || SCR.t.h !== h) { freeTarget(SCR.t); SCR.t = makeTarget(w, h, FMT8); SCR.key = SCR.rest = ''; }
@@ -2431,13 +2440,13 @@ function sceneUniforms(u, L) {
 // Object space is doc px (x right, y down) with z towards the viewer; the camera sees it through a y flip.
 // At rx = ry = 0 the drawing lands exactly where it sits in 2D, so entering and leaving can glide. It turns about its own
 // middle (px, py): the centre of what's drawn, halfway through its thickness (z = 0, where its two halves meet).
-const three = { hand: 'turn', px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
+const three = { hand: 'turn', px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, dk: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
 const POSE = { rx: -.62, ry: .38, zoom: .8, panX: 0, panY: 0 };
 // the pose 3D opens on: the drawing in the middle, filling zoom .8 of the window, but never larger than 2D's Fit shows it
 const pose0 = () => { const b = inkBox() || homeBox(), sw = stage.clientWidth || 1, sh = stage.clientHeight || 1, k = Math.max(1, cssW) / doc.w;
   return { ...POSE, zoom: Math.min(1, POSE.zoom * Math.min(sw / (b[2] - b[0]), sh / (b[3] - b[1])) / k) }; };
 const zoomIn3D = z => clamp(z, Math.min(.25, pose0().zoom / 2), 8);
-const POSE_KEYS = Object.keys(POSE);
+const POSE_KEYS = [...Object.keys(POSE), 'px', 'py', 'dk'];
 const TILT = 1.45;          // tilt stops short of straight overhead; the turn (ry) goes all the way round
 const SLAB = .025;          // the printed base's thickness, as a fraction of its longer side (export only)
 const FOV = .5;
@@ -2451,12 +2460,15 @@ const M4 = {
 };
 function camera3D(w, hgt) {
   const vw = innerWidth, vh = innerHeight, sr = stage.getBoundingClientRect();
-  const dist = doc.h * vh / Math.max(1, cssH) / (2 * Math.tan(FOV / 2)) / three.zoom;
-  const ext = Math.hypot(tile.w, tile.h) * .7 + 200 + Math.max(0, ...doc.layers.map(L => L.place ? Math.abs(L.place.z) : 0));
+  const near0 = doc.h * vh / Math.max(1, cssH) / (2 * Math.tan(FOV / 2)) / three.zoom;
+  // gliding to or from 2D with pieces in depth, the camera also moves to where 2D sees them from (flatDist), its lens
+  // changing with it so the drawing's own plane stays the size it was (three.dk: 0 here, 1 there)
+  const dist = three.dk ? lerp(near0, flatDist(), three.dk) : near0, lens = dist / near0;
+  const ext = Math.hypot(tile.w, tile.h) * .7 + 200 + Math.max(0, ...doc.layers.map(placeReach));
   const near = Math.max(dist * .05, dist - ext), far = dist + ext;
   const ox = (sr.left + sr.width / 2 + three.panX - vw / 2) * 2 / vw, oy = -(sr.top + sr.height / 2 + three.panY - vh / 2) * 2 / vh;
   let m = M4.tr(-three.px, -three.py, 0);
-  for (const n of [M4.sc(1, -1, 1), M4.ry(three.ry), M4.rx(three.rx), M4.tr(0, 0, -dist), M4.persp(FOV, w / hgt, near, far), M4.tr(ox, oy, 0)]) m = M4.mul(n, m);
+  for (const n of [M4.sc(1, -1, 1), M4.ry(three.ry), M4.rx(three.rx), M4.tr(0, 0, -dist), M4.persp(FOV, w / hgt, near, far), M4.sc(lens, lens, 1), M4.tr(ox, oy, 0)]) m = M4.mul(n, m);
   // (R = Rx·Ry)ᵀ takes a camera-space direction back into the drawing's frame
   const cx = Math.cos(three.rx), sx = Math.sin(three.rx), cy = Math.cos(three.ry), sy = Math.sin(three.ry);
   const rotT = ([x, y, z]) => { const y1 = cx * y + sx * z, z1 = -sx * y + cx * z; return [cy * x - sy * z1, y1, sy * x + cy * z1]; };
@@ -2464,7 +2476,7 @@ function camera3D(w, hgt) {
   const e = rotT([0, 0, dist]), R = M4.mul(M4.rx(three.rx), M4.ry(three.ry)), rot = new Float32Array(9);
   for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) rot[c * 3 + r] = R[c * 4 + r] * ((r === 1) !== (c === 1) ? -1 : 1);
   // device px per doc px at the drawing's centre: how fine the mesh needs to be
-  const ppd = hgt / (2 * Math.tan(FOV / 2) * dist);
+  const ppd = hgt / (2 * Math.tan(FOV / 2) * near0);
   return { mvp: m, eye: [e[0] + three.px, -e[1] + three.py, e[2]], toObj, rot, ppd };
 }
 
@@ -2576,7 +2588,7 @@ function layerRows(L, g) {
 let MS = null, stackTs = [], stackAcc = null, stackKey = '';
 function ensureMS(w, hgt) {
   if (MS && MS.w === w && MS.h === hgt) return MS;
-  freeMS();
+  freeMS(true);      // (the points stay: they were worked out just before)
   const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
   const fb = gl.createFramebuffer(), c = gl.createRenderbuffer(), d = gl.createRenderbuffer();
   gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, hgt);
@@ -2587,19 +2599,23 @@ function ensureMS(w, hgt) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   return MS = { fb, c, d, w, h: hgt, lo: makeTarget(w, hgt, FMT8) };
 }
-function freeMS() {
+function freeMS(keep) {
   if (MS) { gl.deleteFramebuffer(MS.fb); gl.deleteRenderbuffer(MS.c); gl.deleteRenderbuffer(MS.d); freeTarget(MS.lo); MS = null; }
+  if (keep) return;
   stackTs.forEach(freeTarget); stackTs = []; freeTarget(stackAcc); stackAcc = null; stackKey = ''; freeGeo();
 }
 /* What each visible layer stands on: stacks[k] = the summed heights of layers 0..k-1. All built before the
    3D pass, because switching framebuffers in the middle of it makes a tiled GPU (every Apple device) write
    the whole multisampled colour and depth out and read them back each time. Needs a float field; on
    8-bit-only GPUs layers all start from the board. */
+// the field a view is drawn from: its own, or, while a stroke is being drawn on it in 2D, the one the stroke shows in (texViews)
+let liveMesh = null;
+const meshField = V => (liveMesh && liveMesh.get(V)) || fieldOf(V);
 const standsOn = (layers, k) => k > 0 && layers[k].place === layers[k - 1].place;      // a moved piece stands on nothing but its own piles
 function buildStacks(layers) {
   if (FIELD.scale !== 1 || layers.length < 2) return null;
   // rebuilt only when a field, the depth or a layer's form changed: turning the view reuses them
-  const key = [fieldGen, ui.depth, T.w, T.h, ...layers.map(L => `${L.id}:${L.params.vol}:${L.params.merge}:${L.params.edge}:${L.params.pipe}:${L.brush}:${isPlaced(L) ? 1 : 0}`)].join('|');
+  const key = [fieldGen, liveMesh ? liveMesh.n : '', ui.depth, T.w, T.h, ...layers.map(L => `${L.id}:${L.params.vol}:${L.params.merge}:${L.params.edge}:${L.params.pipe}:${L.brush}:${isPlaced(L) ? 1 : 0}`)].join('|');
   if (key === stackKey && stackTs.length >= layers.length) return stackTs;
   stackKey = key;
   // one running sum of the heights so far (stackAcc); each layer or pile gets a copy of it, a pile only of its
@@ -2609,13 +2625,13 @@ function buildStacks(layers) {
   clearTarget(stackAcc);
   const above = new Array(layers.length).fill(null);
   for (let k = layers.length - 2, u = null, whole = false; k >= 0; k--) {
-    const fr = fieldOf(layers[k + 1]).tex._fr;
+    const fr = meshField(layers[k + 1]).tex._fr;
     if (!fr) whole = true;
     else u = u ? [Math.min(u[0], fr[0]), Math.min(u[1], fr[1]), Math.max(u[0] + u[2], fr[0] + fr[2]) - Math.min(u[0], fr[0]), Math.max(u[1] + u[3], fr[1] + fr[3]) - Math.min(u[1], fr[1])] : fr;
     above[k] = whole ? WHOLE : u;
   }
   for (let k = 0; k < layers.length; k++) {
-    const L = layers[k], t = fieldOf(L);
+    const L = layers[k], t = meshField(L);
     if (k && !standsOn(layers, k)) clearTarget(stackAcc);
     if (k) {
       let s = stackTs[k];
@@ -2642,14 +2658,14 @@ function freeGeo() { for (const q of geo) if (q) { gl.deleteBuffer(q.buf); gl.de
 function buildGeo(layers, g, stacks) {
   // only the patches its stamps reach, a pile or not: the empty board around a stroke costs as much to draw and leave out
   // again as clay does. Moved content can lie past its own stamps, so those layers are drawn by whole rows.
-  const parts = layers.map(L => { const fr = fieldOf(L).tex._fr, p = L.pile || !(L.ops && L.ops.length) && pileInfo(L).piles[0]; return fr ? pilePatches(fr, g, L.pile) : p && p.pts.length ? pilePatches([0, 0, 1, 1], g, p) : null; });
+  const parts = layers.map(L => { const fr = meshField(L).tex._fr; if (liveMesh && liveMesh.has(L)) return livePatches(g, L); const p = L.pile || !(L.ops && L.ops.length) && pileInfo(L).piles[0]; return fr ? pilePatches(fr, g, L.pile) : p && p.pts.length ? pilePatches([0, 0, 1, 1], g, p) : null; });
   const pt = ensurePatch(Math.max(1, ...parts.map(p => p ? p.length : 0)));
   for (let i = layers.length; i < geo.length; i++) if (geo[i]) { gl.deleteBuffer(geo[i].buf); gl.deleteVertexArray(geo[i].vao); }
   geo.length = layers.length;
   let on = false;
   for (const [i, L] of layers.entries()) {
     const rows = parts[i] ? null : layerRows(L, g), P = L.params, st = stacks && standsOn(layers, i) ? stacks[i].tex : null;
-    const key = [L.id, fieldGen, ui.depth, g.nx, g.ny, tile.x, tile.y, tile.w, tile.h, P.vol, P.merge, P.edge, P.pipe, L.brush, st ? stackKey : '', rows ? rows.offset + ',' + rows.count : parts[i].length + ':' + (L.pile ? L.pile.k : -1)].join('|');
+    const key = [L.id, fieldGen, liveMesh && liveMesh.has(L) ? liveMesh.n : '', ui.depth, g.nx, g.ny, tile.x, tile.y, tile.w, tile.h, P.vol, P.merge, P.edge, P.pipe, L.brush, st ? stackKey : '', rows ? rows.offset + ',' + rows.count : parts[i].length + ':' + (L.pile ? L.pile.k : -1)].join('|');
     let q = geo[i];
     if (q && q.key === key && q.ib === (rows ? g.ib : pt.ib)) continue;
     const bytes = 16 * (rows ? g.row * (g.ny + 1) : pt.nv * Math.max(1, parts[i].length));
@@ -2664,7 +2680,7 @@ function buildGeo(layers, g, stacks) {
     if (!q.count) continue;
     if (!on) { on = true; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(PR.geo.p); gl.enable(gl.RASTERIZER_DISCARD); }
     const u = PR.geo.u;
-    hUniforms(u, L, fieldOf(L).tex);
+    hUniforms(u, L, meshField(L).tex);
     gl.uniform1f(u.uVol, P.vol); gl.uniform1f(u.uDepth, ui.depth); gl.uniform1f(u.uRound, 1); gl.uniform2f(u.uStep, 1 / g.nx, 1 / g.ny);
     bindTex(1, st); gl.uniform1i(u.uStack, 1); gl.uniform1i(u.uHasStack, st ? 1 : 0);
     if (rows) {
@@ -2684,9 +2700,9 @@ function buildGeo(layers, g, stacks) {
   if (on) { gl.disable(gl.RASTERIZER_DISCARD); gl.bindVertexArray(null); }
 }
 // everything a 3D pass needs: the views to draw (pieces that were moved last, each on its own), the camera, their points
-function scene3D(w, hgt) {
-  const vis = doc.layers.filter(L => L.visible && L.strokes.length), views = [...vis.filter(L => !L.place), ...vis.filter(isPlaced)].flatMap(viewsOf);
-  const cam = camera3D(w, hgt), g = ensureGrid(cam.ppd, views.length ? Math.min(...views.map(L => L.params.size)) : 40, vis.length > 6);
+function scene3D(w, hgt, cam = camera3D(w, hgt)) {
+  const vis = doc.layers.filter(inked), views = [...vis.filter(L => !L.place), ...vis.filter(isPlaced)].flatMap(liveMesh ? L => texViews(L).map(v => v[0]) : viewsOf);
+  const g = ensureGrid(cam.ppd, views.length ? Math.min(...views.map(L => L.params.size)) : 40, vis.length > 6);
   buildGeo(views, g, buildStacks(views));
   // which layer each view belongs to: a layer's piles share its lift, plus a hair each so they never z-fight
   let li = -1;
@@ -2705,7 +2721,7 @@ function drawDepth(V, mvp, pick) {
   gl.useProgram(PR.depth.p);
   gl.uniform2f(u.uStep, 1 / V.g.nx, 1 / V.g.ny); gl.uniform2f(u.uOrg, tile.x, tile.y);
   for (const [i, L] of V.views.entries()) {
-    hUniforms(u, L, fieldOf(L).tex);
+    hUniforms(u, L, meshField(L).tex);
     gl.uniformMatrix4fv(u.uMVP, false, L.place ? M4.mul(mvp, placeOf(L.place).M) : mvp);
     gl.uniform4f(u.uPick, ...(pick ? pick(L) : [0, 0, 0, 0]));
     drawView(u, V, i);
@@ -2728,12 +2744,12 @@ function ensureSun() {
   return sun = { tex, fb };
 }
 function drawSun(V, li) {
-  const S = ensureSun(), on = V.views.length > 1 && (doc.light.shadows || anyPlaced());
+  const S = ensureSun(), on = V.views.length && (V.cam.at || V.views.length > 1 && (doc.light.shadows || anyPlaced())), [cx, cy] = V.cam.at || [three.px, three.py];
   if (!on) return null;
   const w = li.dir, l = Math.hypot(w[0], w[1]) || 1, a = [-w[1] / l, w[0] / l, 0], b = [w[1] * a[2] - w[2] * a[1], w[2] * a[0] - w[0] * a[2], w[0] * a[1] - w[1] * a[0]];
   const thick = Math.max(0, ...V.views.map(L => L.params.size * L.params.vol * 3)), half = Math.hypot(tile.w, tile.h) / 2;
-  const R = half + Math.max(0, ...V.views.map(L => L.place ? Math.abs(L.place.z) + Math.hypot(L.place.c[0] - three.px, L.place.c[1] - three.py) : 0)) + thick;
-  const m = V.cam.rot, at = [three.px, three.py, 0], o = new Float32Array(16);      // the drawing turned into the room, then seen along the light
+  const R = half + Math.max(0, ...V.views.map(L => L.place ? placeReach(L) + Math.hypot(L.place.c[0] - cx, L.place.c[1] - cy) : 0)) + thick;
+  const m = V.cam.rot, at = [cx, cy, 0], o = new Float32Array(16);      // the drawing turned into the room, then seen along the light
   [a, b, w.map(v => -v)].forEach((ax, r) => { const d = m3T(m, ax); for (let c = 0; c < 3; c++) o[c * 4 + r] = d[c] / R; o[12 + r] = -(d[0] * at[0] + d[1] * at[1] + d[2] * at[2]) / R; });
   o[15] = 1;
   gl.bindFramebuffer(gl.FRAMEBUFFER, S.fb); gl.viewport(0, 0, SUN, SUN);
@@ -2748,11 +2764,28 @@ function drawSun(V, li) {
 function render3D(out, scale = 1) {
   const W = out ? out.w : canvas.width, Hh = out ? out.h : canvas.height;
   const w = Math.round(W * scale), hgt = Math.round(Hh * scale);
-  const V = scene3D(W, Hh), { views, cam, g } = V, ms = ensureMS(W, Hh), li = lightOf(), sh = drawSun(V, li);
+  const V = scene3D(W, Hh), ms = ensureMS(W, Hh), li = lightOf(), sh = drawSun(V, li);
   if (anyPlaced()) SCN = { ...SCN, mode: 0 };      // the board's own shade was worked out for a flat drawing
+  drawMesh(V, ms, w, hgt, pageRgb(), li, sh);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.fb);
+  if (scale === 1) {
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, out ? out.fb : null);
+    gl.blitFramebuffer(0, 0, w, hgt, 0, 0, w, hgt, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  } else {
+    // a multisampled resolve can't scale, so resolve at the small size first, then stretch
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, ms.lo.fb);
+    gl.blitFramebuffer(0, 0, w, hgt, 0, 0, w, hgt, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.lo.fb);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, out ? out.fb : null);
+    gl.blitFramebuffer(0, 0, w, hgt, 0, 0, W, Hh, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+// a scene's pieces into the multisampled target, over the colour pc (null: over nothing)
+function drawMesh(V, ms, w, hgt, pc, li, sh) {
+  const { views, cam, g } = V;
   gl.bindFramebuffer(gl.FRAMEBUFFER, ms.fb); gl.viewport(0, 0, w, hgt);
   gl.colorMask(true, true, true, true); gl.depthMask(true);
-  const pc = pageRgb();
   if (pc) gl.clearColor(pc[0], pc[1], pc[2], 1); else gl.clearColor(0, 0, 0, 0);
   gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND);
@@ -2772,7 +2805,7 @@ function render3D(out, scale = 1) {
       gl.uniform1i(u.uSunD, 8); gl.uniform1i(u.uSunC, 9);
       gl.uniform1f(u.uSunOn, sh ? 1 : 0); gl.uniform3f(u.uSunL, ...li.dir); gl.uniform1f(u.uSunR, sh ? sh.R : 1); gl.uniform1f(u.uSunSoft, li.soft);
     }
-    layerUniforms(u, L, fieldOf(L).tex, T.w, T.h);      // the light stays put in the room while the drawing turns
+    layerUniforms(u, L, meshField(L).tex, T.w, T.h);      // the light stays put in the room while the drawing turns
     const P = L.place && placeOf(L.place);
     gl.uniformMatrix4fv(u.uMVP, false, P ? M4.mul(cam.mvp, P.M) : cam.mvp);
     gl.uniformMatrix3fv(u.uRot, false, P ? m3Mul(cam.rot, P.A) : cam.rot);
@@ -2783,19 +2816,6 @@ function render3D(out, scale = 1) {
   gl.disable(gl.BLEND); gl.colorMask(true, true, true, true); gl.depthMask(true);
   gl.disable(gl.DEPTH_TEST);
   gl.bindVertexArray(null);
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.fb);
-  if (scale === 1) {
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, out ? out.fb : null);
-    gl.blitFramebuffer(0, 0, w, hgt, 0, 0, w, hgt, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-  } else {
-    // a multisampled resolve can't scale, so resolve at the small size first, then stretch
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, ms.lo.fb);
-    gl.blitFramebuffer(0, 0, w, hgt, 0, 0, w, hgt, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.lo.fb);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, out ? out.fb : null);
-    gl.blitFramebuffer(0, 0, w, hgt, 0, 0, W, Hh, gl.COLOR_BUFFER_BIT, gl.LINEAR);
-  }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 
 // glides (enter, leave, reset, zoom steps) and the drift after a flick; true while something still moves
@@ -2815,7 +2835,8 @@ function turnBySpin(ry, d) {
   const p = Math.atan2(Math.sin(ry), LINGER * Math.cos(ry)) + d, to = Math.atan2(LINGER * Math.sin(p), Math.cos(p));
   return ry + Math.atan2(Math.sin(to - ry), Math.cos(to - ry));
 }
-const spinOn = () => ui.spin && three.on && !three.leaving;
+// It turns whenever Turntable is the mode, and holds still in Move and Tilt. (ui.spin: only checks and recordings stop it.)
+const spinOn = () => ui.spin && !reduceMotion && three.hand === 'turn' && three.on && !three.leaving;
 function step3D(now) {
   const gap = now - (three.t || now), dt = Math.min(64, gap); three.t = now;
   let moving = false, spinning = false;
@@ -2823,7 +2844,7 @@ function step3D(now) {
   if (a) {
     const t = clamp((now - a.t0) / a.dur, 0, 1), e = t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
     for (const k of POSE_KEYS) three[k] = lerp(a.from[k], a.to[k], e);
-    if (t >= 1) { three.anim = null; if (a.done) a.done(); } else moving = true;
+    if (t >= 1) { three.anim = null; if (a.done) a.done(); moving = spinOn(); } else moving = true;      // the turntable takes over where a glide ends
   } else if (spinOn()) {
     three.vrx = three.vry = 0;
     if (!orbit.ptrs.size && !held && doc.layers.some(L => L.visible && L.strokes.length)) {
@@ -2840,6 +2861,7 @@ function step3D(now) {
     const f = Math.exp(-dt / 260); three.vrx *= f; three.vry *= f;
     if (Math.hypot(three.vrx, three.vry) < 2e-5) three.vrx = three.vry = 0; else moving = true;
   }
+  if (!a && three.dk) { three.dk = three.dk < .01 ? 0 : three.dk * Math.exp(-dt / 90); moving = true; }      // taken hold of mid-glide
   if (spinning && !three.spinning) { three.spinRes = 1; three.slow = 0; }
   three.spinning = spinning;
   if (three.on) zq('pct').textContent = Math.round(pctOf(three.zoom)) + '%';
@@ -2866,8 +2888,9 @@ function keepTile3D() {
   three.px = x; three.py = y;
   three.panX += k * cy * dx; three.panY += k * (cx * dy + sx * -sy * dx);
 }
-// the 2D view as a 3D pose, about the drawing's middle
-const flatPose = () => { const k = cssW / doc.w * view.z; return { rx: 0, ry: 0, zoom: view.z, panX: view.x + (three.px - doc.w / 2) * k, panY: view.y + (three.py - doc.h / 2) * k }; };
+// the 2D view as a 3D pose, about the drawing's middle (or, with pieces in depth, about the point 2D sees them from)
+const flatPose = () => { const k = cssW / doc.w * view.z, p = anyPlaced(), px = p ? doc.w / 2 : three.px, py = p ? doc.h / 2 : three.py;
+  return { rx: 0, ry: 0, zoom: view.z, panX: view.x + (px - doc.w / 2) * k, panY: view.y + (py - doc.h / 2) * k, px, py, dk: p ? 1 : 0 }; };
 function enter3D() {
   if (three.on) return;
   if (closeup.on) { closeup.on = false; closeup.uv = WHOLE; canvas.removeAttribute('style'); }
@@ -2878,7 +2901,7 @@ function enter3D() {
   board.classList.add('three'); board.classList.remove('nocursor', 'grab'); ring.classList.remove('on');
   zq('fit').setAttribute('aria-pressed', 'false');
   size3D();
-  animate3D(pose0());
+  animate3D({ ...pose0(), px: (b[0] + b[2]) / 2, py: (b[1] + b[3]) / 2, dk: 0 });
 }
 function exit3D() {
   if (!three.on || three.leaving) return;
@@ -2887,7 +2910,7 @@ function exit3D() {
   animate3D(flatPose(), () => {
     three.on = three.leaving = false;
     board.classList.remove('three', 'grabbing');
-    freeMS();
+    if (anyPlaced()) groundT = performance.now(); else freeMS();      // pieces in depth: 2D draws them with the same points, and their shadow on the paper fades in
     canvas.width = T.w; canvas.height = T.h;
     fit(); setTile(pickTile()); placeCanvas(); request();
   }, 650);
@@ -2914,6 +2937,7 @@ function orbitDown(e) {
 }
 function orbitMove(e) {
   if (pieceMove(e)) return;
+  if (three.hand === 'move') pieceHover(e);
   const p = orbit.ptrs.get(e.pointerId);
   if (!p) return;
   three.touched = performance.now();
@@ -2942,10 +2966,10 @@ function orbitUp(e) {
   if (!orbit.ptrs.delete(e.pointerId)) return;
   if (orbit.ptrs.size) { orbitStart(); return; }
   board.classList.remove('grabbing');
-  if (ui.spin) request();
+  if (spinOn()) request();
   if (e.pointerType === 'touch') tapEnd(e);
   // a flick keeps turning and settles; a drag that stopped before letting go stays put
-  if (!ui.spin && orbit.n === 1 && !orbit.pan && e.timeStamp - orbit.lt < 70) {
+  if (!spinOn() && orbit.n === 1 && !orbit.pan && e.timeStamp - orbit.lt < 70) {
     const v = Math.hypot(orbit.vrx, orbit.vry), k = v > .003 ? .003 / v : 1;   // a hard flick drifts, never spins
     three.vrx = orbit.vrx * k; three.vry = orbit.vry * k; three.t = performance.now(); request();
   }
@@ -2955,11 +2979,11 @@ function orbitUp(e) {
    pieces: layers moved and tilted in depth, in 3D
    ════════════════════════════════════════════════════════════════════ */
 /* A layer that has been moved carries L.place: { c: [x, y] the point it turns about (its own middle when it was
-   first taken hold of), z: how far it stands forward of the drawing (doc px, back is negative), q: its turn, a
-   quaternion in doc axes (x right, y down, z to the viewer) }. It stands on its own from then on: it no longer
-   rests on the layers below, and they no longer carry it. In 2D the drawing stays flat; 3D, its PNG and the models
-   show the pieces where they are. */
-const PLACE_MAX = 900;
+   first taken hold of), x, y: how far it has been slid across (doc px; missing in older drawings), z: how far it stands
+   forward of the drawing (back is negative), q: its turn, a quaternion in doc axes (x right, y down, z to the viewer) }. It stands on its own from then on: it no longer
+   rests on the layers below, and they no longer carry it. 3D, 2D (37-pieces-2d), pictures and models all show the
+   pieces where they are. */
+const PLACE_MAX = 900, SLIDE_MAX = 2000;      // how far a piece goes in depth, and across
 const qMul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
   a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 const qNorm = q => { const l = Math.hypot(...q) || 1; return q.map(v => v / l); };
@@ -2972,48 +2996,114 @@ const m3T = (m, v) => [0, 1, 2].map(c => m[c * 3] * v[0] + m[c * 3 + 1] * v[1] +
 const m3V = (m, v) => [0, 1, 2].map(r => m[r] * v[0] + m[3 + r] * v[1] + m[6 + r] * v[2]);
 const isPlaced = L => !!L.place;
 const layerBox = L => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const { b: p } of pileInfo(L).piles) if (p[2] > p[0]) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[2]); b[3] = Math.max(b[3], p[3]); } return isFinite(b[0]) ? b : homeBox(); };
-const newPlace = L => { const b = layerBox(L); return { c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], z: 0, q: [0, 0, 0, 1] }; };
+const newPlace = L => { const b = layerBox(L); return { c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], x: 0, y: 0, z: 0, q: [0, 0, 0, 1] }; };
 // where a piece's own points go in the drawing's space, and back
 function placeOf(P) {
   if (P._m) return P._m;
-  const A = qMat(P.q), [cx, cy] = P.c, t = m3V(A, [cx, cy, 0]);
-  const M = new Float32Array([A[0], A[1], A[2], 0, A[3], A[4], A[5], 0, A[6], A[7], A[8], 0, cx - t[0], cy - t[1], P.z - t[2], 1]);
-  const m = { A, M, to: p => { const v = m3V(A, [p[0] - cx, p[1] - cy, p[2]]); return [v[0] + cx, v[1] + cy, v[2] + P.z]; }, from: p => { const v = m3T(A, [p[0] - cx, p[1] - cy, p[2] - P.z]); return [v[0] + cx, v[1] + cy, v[2]]; } };
+  const A = qMat(P.q), [cx, cy] = P.c, t = m3V(A, [cx, cy, 0]), ox = cx + (P.x || 0), oy = cy + (P.y || 0);
+  const M = new Float32Array([A[0], A[1], A[2], 0, A[3], A[4], A[5], 0, A[6], A[7], A[8], 0, ox - t[0], oy - t[1], P.z - t[2], 1]);
+  const m = { A, M, to: p => { const v = m3V(A, [p[0] - cx, p[1] - cy, p[2]]); return [v[0] + ox, v[1] + oy, v[2] + P.z]; }, from: p => { const v = m3T(A, [p[0] - ox, p[1] - oy, p[2] - P.z]); return [v[0] + cx, v[1] + cy, v[2]]; } };
   Object.defineProperty(P, '_m', { value: m });      // hidden from saving and copying; a changed place is always a new object
   return m;
 }
-const setPlace = (L, p) => { const q = p.q; L.place = Math.abs(p.z) < .5 && Math.abs(q[3]) > .99999 ? undefined : { c: p.c, z: clamp(p.z, -PLACE_MAX, PLACE_MAX), q }; if (!L.place) delete L.place; };
-const anyPlaced = () => doc.layers.some(L => L.visible && L.strokes.length && L.place);
+const setPlace = (L, p) => {
+  const { c, q, x = 0, y = 0, z } = p;
+  if (Math.hypot(x, y) < .5 && Math.abs(z) < .5 && Math.abs(q[3]) > .99999) delete L.place;
+  else L.place = { c, x: clamp(x, -SLIDE_MAX, SLIDE_MAX), y: clamp(y, -SLIDE_MAX, SLIDE_MAX), z: clamp(z, -PLACE_MAX, PLACE_MAX), q };
+};
+const inked = L => L.visible && (L.strokes.length > 0 || !!drawing && drawing.L === L);      // has something to show, a first stroke still being drawn too
+const anyPlaced = () => doc.layers.some(L => L.place && inked(L));
+// how far a layer's place reaches past where it was drawn: what the camera and the light must take in
+const placeReach = L => L.place ? Math.hypot(L.place.x || 0, L.place.y || 0) + Math.abs(L.place.z) : 0;
 
-/* Taking hold of a piece: three.hand is what a drag does ('turn' the view, 'move' a piece nearer or further, 'tilt'
-   it). A drag that starts off any piece still turns the view. */
-const HANDS = [['turn', 'Turn', 'Drag to turn the whole drawing'], ['move', 'Move', 'Drag a layer forward or back'], ['tilt', 'Tilt', 'Drag a layer to tilt it']];
-let held = null;
+/* Taking hold of a piece: three.hand is what a drag does ('turn' the view, which also turns on its own: Turntable; 'move' a piece, 'tilt' it). Move slides a
+   piece across the drawing's plane, or along one of the three arrows at its middle: X across, Y up, Z towards you.
+   A drag that starts off any piece still turns the view. */
+const HANDS = [['turn', 'Turntable', 'Turns on its own · drag to turn it yourself'], ['move', 'Move', 'Drag a layer to slide it, or pull an arrow to move it one way'], ['tilt', 'Tilt', 'Drag a layer to tilt it']];
+const AXES = { x: [1, 0, 0], y: [0, -1, 0], z: [0, 0, 1] }, ARROW = 78;      // an arrow's length face on, CSS px
+let held = null, axisHot = null;
+// a point of the drawing's space in the window, CSS px
+function projector() {
+  const m = camera3D(canvas.width, canvas.height).mvp;
+  return p => { const w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+    return [((m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w * .5 + .5) * innerWidth, (.5 - (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w * .5) * innerHeight]; };
+}
+const along = (p, d, k) => p.map((v, i) => v + d[i] * k);
+const midOf = (L, P = L.place || newPlace(L)) => [P.c[0] + (P.x || 0), P.c[1] + (P.y || 0), P.z];
+// the arrows of the layer in hand: where they start and end in the window. One pointing nearly at you is too short to pull
+function arrows() {
+  const L = activeLayer();
+  if (!three.on || three.leaving || three.hand !== 'move' || !L || !L.visible || !L.strokes.length) return null;
+  const to = projector(), o = midOf(L), len = ARROW * doc.w / (Math.max(1, cssW) * three.zoom), a = to(o);
+  return { L, a, ends: Object.entries(AXES).map(([k, d]) => { const b = to(along(o, d, len)); return { k, b, len: Math.hypot(b[0] - a[0], b[1] - a[1]) }; }).filter(q => q.len > 20) };
+}
+function arrowAt(e) {
+  const g = arrows();
+  if (!g) return null;
+  let best = null, bd = e.pointerType === 'touch' ? 24 : 11;
+  for (const { k, b, len } of g.ends) {
+    const dx = (b[0] - g.a[0]) / len, dy = (b[1] - g.a[1]) / len, px = e.clientX - g.a[0], py = e.clientY - g.a[1], t = px * dx + py * dy;
+    if (t < 12 || t > len + 16) continue;      // the middle itself takes hold of the piece
+    const d = Math.abs(px * dy - py * dx);
+    if (d < bd) { bd = d; best = k; }
+  }
+  return best && { L: g.L, k: best };
+}
+const gizmo = $('#gizmo');
+let gizmoKey = '';
+function drawArrows() {
+  const g = arrows(), on = held ? held.axis : axisHot, n = v => v.toFixed(1);
+  let out = '';
+  if (g) for (const { k, b, len } of g.ends) {
+    const ux = (b[0] - g.a[0]) / len, uy = (b[1] - g.a[1]) / len, x = b[0] - ux * 9, y = b[1] - uy * 9;
+    const d = `M${n(g.a[0] + ux * 9)} ${n(g.a[1] + uy * 9)}L${n(x)} ${n(y)}`, tip = `M${n(b[0])} ${n(b[1])}L${n(x - uy * 4.5)} ${n(y + ux * 4.5)}L${n(x + uy * 4.5)} ${n(y - ux * 4.5)}Z`;
+    out += `<g class="${on === k ? 'on' : on ? 'off' : ''}"><path class="halo" d="${d}"/><path class="tip halo" d="${tip}"/><path d="${d}"/><path class="tip" d="${tip}"/><text x="${n(b[0] + ux * 13)}" y="${n(b[1] + uy * 13)}">${k.toUpperCase()}</text></g>`;
+  }
+  if (g) out += `<circle cx="${n(g.a[0])}" cy="${n(g.a[1])}" r="3"/>`;
+  if (out !== gizmoKey) gizmo.innerHTML = gizmoKey = out;
+}
+function pieceHover(e) {
+  if (held || e.pointerType === 'touch') return;
+  const k = arrowAt(e)?.k || null;
+  if (k !== axisHot) { axisHot = k; drawArrows(); }
+}
+/* Where a drag puts the piece: the point on the given axes that lands under the pointer. Found by a few straight-line
+   steps, since the camera's perspective bends the way there only slightly. */
+function dragTo(to, o, axes, x, y) {
+  let p = o;
+  for (let i = 0; i < 6; i++) {
+    const s = to(p), ex = x - s[0], ey = y - s[1], J = axes.map(d => { const q = to(along(p, d, 1)); return [q[0] - s[0], q[1] - s[1]]; });
+    let k;
+    if (axes.length === 1) k = [(ex * J[0][0] + ey * J[0][1]) / Math.max(J[0][0] ** 2 + J[0][1] ** 2, 1e-6)];
+    else { const D = J[0][0] * J[1][1] - J[0][1] * J[1][0]; k = Math.abs(D) < 1e-6 ? [0, 0] : [(ex * J[1][1] - ey * J[1][0]) / D, (J[0][0] * ey - J[0][1] * ex) / D]; }
+    axes.forEach((d, j) => { p = along(p, d, clamp(k[j], -1500, 1500)); });
+    if (Math.hypot(ex, ey) < .05) break;
+  }
+  return p;
+}
 function pieceDown(e) {
   if (three.hand === 'turn' || three.leaving || orbit.ptrs.size || spaceDown || (e.pointerType === 'mouse' && e.button !== 0)) return false;
-  const L = pickPiece(e.clientX, e.clientY);
+  const arrow = arrowAt(e), L = arrow ? arrow.L : pickPiece(e.clientX, e.clientY);
   if (!L) return false;
   e.preventDefault();
   if (stage.setPointerCapture) try { stage.setPointerCapture(e.pointerId); } catch (_) {}
   three.anim = null; three.vrx = three.vry = 0;
-  const cam = camera3D(canvas.width, canvas.height), P = L.place || newPlace(L);
-  // the way the drawing's depth runs across the screen, in px per doc px. Seen face on it runs into the screen, so
-  // there dragging down brings the piece towards you
-  const at = z => { const p = [P.c[0], P.c[1], P.z + z], m = cam.mvp, w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
-    return [((m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w * .5 + .5) * innerWidth, (.5 - (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w * .5) * innerHeight]; };
-  const a = at(-20), b = at(20), k = cam.ppd * innerWidth / canvas.width;
-  let d = [(b[0] - a[0]) / 40, (b[1] - a[1]) / 40];
-  if (Math.hypot(...d) < .22 * k) d = [0, k];
-  held = { id: e.pointerId, L, P, d, rot: cam.rot, x: e.clientX, y: e.clientY, moved: false };
+  const cam = camera3D(canvas.width, canvas.height), P = L.place || newPlace(L), to = projector(), o = midOf(L, P), s = to(o);
+  // the plane it slides in: the drawing's own, or, seen nearly edge on, the upright one that faces you most
+  const dir = Object.fromEntries(Object.entries(AXES).map(([k, d]) => { const q = to(along(o, d, 1)); return [k, [q[0] - s[0], q[1] - s[1]]]; }));
+  const face = ([a, b]) => Math.abs(dir[a][0] * dir[b][1] - dir[a][1] * dir[b][0]), k2 = (cam.ppd * innerWidth / canvas.width) ** 2;
+  const plane = arrow ? [arrow.k] : face('xy') > .2 * k2 ? ['x', 'y'] : ['xz', 'yz'].sort((a, b) => face(b) - face(a))[0].split('');
+  held = { id: e.pointerId, L, P, to, o, s, axis: arrow ? arrow.k : null, axes: plane.map(k => AXES[k]), rot: cam.rot, x: e.clientX, y: e.clientY, moved: false };
   if (doc.active !== L.id) { doc.active = L.id; adoptBrush(); renderPanel(); }
   board.classList.add('grabbing');
+  request();
   return true;
 }
 function pieceMove(e) {
   if (!held || held.id !== e.pointerId) return false;
-  const dx = e.clientX - held.x, dy = e.clientY - held.y, { P, d } = held;
+  const dx = e.clientX - held.x, dy = e.clientY - held.y, { P } = held;
   if (!held.moved) { if (Math.hypot(dx, dy) < 3) return true; held.moved = true; beginEdit(); }
-  if (three.hand === 'move') setPlace(held.L, { ...P, z: P.z + (dx * d[0] + dy * d[1]) / Math.max(d[0] * d[0] + d[1] * d[1], 1e-6) });
+  if (three.hand === 'move') { const p = dragTo(held.to, held.o, held.axes, held.s[0] + dx, held.s[1] + dy); setPlace(held.L, { ...P, x: p[0] - P.c[0], y: p[1] - P.c[1], z: p[2] }); }
   else setPlace(held.L, { ...P, q: qNorm(qMul(qTurn(m3T(held.rot, [-dy * .008, dx * .008, 0])), P.q)) });
   three.touched = performance.now();
   refreshControls(); request();
@@ -3027,16 +3117,16 @@ function pieceUp(e) {
   request();
   return true;
 }
-// back in the drawing's plane, gliding there
+// back where it was drawn, gliding there
 function layFlat(L) {
   const P = L.place;
   if (!P) return;
   beginEdit();
-  const t0 = performance.now(), end = () => { setPlace(L, { ...P, z: 0, q: [0, 0, 0, 1] }); endEdit(); renderCtx(false); request(); };
+  const t0 = performance.now(), end = () => { setPlace(L, { c: P.c, z: 0, q: [0, 0, 0, 1] }); endEdit(); renderCtx(false); request(); };
   if (reduceMotion) return end();
   const q0 = P.q[3] < 0 ? P.q.map(v => -v) : P.q;
   const step = () => { const t = (performance.now() - t0) / 420; if (t >= 1 || !doc.layers.includes(L)) return end();
-    const k = Math.pow(2, -10 * t); L.place = { c: P.c, z: P.z * k, q: qNorm([q0[0] * k, q0[1] * k, q0[2] * k, 1 + (q0[3] - 1) * k]) }; request(); requestAnimationFrame(step); };
+    const k = Math.pow(2, -10 * t); L.place = { c: P.c, x: (P.x || 0) * k, y: (P.y || 0) * k, z: P.z * k, q: qNorm([q0[0] * k, q0[1] * k, q0[2] * k, 1 + (q0[3] - 1) * k]) }; request(); requestAnimationFrame(step); };
   step();
 }
 
@@ -3062,6 +3152,183 @@ function pickPiece(cx, cy) {
   gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   for (const i of [12, 7, 11, 13, 17, 2, 10, 14, 22, 6, 8, 16, 18]) { const n = px[i * 4] + px[i * 4 + 1] * 256; if (n) return base[n - 1]; }      // the middle first, then round it
   return null;
+}
+/* ════════════════════════════════════════════════════════════════════
+   pieces in 2D: the drawing seen front on, each piece at its depth, and drawing on them there
+   ════════════════════════════════════════════════════════════════════ */
+/* Once a layer has a place (36-pieces), 2D is the 3D scene seen straight on, from a fixed point over the middle of the
+   home: the drawing's own plane stays exactly where it always was, a piece nearer you is larger, one behind smaller, a
+   tilted one foreshortened, and all of them throw their shadow on the paper. With no piece moved none of this runs, and
+   2D is the flat picture it always was (compositeScreen). */
+const flatDist = () => Math.max(doc.h / (2 * Math.tan(FOV / 2)), 2400);      // how far off 2D looks from, doc px
+const flatEye = () => [doc.w / 2, doc.h / 2, flatDist()];
+// the part uv of the tile on a w × h target, as a camera like camera3D's
+function flatCamera(w, uv) {
+  const [ex, ey, D] = flatEye(), E = Math.hypot(tile.w, tile.h) * .7 + 200 + Math.max(0, ...doc.layers.map(placeReach));
+  const n = Math.max(.05, 1 - E / D), f = 1 + E / D, a = (f + n) / (f - n), b = 2 * f * n / (f - n);
+  const sx = 2 / (tile.w * uv[2]), tx = -2 * (tile.x / tile.w + uv[0]) / uv[2] - 1, sy = -2 / (tile.h * uv[3]), ty = 2 * (1 + tile.y / tile.h - uv[1]) / uv[3] - 1;
+  // clip w is 1 - z / D: 1 on the drawing's plane, less as a piece comes nearer
+  const m = new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, -(sx * ex + tx) / D, -(sy * ey + ty) / D, -a / D, -1 / D, tx, ty, a - b, 1]);
+  return { mvp: m, eye: [ex, ey, D], rot: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), ppd: w / (tile.w * uv[2]), at: [tile.x + tile.w / 2, tile.y + tile.h / 2] };
+}
+// how far back the paper lies: at the drawing's plane, or behind the furthest piece
+const groundZ = () => Math.min(0, ...doc.layers.filter(L => L.place && inked(L)).map(L => {
+  const b = layerBox(L), m = placeOf(L.place); return Math.min(...[[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].map(p => m.to([...p, 0])[2])); }));
+let groundT = 0;      // when 3D was left: the paper's shadow fades in from there
+/* The pieces and their shadow over what target already holds. Drawn in bands no larger than a screen, so an export at
+   any size needs no more memory than the window does. fine < 1 shades fewer pixels and stretches them: on a dense screen,
+   while a stroke is being drawn, so the pen isn't left waiting (3D does the same while it turns). */
+const BAND = 6e6, LIVE_PX = 1.5e6;
+let liveSun = null, liveFrame = 0;
+function drawPieces(target, uv, amt = 1, fine = 1) {
+  const w = target.w, hh = target.h, li = lightOf();
+  SCN = { S: SC, mode: 0, li };
+  const n = Math.ceil(w * hh / BAND), step = Math.ceil(hh / n);
+  for (let y = 0; y < hh; y += step) {
+    const bh = Math.min(step, hh - y), part = [uv[0], uv[1] + uv[3] * y / hh, uv[2], uv[3] * bh / hh];
+    const V = scene3D(w, bh, flatCamera(w, part));
+    if (!V.views.length) return;
+    const mw = Math.round(w * fine), mh = Math.round(bh * fine), ms = ensureMS(mw, mh), live = fine < 1;
+    // the light map, every other frame of a stroke: its shadow a frame behind can't be seen, and the map costs as much as the pieces
+    const sh = live && liveSun && liveFrame % 2 ? liveSun : drawSun(V, li);
+    liveSun = live ? sh : null;
+    drawMesh(V, ms, mw, mh, null, li, sh);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, ms.lo.fb);
+    gl.blitFramebuffer(0, 0, mw, mh, 0, 0, mw, mh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y, w, bh);
+    gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    if (sh && amt > 0) fullscreen(PR.ground, target, u => {
+      gl.uniform4f(u.uView, ...uv); gl.uniform2f(u.uDoc, tile.w, tile.h); gl.uniform2f(u.uOrg, tile.x, tile.y);
+      gl.uniform3f(u.uEye, ...V.cam.eye); gl.uniform1f(u.uGz, groundZ()); gl.uniformMatrix4fv(u.uSunM, false, sh.m);
+      gl.uniform1f(u.uSunSoft, li.soft); gl.uniform1f(u.uQ, live ? 1 / 3 : 1); gl.uniform1f(u.uAmt, .42 * (li.Lt.shade ?? 1) * amt);
+      bindTex(8, sun.tex); bindTex(9, sun.tex); gl.uniform1i(u.uSunD, 8); gl.uniform1i(u.uSunC, 9);
+    });
+    // the band's own pixels
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb); gl.viewport(0, y, w, bh);
+    gl.useProgram(PR.copy.p); bindTex(0, ms.lo.tex); gl.uniform1i(PR.copy.u.uSrc, 0);
+    gl.bindVertexArray(emptyVAO); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+  }
+}
+// the screen, whole every time: compositeScreen's part redraws know only a flat picture
+function compositePieces() {
+  const w = canvas.width, h = canvas.height, uv = closeup.uv;
+  if (!SCR.t || SCR.t.w !== w || SCR.t.h !== h) { freeTarget(SCR.t); SCR.t = makeTarget(w, h, FMT8); }
+  SCR.key = SCR.rest = ''; liveAdopt = null; scrClip = null;
+  SCN = { S: SC, mode: 0, li: lightOf() };
+  liveFrame++;
+  if (drawing && liveViews) {
+    liveMesh = new Map(); liveMesh.n = liveFrame;
+    for (const [V, tex, live] of liveViews) if (live) liveMesh.set(V, [T.live, ...T.liveP.values()].find(t => t.tex === tex));
+  }
+  drawBg(SCR.t, false, uv);
+  const N = doc.layers.length, refs = top => { for (const r of refsOf()) if (r.visible && (r.z >= N) === top) drawRef(r, SCR.t, uv); };
+  refs(false);
+  const age = reduceMotion ? 1 : (performance.now() - groundT) / 320;
+  try { drawPieces(SCR.t, uv, clamp(1 - Math.pow(1 - clamp(age, 0, 1), 3), 0, 1), drawing || selDrag || ltDrag ? Math.min(1, Math.sqrt(LIVE_PX / (w * h))) : 1); } finally { liveMesh = null; }
+  refs(true);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, SCR.t.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+  gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if (age < 1) requestAnimationFrame(request);
+}
+// the patches a view with a stroke in progress needs: its pile's, and any the stroke's box reaches
+function livePatches(g, V) {
+  const p = V.pile || (V.strokes.length && Object.getPrototypeOf(V) === Object.prototype ? pileInfo(V).piles[0] : null), all = [0, 0, 1, 1];
+  const list = p && p.pts.length ? pilePatches(all, g, p.whole || Object.defineProperty(p, 'whole', { value: { pts: p.pts } }).whole).slice() : [], has = new Set(list.map(o => o.join()));
+  const b = liveAll && isFinite(liveAll[0]) ? liveAll : null, cw = tile.w / g.nx, ch = tile.h / g.ny;
+  // on the same steps as pilePatches' own
+  if (b) for (let j = -1; j < g.ny + 1; j += PATCH) for (let i = -1; i < g.nx + 1; i += PATCH) {
+    if (tile.x + (i + PATCH + 1) * cw < b[0] || tile.x + (i - 1) * cw > b[2] || tile.y + (j + PATCH + 1) * ch < b[1] || tile.y + (j - 1) * ch > b[3]) continue;
+    const o = [i / g.nx, 1 - (j + PATCH) / g.ny];
+    if (!has.has(o.join())) list.push(o);
+  }
+  return list;
+}
+
+/* Pointing at a piece. seen: where a point of a layer's own shows on the sheet; onto: the point of the layer under a
+   point of the sheet. For a layer that was never moved both leave the point alone. */
+function seen(L, x, y) {
+  if (!L || !L.place) return [x, y];
+  const [ex, ey, D] = flatEye(), p = placeOf(L.place).to([x, y, 0]), k = D / Math.max(D - p[2], D * .05);
+  return [ex + (p[0] - ex) * k, ey + (p[1] - ey) * k];
+}
+function onto(L, x, y) {
+  if (!L || !L.place) return [x, y];
+  const m = placeOf(L.place), a = m.from(flatEye()), b = m.from([x, y, 0]), d = a[2] - b[2];
+  let t = Math.abs(d) < 1e-6 ? 4 : a[2] / d;      // a piece turned edge on is never met: as far as is sensible, then
+  if (!(t > 0 && t < 4)) t = 4;
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+const pointOn = (L, e) => onto(L, ...screenToDoc(e.clientX, e.clientY));
+const mapPts = (P, f) => { const o = []; for (let i = 0; i < P.length; i += 2) o.push(...f(P[i], P[i + 1])); return o; };
+// how much larger than drawn a layer's middle shows
+const seenScale = L => { if (!L || !L.place) return 1; const D = flatDist(); return D / Math.max(D - L.place.z, D * .05); };
+// a layer's part as it shows in 2D, grown by g and by its thickness
+function seenPart(L, g = 0) {
+  const b = growBox(layerBox(L), g), m = placeOf(L.place), [ex, ey, D] = flatEye(), t = L.params.size * L.params.vol * ui.depth, o = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of [-t, t]) {
+    const p = m.to([x, y, z]), k = D / Math.max(D - p[2], D * .05), u = ex + (p[0] - ex) * k, v = ey + (p[1] - ey) * k;
+    o[0] = Math.min(o[0], u); o[1] = Math.min(o[1], v); o[2] = Math.max(o[2], u); o[3] = Math.max(o[3], v);
+  }
+  return o;
+}
+// inkBox, with the pieces where 2D shows them
+function shownBox(pad = () => 0) {
+  if (!anyPlaced()) return inkBox(pad);
+  let b = null;
+  for (const L of doc.layers) if (L.visible && L.strokes.length) {
+    const one = L.place ? seenPart(L, pad(L)) : layerInk(L, pad);
+    b = boxOr(b, one);
+  }
+  return b;
+}
+const layerInk = (L, pad) => { const p = pileInfo(L).piles.some(p => p.b[2] > p.b[0]); return p ? growBox(layerBox(L), pad(L)) : null; };
+/* What the tile must hold besides the window: a piece's own part of the sheet, wherever it now shows, and, for the
+   one being drawn on, whatever of it the window looks at (no further out than a window past its own edge). */
+function placedPart() {
+  let b = null;
+  if (!cssW || !anyPlaced()) return b;
+  const W = winBox(), w = W[2] - W[0], hh = W[3] - W[1];
+  for (const L of doc.layers) if (L.place && inked(L)) {
+    const own = layerBox(L), s = seenPart(L);
+    if (s[0] > W[2] || s[2] < W[0] || s[1] > W[3] || s[3] < W[1]) continue;
+    b = boxOr(b, own);
+    if (L.id !== doc.active || three.on) continue;
+    const c = [[W[0], W[1]], [W[2], W[1]], [W[0], W[3]], [W[2], W[3]]].map(p => onto(L, ...p)), lim = growBox(own, w * .5, hh * .5);
+    b = boxOr(b, [Math.max(lim[0], Math.min(...c.map(p => p[0]))), Math.max(lim[1], Math.min(...c.map(p => p[1]))), Math.min(lim[2], Math.max(...c.map(p => p[0]))), Math.min(lim[3], Math.max(...c.map(p => p[1])))]);
+  }
+  return b;
+}
+
+/* A picture of part of the sheet (r, doc px) at scale S, pieces and all: the screen's own fields when they already hold
+   what's needed, or sharper ones built for the moment. Exports and session thumbnails. */
+function renderPieces(S, transparent, r) {
+  const w = Math.max(1, Math.round(r.w * S)), hh = Math.max(1, Math.round(r.h * S)), was = { tile, w: T.w, h: T.h, S: T.S, scn: SCN }, ink = tile3D();
+  const need = ink ? rectOf(growBox(boxOf(ink), 6)) : r, moved = !(boxIn(boxOf(need), boxOf(tile), 2) && T.S >= S * .85);
+  if (moved) {
+    tile = need; const k = Math.min(Math.max(S, T.S), 3, resCap(need));
+    T.S = Math.max(1, Math.round(need.w * k)) / need.w; resizeTargets(Math.max(1, Math.round(need.w * k)), Math.max(1, Math.round(need.h * k)));
+  }
+  let out;
+  try {
+    for (const L of doc.layers) if (L.strokes.length) for (const V of viewsOf(L)) fieldOf(V);
+    for (const id of [...dirty]) rebuildId(id);
+    dirty.clear();
+    out = makeTarget(w, hh, FMT8);
+    const uv = [(r.x - tile.x) / tile.w, 1 - (r.y + r.h - tile.y) / tile.h, r.w / tile.w, r.h / tile.h];
+    SCN = { S: SC, mode: 0, li: lightOf() };
+    // the ground is laid over exactly this part of the sheet; the pieces are drawn from wherever their fields lie
+    onTile(r, () => drawBg(out, transparent));
+    drawPieces(out, uv);
+    const px = new Uint8Array(w * hh * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.readPixels(0, 0, w, hh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { cv: pixelCanvas(px, w, hh), cw: w, ch: hh };
+  } finally {
+    freeTarget(out); SCN = was.scn;
+    if (moved) { tile = was.tile; T.S = was.S; resizeTargets(was.w, was.h); }
+  }
 }
 /* ════════════════════════════════════════════════════════════════════
    frame loop
@@ -3094,6 +3361,7 @@ function frame() {
     const busy = (moving && !three.spinning) || t0 - three.touched < 140;
     SCN = { S: SC, mode: updateScene() ? 2 : 0, li: lightOf() };    // occlusion only: the room's light turns with the view
     render3D(null, busy ? .6 : three.spinning ? three.spinRes : 1);
+    drawArrows();
     clearTimeout(three.settle);
     if (busy && !moving) three.settle = setTimeout(request, 160);   // the sharp frame once hands come off
   } else compositeScreen();
@@ -3139,7 +3407,7 @@ const rectOf = b => { const x = Math.floor(b[0]), y = Math.floor(b[1]); return {
 const boxOf = r => [r.x, r.y, r.x + r.w, r.y + r.h];
 // Fit: the home filling the window, or, once the drawing has grown past it, the whole drawing with some air round it
 function fitPose() {
-  const b = inkBox();
+  const b = shownBox();
   if (!cssW || !b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return { z: 1, x: 0, y: 0 };
   const a = doc.bgImage ? boxOr(b, homeBox()) : b, kx = cssW / doc.w, ky = cssH / doc.h;
   const z = Math.min(1, stage.clientWidth * .86 / ((a[2] - a[0]) * kx), stage.clientHeight * .76 / ((a[3] - a[1]) * ky));
@@ -3181,7 +3449,7 @@ function winDocSize() {
 const ZOOM_OUT = .25, FAR = 1e5;
 const zMin = () => {
   if (!cssW) return 1;
-  const b = boxOr(inkBox(), homeBox());
+  const b = boxOr(shownBox(), homeBox());
   return Math.min(1, stage.clientWidth / ((b[2] - b[0]) * cssW / doc.w), stage.clientHeight / ((b[3] - b[1]) * cssH / doc.h)) * ZOOM_OUT;
 };
 function clampView() {
@@ -3253,6 +3521,7 @@ function winBox(v = view) {
 const winSlack = () => 2 * doc.w / Math.max(1, cssW * view.z);       // the home's rounding to whole css px
 const sharpEnough = r => resCap(r) >= .85 * Math.min(cssW * screenDpr() * view.z / doc.w, 1.2);
 function pickTile(also) {
+  also = boxOr(also, placedPart());
   const W = boxOr(winBox(), also), home = { x: 0, y: 0, w: doc.w, h: doc.h };
   if (boxIn(W, homeBox(), winSlack())) return home;
   const near = growBox(W, (W[2] - W[0]) * .3, (W[3] - W[1]) * .3), all = rectOf(boxOr(boxOr(near, homeBox()), inkBox()));
@@ -3268,7 +3537,7 @@ function setTile(r) {
 function keepTile(also) {
   if (drawing || !T.w || !cssW) return;
   if (three.on) { keepTile3D(); return; }
-  const W = boxOr(winBox(), also);
+  const W = boxOr(boxOr(winBox(), also), placedPart());
   if (boxIn(W, boxOf(tile), winSlack()) && (isHome(tile) || sharpEnough(tile))) return;
   setTile(pickTile(also));
 }
@@ -3524,7 +3793,7 @@ function savePrefs() {
   if (isLab || !prefsReady) return;
   try {
     localStorage.setItem(KEY, JSON.stringify({ v: 4, cur: session ? session.id : null, last: lastParams,
-      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spin: ui.spin, spinEase: ui.spinEase, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
+      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spinEase: ui.spinEase, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
   } catch (e) {}
 }
 function save() {
@@ -3674,7 +3943,7 @@ function loadPrefs() {
   if (!(d.v >= 4)) for (const b of BRUSHES) lastParams[b].light = DEF[b].light;
   const mods = ui.mods;
   if (d.ui) delete d.ui.canvas3d;
-  if (d.ui) Object.assign(ui, d.ui, { exp: { ...ui.exp, ...(d.ui.exp || {}) } });
+  if (d.ui) Object.assign(ui, d.ui, { exp: { ...ui.exp, ...(d.ui.exp || {}) }, spin: ui.spin });      // (older ones saved the turntable's switch, which is gone)
   ui.mods = { flatten: { ...mods.flatten, ...(d.ui?.mods?.flatten || {}) }, roll: { ...mods.roll, ...(d.ui?.mods?.roll || {}) } };
   ui.open = { ...(ui.open || {}) };
   if (!BRUSHES.includes(ui.brush)) ui.brush = OPEN_BRUSH;
@@ -3722,7 +3991,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 stage.addEventListener('contextmenu', e => e.preventDefault());
 
 function pushSample(ev) {
-  const [x, y] = screenToDoc(ev.clientX, ev.clientY);
+  const [x, y] = pointOn(drawing.L, ev);
   let p = .5, al = 1;
   if (ev.pointerType === 'pen') {
     p = ev.pressure;
@@ -3870,7 +4139,7 @@ function trySnap(loose) {
   for (let i = 1; i < n; i++) U.push(U[i - 1] + Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]));
   const L = U[n - 1];
   d.src = { U: U.map(u => u / L), X, Y, pts: p.slice(0, n * 5) };       // the hold's samples are dropped: no pool at the end
-  d.shape = sh; d.base = { ...sh }; d.pen0 = screenToDoc(d.still.x, d.still.y);
+  d.shape = sh; d.base = { ...sh }; d.pen0 = onto(d.L, ...screenToDoc(d.still.x, d.still.y));
   d.morph = performance.now();
   d.st.shape = sh.kind;
   layShape(d, 0);
@@ -3893,7 +4162,7 @@ function layShape(d, m) {
 }
 // pen still down after the snap: reshape from where the pen went since
 function adjustShape(e) {
-  const d = drawing, b = d.base, sh = d.shape, [x, y] = screenToDoc(e.clientX, e.clientY);
+  const d = drawing, b = d.base, sh = d.shape, [x, y] = pointOn(d.L, e);
   if (sh.kind === 'circle') {
     const r0 = Math.hypot(d.pen0[0] - b.cx, d.pen0[1] - b.cy), r1 = Math.hypot(x - b.cx, y - b.cy);
     sh.r = b.r * r1 / Math.max(r0, 1e-3);
@@ -4048,7 +4317,7 @@ function moveRing(e) {
   if (spaceDown || panDrag) { ring.classList.remove('on'); return; }
   const L = activeLayer();
   const size = ui.tool === 'erase' ? ui.eraser : MODS[ui.tool] ? ui.mods[ui.tool].size : (L ? L.params.size : lastParams[ui.brush].size);
-  const d = Math.max(4, size * cssW * view.z / doc.w);
+  const d = Math.max(4, size * cssW * view.z / doc.w * (brushTool() || ui.tool === 'erase' || MODS[ui.tool] ? seenScale(L) : 1));
   ring.style.width = ring.style.height = d + 'px';
   ring.style.transform = `translate(${e.clientX - d / 2}px, ${e.clientY - d / 2}px)`;
   ring.classList.toggle('erase', ui.tool === 'erase');
@@ -4078,7 +4347,7 @@ function drawSel(dx = 0, dy = 0) {
 const scopeLayers = () => doc.layers.filter(L => L.visible && L.strokes.length && (ui.selAll || L.id === doc.active));
 function hasInside(L, poly) {
   let hit = false;
-  eachPlaced(L, (x, y, r, erase) => { if (!hit && !erase && inPoly(poly, x, y)) hit = true; });
+  eachPlaced(L, (x, y, r, erase) => { if (!hit && !erase && inPoly(poly, ...seen(L, x, y))) hit = true; });
   return hit;
 }
 function dropSel() {
@@ -4092,7 +4361,8 @@ function selectAll(ls = scopeLayers()) {
   const b = [Infinity, Infinity, -Infinity, -Infinity];
   for (const L of ls) eachPlaced(L, (x, y, r, erase) => {
     if (erase) return;
-    const e = r * 2.2 + 6; b[0] = Math.min(b[0], x - e); b[1] = Math.min(b[1], y - e); b[2] = Math.max(b[2], x + e); b[3] = Math.max(b[3], y + e);
+    [x, y] = seen(L, x, y);
+    const e = (r * 2.2 + 6) * seenScale(L); b[0] = Math.min(b[0], x - e); b[1] = Math.min(b[1], y - e); b[2] = Math.max(b[2], x + e); b[3] = Math.max(b[3], y + e);
   });
   if (!isFinite(b[0])) { toast('Nothing to select'); return; }
   setSel([b[0], b[1], b[2], b[1], b[2], b[3], b[0], b[3]], ls);
@@ -4131,13 +4401,13 @@ function selMove(e) {
       const L = layerById(id);
       if (!L) continue;
       let op = sel.ops.get(id);
-      if (!liveOp(L, op)) { op = { at: L.strokes.length, poly: sel.poly.slice(), dx: 0, dy: 0 }; L.ops = [...(L.ops || []), op]; sel.ops.set(id, op); }
-      g.base.set(op, [op.dx, op.dy]);
+      if (!liveOp(L, op)) { op = { at: L.strokes.length, poly: mapPts(sel.poly, (x, y) => onto(L, x, y)), dx: 0, dy: 0 }; L.ops = [...(L.ops || []), op]; sel.ops.set(id, op); }
+      g.base.set(op, [op.dx, op.dy, L]);
     }
   }
   const [x, y] = screenToDoc(e.clientX, e.clientY);
   g.dx = x - g.x0; g.dy = y - g.y0;
-  for (const [op, [bx, by]] of g.base) { op.dx = bx + g.dx; op.dy = by + g.dy; }
+  for (const [op, [bx, by, L]] of g.base) { const a = onto(L, g.x0, g.y0), b = onto(L, x, y); op.dx = bx + b[0] - a[0]; op.dy = by + b[1] - a[1]; }      // along each piece's own plane
   for (const id of sel.layers) dirty.add(id);
   drawSel(g.dx, g.dy); request();
 }
@@ -4169,7 +4439,7 @@ function deleteSel() {
       if (!L) continue;
       const op = sel.ops.get(id);
       if (liveOp(L, op)) op.del = true;     // the op's own lasso already holds exactly what was selected
-      else L.ops = [...(L.ops || []), { at: L.strokes.length, poly: sel.poly.slice(), dx: 0, dy: 0, del: true }];
+      else L.ops = [...(L.ops || []), { at: L.strokes.length, poly: mapPts(sel.poly, (x, y) => onto(L, x, y)), dx: 0, dy: 0, del: true }];
       dirty.add(id);
     }
   });
@@ -4185,7 +4455,7 @@ let joinKey = '';
 function joinFind(e) {
   const L = activeLayer();
   if (!L || !L.visible || !L.strokes.length) return null;
-  const [x, y] = screenToDoc(e.clientX, e.clientY), i = strokeAt(L, x, y);
+  const [x, y] = pointOn(L, e), i = strokeAt(L, x, y);
   return i >= 0 && pileInfo(L).touch[i] ? { L, i, st: L.strokes[i] } : null;
 }
 function joinShow(hit, e) {
@@ -4243,7 +4513,6 @@ addEventListener('keydown', e => {
   else if (k === 'j') setTool(ui.tool === 'join' ? ui.brush : 'join');
   else if ((k === 'backspace' || k === 'delete') && sel.poly) { e.preventDefault(); deleteSel(); }
   else if (k === '0') fitView();
-  else if (k === 't' && ui.tool === 'view') setSpin(!ui.spin);
   else if (k === 't' && !three.on) turnBy(e.shiftKey ? -QUARTER : QUARTER);
   else if (k === '1') zoomToPct(100);
   else if (k === '=' || k === '+') zoomStep(1);
@@ -4717,8 +4986,8 @@ function drawNodes() {
   if (L) {
     settleMoves(L);
     const r = clamp(L.text.s / k * .012, 2, 3.5) * k;
-    for (const st of L.strokes) if (st.lt && !st.lt.cut) letterNodes(st.lt).forEach(([x, y], n) => {
-      const hot = ltHot && ltHot.i === st.lt.i && ltHot.n === n;
+    for (const st of L.strokes) if (st.lt && !st.lt.cut) letterNodes(st.lt).forEach((q, n) => {
+      const [x, y] = seen(L, ...q), hot = ltHot && ltHot.i === st.lt.i && ltHot.n === n;
       out += `<circle class="node" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(hot ? 6 * k : r).toFixed(2)}" stroke-width="${k.toFixed(3)}"/>`;
     });
   }
@@ -4761,7 +5030,7 @@ function showVersions(L) {
   const c = Math.cos(view.r), sn = Math.sin(view.r), [cx, cy] = untransformedCentre(), k = docPerPx();
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const mv of [st.lt.mv, null, ...all.map(v => v.st.lt.mv)]) for (const p of letterPaths({ ...st.lt, mv })) p.X.forEach((v, j) => {
-    const dx = (v - doc.w / 2) / k, dy = (p.Y[j] - doc.h / 2) / k, x = cx + view.x + dx * c - dy * sn, y = cy + view.y + dx * sn + dy * c;
+    const [vx, vy] = seen(L, v, p.Y[j]), dx = (vx - doc.w / 2) / k, dy = (vy - doc.h / 2) / k, x = cx + view.x + dx * c - dy * sn, y = cy + view.y + dx * sn + dy * c;
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
   });
   const w = ltVer.offsetWidth, hh = ltVer.offsetHeight, pad = L.params.size / k * .6 + 12, top = 66, low = $('#ctx').getBoundingClientRect().top - 10 - hh;
@@ -4775,12 +5044,12 @@ function ltHit(e) {
   const [x, y] = screenToDoc(e.clientX, e.clientY), A = textLayer(), reach = (e.pointerType === 'touch' ? 24 : 12) * docPerPx();
   if (A) {
     let best = null, bd = reach;
-    for (const st of A.strokes) if (st.lt && !st.lt.cut) letterNodes(st.lt).forEach(([nx, ny], n) => { const d = Math.hypot(nx - x, ny - y); if (d < bd) { bd = d; best = { L: A, i: st.lt.i, n }; } });
+    for (const st of A.strokes) if (st.lt && !st.lt.cut) letterNodes(st.lt).forEach((q, n) => { const [nx, ny] = seen(A, ...q), d = Math.hypot(nx - x, ny - y); if (d < bd) { bd = d; best = { L: A, i: st.lt.i, n }; } });
     if (best) return best;
   }
   for (const L of [A, ...[...doc.layers].reverse().filter(l => l !== A)]) {
     if (!L || !L.visible || !L.text || !L.strokes.length) continue;
-    const k = strokeAt(L, x, y), id = k >= 0 && letterId(L.strokes[k]);
+    const k = strokeAt(L, ...onto(L, x, y)), id = k >= 0 && letterId(L.strokes[k]);
     if (id) return { L, i: id };
   }
   return null;
@@ -4810,7 +5079,7 @@ function ltMove(e) {
     });
   }
   if (!g.hit) return;
-  const [x, y] = screenToDoc(e.clientX, e.clientY), lt = { ...g.st.lt }, u = 100 / lt.s, dx = (x - g.x) * u, dy = (y - g.y) * u, n = g.hit.n;
+  const [x, y] = pointOn(g.hit.L, e), [gx, gy] = onto(g.hit.L, g.x, g.y), lt = { ...g.st.lt }, u = 100 / lt.s, dx = (x - gx) * u, dy = (y - gy) * u, n = g.hit.n;
   if (n === undefined) { const o = lt.off || [0, 0]; lt.off = [o[0] + dx, o[1] + dy]; }
   else { const o = (lt.mv && lt.mv[n]) || [0, 0]; lt.mv = { ...(lt.mv || {}), [n]: [o[0] + dx, o[1] + dy] }; }
   const now = letterPaths(lt), swap = new Map([[g.st, letterStroke(lt, { ...g.st, pts: 0 })]]);
@@ -4943,8 +5212,6 @@ function updatePill() {
   updateBalls();
   if (ui.tool === 'lasso' && ctxEl._key !== ctxKey()) renderCtx(false);
 }
-// the turntable (35-view-3d)
-function setSpin(v) { ui.spin = v; renderCtx(false); request(); save(); }
 // glide the selection thumb; the very first placement lands without motion
 function placeThumb(th, target) {
   const first = !th._placed;
@@ -5018,7 +5285,7 @@ function slider(o) {
   const beginEdit = o.hist === false ? () => {} : beginEditDoc, endEdit = o.hist === false ? () => {} : endEditDoc;   // view settings aren't undo steps
   const inp = h('input', { type: 'range', min: o.min, max: o.max, step: o.step, 'aria-label': o.label });
   const b = h('b');
-  const row = h('div', { class: 'ctrl', title: o.title || null }, h('span', null, o.label), b, inp);
+  const row = h('div', { class: 'ctrl' + (o.cls ? ' ' + o.cls : ''), title: o.title || null }, h('span', null, o.label), b, inp);
   const upd = () => {
     const v = o.get();
     inp.value = v; b.textContent = fmtNum(v, o.step, o.suf);
@@ -5149,7 +5416,7 @@ function applyPreset(brush, pr) {
 
 /* The context bar: what the chosen tool needs next, right above the dock. Rebuilt on every panel render; it
    only animates (a short fade and width glide) when the tool itself changed by pointer, never on a key press. */
-const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly, ui.spin].join('|');
+const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly].join('|');
 function layerChip(prefix) {
   const L = activeLayer();
   if (!L) return null;
@@ -5159,15 +5426,14 @@ function layerChip(prefix) {
 function renderCtx(anim) {
   const L = activeLayer(), t = ui.tool, items = [];
   if (t === 'view') {
-    const hands = seg(HANDS, () => three.hand, v => { three.hand = v; board.classList.toggle('pieces', v !== 'turn'); renderCtx(false); });
+    const hands = seg(HANDS, () => three.hand, v => { three.hand = v; board.classList.toggle('pieces', v !== 'turn'); renderCtx(false); request(); });
     if (three.hand !== 'turn') items.push(hands,
-      L ? slider({ label: 'Forward', min: -PLACE_MAX, max: PLACE_MAX, step: 5, title: 'How far this layer stands in front of the drawing, or behind it', get: () => Math.round(L.place ? L.place.z : 0),
-        set: v => { setPlace(L, { ...(L.place || newPlace(L)), z: v }); request(); } }) : null,
-      L && L.place ? h('button', { type: 'button', class: 'cbtn', title: 'Puts this layer back in the drawing', onclick: () => layFlat(L) }, 'Lay flat') : null,
+      ...(L ? [['X', 'x', SLIDE_MAX, 1, 'Left or right'], ['Y', 'y', SLIDE_MAX, -1, 'Down or up'], ['Z', 'z', PLACE_MAX, 1, 'Behind the drawing or in front of it']].map(([label, k, max, s, title]) =>
+        slider({ label, cls: 'axis', min: -max, max, step: 5, title, get: () => Math.round(((L.place && L.place[k]) || 0) * s) + 0, set: v => { setPlace(L, { ...(L.place || newPlace(L)), [k]: v * s }); request(); } })) : []),
+      L && L.place ? h('button', { type: 'button', class: 'cbtn', title: 'Puts this layer back where it was drawn', onclick: () => layFlat(L) }, 'Put back') : null,
       h('span', { class: 'csep' }), layerChip());
     else items.push(hands, h('span', { class: 'csep' }),
-      h('button', { type: 'button', class: 'cbtn ctog', 'aria-pressed': String(ui.spin), title: 'Turn on its own, like on a turntable (T)', onclick: () => setSpin(!ui.spin) }, h('i'), 'Turntable'),
-      ui.spin ? seg([['steady', 'Steady', 'The same speed all the way round'], ['ease', 'Ease', 'Slow while it faces you, quick past the sides']], () => ui.spinEase ? 'ease' : 'steady', v => { ui.spinEase = v === 'ease'; request(); save(); }) : null,
+      reduceMotion ? null : seg([['steady', 'Steady', 'The same speed all the way round'], ['ease', 'Ease', 'Slow while it faces you, quick past the sides']], () => ui.spinEase ? 'ease' : 'steady', v => { ui.spinEase = v === 'ease'; request(); save(); }),
       slider({ label: 'Depth', min: .3, max: 1.2, step: .05, suf: '×', hist: false, get: () => ui.depth, set: v => { ui.depth = v; request(); save(); } }),
       h('span', { class: 'csep' }),
       h('button', { type: 'button', class: 'cbtn', title: 'For 3D printing, 120 mm on its longer side: a closed tile, or the pieces themselves once some have been moved', onclick: () => exportModel('stl') }, 'STL'),
@@ -5239,8 +5505,8 @@ function renderPanel() {
   // Brush: the active layer's material first (what you came to tune), how the stroke behaves folded below
   const bp = pane('brush'); bp.replaceChildren();
   if (ui.tool === 'view') bp.append(group('view', '3D view', [hint(isTouchUI
-    ? 'Drag to turn the drawing, all the way round. Pinch to zoom, two fingers to move it. Fit returns to the starting angle. Move and Tilt take hold of one layer at a time.'
-    : 'Drag or scroll to turn · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. <b>Move</b> and <b>Tilt</b> take hold of one layer at a time.')]));
+    ? 'It turns on its own; drag to turn it yourself, all the way round. Pinch to zoom, two fingers to move it. Fit returns to the starting angle. Move and Tilt hold it still and take hold of one layer at a time.'
+    : 'It turns on its own; drag or scroll to turn it yourself · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. <b>Move</b> and <b>Tilt</b> hold it still and take hold of one layer at a time.')]));
   bp.append(h('div', { class: 'mhead' }, h('span', { class: 'ball', style: `background:${ballCss(L || { brush, params: P })}` }),
     h('div', { class: 't' }, h('b', null, P.preset || NAMES[brush]), h('small', null, `${NAMES[brush]}${L ? ' · ' + L.name : ''}`))));
   let finish;
@@ -5836,16 +6102,22 @@ function showsPast(L) {
   const P = L.params, sh = doc.light.shadows ? 1 / Math.tan(doc.light.height * Math.PI / 180) : 0;
   return (P.size * .24 + 3) * P.vol * 1.6 + 8 + P.size * .9 * P.vol * sh;
 }
-const inkRect = () => { const b = inkBox(showsPast); return b ? rectOf(b) : rectOf(homeBox()); };
+function inkRect() {
+  const b = shownBox(showsPast);
+  if (!b || !anyPlaced()) return rectOf(b || homeBox());
+  // pieces stand off the paper, so their shadows land further along the light
+  const d = lightOf().dir, far = Math.max(0, ...doc.layers.map(L => L.place && inked(L) ? L.place.z : 0)) - groundZ(), k = far / Math.max(d[2], .15);
+  return rectOf(boxOr(b, [b[0] - d[0] * k, b[1] - d[1] * k, b[2] - d[0] * k, b[3] - d[1] * k]));
+}
 // a session's thumbnail: its home, or, once the drawing has grown past it, the drawing
 function thumbRect() {
-  const b = inkBox();
+  const b = shownBox();
   if (!b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return rectOf(homeBox());
   return rectOf(growBox(doc.bgImage ? boxOr(b, homeBox()) : b, Math.max(b[2] - b[0], b[3] - b[1]) * .05));
 }
 // render part of the sheet (r, doc px: the home unless told otherwise) at scale S into a 2D canvas. crop trims it to the
 // drawing; bare leaves out the ground and its shade altogether
-const renderCanvas = (S, transparent, crop, r = rectOf(homeBox()), bare) => onTile(r, () => renderTile(S, transparent, crop, bare));
+const renderCanvas = (S, transparent, crop, r = rectOf(homeBox()), bare) => !bare && anyPlaced() ? renderPieces(S, transparent, r) : onTile(r, () => renderTile(S, transparent, crop, bare));
 function renderTile(S, transparent, crop, bare) {
   const w = Math.max(1, Math.round(tile.w * S)), hgt = Math.max(1, Math.round(tile.h * S));
   S = w / tile.w;
@@ -6254,7 +6526,7 @@ setTimeout(() => { for (const b of TOOLS) meshFor(b); }, 1500);
 addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 addEventListener('pagehide', () => saveNow());
 window.__sm = { doc: () => doc, ui, request, setTool, exportPNG, export3DPNG, exportModel, T, tile: () => tile, view, applyView, eased, fitView, inkBox, step3D, zoomToPct, dirty, renderPanel, three, animate3D, heightGrid, render3D,
-  pickPiece, setPlace, newPlace, qTurn, layFlat, closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, screenToDoc, SC, lightOf, ownLight, fitShape, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
+  pickPiece, arrows, seen, onto, shownBox, setPlace, newPlace, qTurn, layFlat, closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, screenToDoc, SC, lightOf, ownLight, fitShape, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
   stamps(st, P) { const b = new FBuf(); strokeStamps(st, P, b, doc.w, doc.h, .5); return Array.from(b.a.subarray(0, b.n)); },
   glyphOf, GLYPHS, setText, versionsOf, wearVersion, letterNodes, textLayer, joinSnap, joinR, joinLen, beadUnder, newLayer, liveDone, undo, redo, hist, refsOf, loadRefFile, selectRef, stackItems, moveItem, docRecord, docFromRecord,
   setDoc(d) { doc = withLight(d); gcTargets(); for (const L of doc.layers) dirty.add(L.id); frameHome(); afterChange(); },

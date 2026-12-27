@@ -43,7 +43,9 @@
 .ctxin{display:flex;align-items:center;gap:8px;white-space:nowrap;height:48px}
 .ctx .csep{width:1px;height:20px;background:var(--line-2);margin:0 2px;flex:none}
 .ctx .ctrl{width:184px;height:32px;border-radius:999px;padding:0 13px}
+.ctx .ctrl.axis{width:112px}
 .ctx .seg{height:32px;border-radius:999px;min-width:150px}
+.ctx .seg button{flex:1 0 auto;padding:0 12px}
 .ctx .seg .thumb,.ctx .seg button{border-radius:999px}
 .chint{font-size:12px;color:var(--ink-3);padding:0 6px 0 2px}
 /* Letters: the words, in a field that grows a line at a time */
@@ -105,14 +107,6 @@
 .cbtn svg.i{width:16px;height:16px}
 .cbtn .chev{width:12px;height:12px;color:var(--ink-3);margin-right:-3px}
 .cbtn .nm{max-width:120px;overflow:hidden;text-overflow:ellipsis}
-.ctog{gap:8px;padding-left:10px}
-.ctog i{position:relative;width:16px;height:16px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--line-2);background:var(--white);flex:none;
-  transition:background .2s ease,box-shadow .2s ease}
-.ctog[aria-pressed="true"] i{background:var(--ink);box-shadow:none}
-.ctog[aria-pressed="true"] i::after{
-  content:"";position:absolute;left:5.5px;top:2.5px;width:3.5px;height:7px;
-  border:solid var(--white);border-width:0 1.5px 1.5px 0;transform:rotate(42deg);
-}
 
 /* narrow windows: the shaping and view tools drop their words (titles keep them) */
 @media (max-width:1120px){ body:has(.panel:not([hidden-state])) .tools button:not([data-tool="clay"]):not([data-tool="stone"]) .lbl{display:none} }

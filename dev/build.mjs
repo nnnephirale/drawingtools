@@ -5,6 +5,7 @@
 
      node dev/build.mjs           write index.html
      node dev/build.mjs --check   fail if index.html is stale or ARCHITECTURE.md misses a file
+                                  (both refuse two functions of one name)
      node dev/build.mjs --force   overwrite an index.html that was edited by hand
 
    Line 2 of index.html says it is built, with a hash of the rest, so a hand edit to index.html is
@@ -41,15 +42,26 @@ function mapProblems() {
   return [...missing.map(f => `ARCHITECTURE.md does not list ${f}`), ...gone.map(f => `ARCHITECTURE.md names ${f}, which does not exist`)];
 }
 
+// the JS files share one scope, so a second function of the same name would quietly replace the first
+function nameProblems() {
+  const at = new Map(), out = [];
+  for (const n of readdirSync(join(root, 'src/js')).filter(n => n.endsWith('.js'))) for (const [, name] of read('src/js/' + n).matchAll(/^(?:async )?function (\w+)/gm)) {
+    if (at.has(name)) out.push(`function ${name} is in both src/js/${at.get(name)} and src/js/${n}`); else at.set(name, n);
+  }
+  return out;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2), out = build();
   const cur = existsSync(join(root, 'index.html')) ? read('index.html') : null;
   if (args.includes('--check')) {
-    const problems = mapProblems();
+    const problems = [...mapProblems(), ...nameProblems()];
     if (cur !== out) problems.push('index.html is stale: run node dev/build.mjs (or move a hand edit into src/ first)');
     if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
     console.log('index.html is current and ARCHITECTURE.md lists every file.');
   } else {
+    const twice = nameProblems();
+    if (twice.length) { console.error(twice.join('\n')); process.exit(1); }
     if (cur !== null && cur !== out && !args.includes('--force')) {
       const { body, hash } = split(cur);
       if (hash !== sha(body) && body !== split(out).body) {
