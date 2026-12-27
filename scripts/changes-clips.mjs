@@ -131,7 +131,7 @@ const board = o => {
   sm.setDoc({ w: 1600, h: 1000, bg: o.bg || '#7F9A7E', bgImage: null, light: { shadows: true, angle: 135, height: 38, soft: .45, fill: .32, shade: 1, paper: o.paper || 'paper', ...o.light }, layers: [L], active: 'a', refs: [] });
   document.head.insertAdjacentHTML('beforeend', '<style>#stat{visibility:hidden}</style>');   // its timings mean nothing on a clock moved by hand
   if (o.mods) for (const k in o.mods) Object.assign(sm.ui.mods[k], o.mods[k]);
-  if (o.bare) document.head.insertAdjacentHTML('beforeend', '<style>.chrome,.toast,.ring,#empty,#crop{display:none!important}</style>');
+  if (o.bare) document.head.insertAdjacentHTML('beforeend', '<style>.chrome,.toast,.ring,#empty{display:none!important}</style>');
 };
 /* a stroke along points, eased through them. hold: seconds held at the end */
 const line = (id, P, { dur = 1400, hold = 0, press = .55, ...more } = {}) => {
@@ -166,7 +166,7 @@ const CLIPS = {
     await f.click('.pb[data-name=Ochre]', .7); await f.wait(.6); await f.click('.pb[data-name=Iris]', .4); await f.wait(1.2);
   }),
   snap: b => film('snap', b, { ...APP, setup: [board, { bg: PAPER }], cursor: [380, 72] }, async f => {
-    await f.wait(.3); await f.down(); await trace(f, loop(380, 172, 100, 9), 2); await f.wait(1.1); await f.move([380, 56], .7); await f.wait(.3); await f.up(); await f.wait(1.4);
+    await f.wait(.3); await f.page.keyboard.down('Shift'); await f.down(); await trace(f, loop(380, 172, 100, 9), 2); await f.wait(.6); await f.move([380, 56], .7); await f.wait(.3); await f.up(); await f.page.keyboard.up('Shift'); await f.wait(1.4);
   }),
   shape: b => film('shape', b, { ...APP, setup: [board, { strokes: [line('s', [[240, 420], [800, 410], [1360, 420]], { dur: 1800 })], params: { size: 96 }, mods: { flatten: { size: 130, k: .9 }, roll: { size: 130, k: .9 } } }], cursor: [300, 310] }, async f => {
     const rub = async (a, b) => { await f.move([a, 197], .6); await f.down(); await trace(f, [[a, 197], [b, 196]], .8); await trace(f, [[b, 196], [a, 197]], .8); await f.up(); };
@@ -202,6 +202,14 @@ const CLIPS = {
     await trace(f, Array.from({ length: 31 }, (_, i) => { const a = i / 30 * 4.4, r = 34 * (1 - i / 60); return [x + r * Math.sin(a) + i * .9, y - 34 + r * Math.cos(a)]; }), 1.3); await f.up(); await f.wait(.3);
     await f.click('[data-tool=letters]', .6); await f.page.keyboard.press('ControlOrMeta+a'); await f.type('LAVA', 7); await f.wait(1.8);
   }),
+  versions: b => film('versions', b, { ...APP, setup: [board, { bg: PAPER }], cursor: [420, 330] }, async f => {
+    const pt = n => f.page.evaluate(n => { const [x, y] = __sm.letterNodes(__sm.textLayer().strokes.find(s => s.lt).lt)[n], [a, b] = __sm.screenToDoc(0, 0), [c] = __sm.screenToDoc(100, 0), k = 100 / (c - a); return [(x - a) * k, (y - b) * k]; }, n);
+    const pull = async (n, dx, dy) => { const [x, y] = await pt(n); await f.move([x, y], .5); await f.down(); await f.move([x + dx, y + dy], .7); await f.up(); };
+    const pick = async n => { await f.click(`#ltver button:not(.x) >> nth=${n}`, .6); await f.wait(.6); };
+    await f.page.evaluate(() => { __sm.setTool('letters'); const t = document.querySelector('.ltfield'); t.focus(); t.value = 'AHA'; t.dispatchEvent(new Event('input')); t.blur(); __sm.setText(__sm.textLayer(), 'AHA', { s: 230 }); __sm.renderPanel(); });
+    await f.wait(.3); f.zoom(110, 55, 490, 1); await pull(3, 45, -45); await f.wait(.4); await pick(0); await pull(3, -55, -25); await f.wait(.4);
+    await pick(1); await pick(2); await f.click('#ltver .v:last-child .x', .5); await f.wait(1.5);
+  }),
   three: b => film('three', b, { ...APP, setup: [board, { bg: SAND, strokes: [line('s', WAVE, { dur: 2200, hold: 1.6 })], params: { size: 70 } }], cursor: [420, 310] }, async f => {
     const turn = async (a, b, s) => { await f.move(a, .5); await f.down(); await f.move(b, s); await f.wait(.15); await f.up(); };
     await f.wait(.4); await f.click('[data-tool=view]', .8); await f.wait(1.2); await turn([330, 180], [250, 160], 1.2); await f.wait(.5);
@@ -219,7 +227,7 @@ const CLIPS = {
     }); },
   stone: b => stills(b, 'stone', [{ preset: 'Comet Pit' }, { preset: 'Ketchup', color: '#6F0000', pits: 0, facets: .43, grit: .39, scale: .9, relief: .39, gloss: 1, shine: .22 }, { preset: 'Pumice', color: '#CDC6B8', pits: 1, facets: 0, grit: .9, scale: .5, relief: .8, gloss: 0, shine: .4 }, { preset: 'Basalt', color: '#3C3B3A', pits: .26, facets: .65, grit: .85, scale: 1.1, relief: 1.18, gloss: .05, shine: 1.06 }]
     .map(p => still(APP.url, { brush: 'stone', bg: '#E2DFD8', params: { size: 80, ...p }, strokes: [line('s', [[560, 640], [700, 380], [860, 600], [1040, 400]], { dur: 1600, hold: 1 })] }, [318, 118, 560, 560], 420))),
-  paper: b => stills(b, 'paper', ['plain', 'paper', 'folded'].map(p => still(APP.url, { paper: p, light: { height: 16 } }, [350, 150, 500, 500], 520))),
+  paper: b => stills(b, 'paper', ['plain', 'paper'].map(p => still(APP.url, { paper: p, light: { height: 16 } }, [350, 150, 500, 500], 520))),
   settle: b => stills(b, 'settle', [past('54b97c5'), APP.url].map(u => still(u, { params: { size: 60 }, strokes: [line('s', [[480, 330], [560, 640], [800, 720], [1020, 640], [1100, 330]], { dur: 1600 }),
     ...Array.from({ length: 10 }, (_, i) => line('r' + i, [[480, 330], [560, 640], [800, 720], [1020, 640], [1100, 330]], { dur: 900, mod: 'roll', size: 110, k: .6 }))] }, [230, 130, 740, 555], 720))),
 };

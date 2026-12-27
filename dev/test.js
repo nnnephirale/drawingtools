@@ -1,10 +1,10 @@
 /* Dev checks: open index.html?test (the demo drawing; saved sessions and prefs are never read or written),
    then call window.__sm.test.* from the console or a browser tool. Everything returns plain JSON.
 
-     await __sm.test.view({ canvas: false, depth: 1.5, pose: { rx: -.45, ry: 2.6, zoom: 1.4 } })
+     await __sm.test.view({ depth: 1.5, pose: { rx: -.45, ry: 2.6, zoom: 1.4 } })
      await __sm.test.stl()          // watertight + outward, size in mm
      await __sm.test.glb()          // structure, bbox, winding; .glbPreview() renders it in three.js
-     await __sm.test.bench()        // GPU ms per 3D frame, still and moving, canvas on/off, two zooms
+     await __sm.test.bench()        // GPU ms per 3D frame, still and moving, two zooms
      await __sm.test.flat()         // back to 2D
      __sm.test.busy({ layers: 4 })  // a heavy board: wavy clay and stone lines (stack: true piles them)
      await __sm.test.drag('roll', { check: true })   // GPU ms per frame of a drag; check compares each
@@ -72,12 +72,11 @@
     state() {
       const t = sm.three, d = sm.doc(), c = document.querySelector('#c');
       return { tool: sm.ui.tool, three: t.on, pose: { rx: +t.rx.toFixed(3), ry: +t.ry.toFixed(3), zoom: +t.zoom.toFixed(3), panX: t.panX, panY: t.panY },
-        depth: sm.ui.depth, canvas3d: sm.ui.canvas3d, board: [d.w, d.h], layers: d.layers.map(L => `${L.brush}:${L.strokes.length}`),
+        depth: sm.ui.depth, spin: sm.ui.spin, home: [d.w, d.h], tile: sm.tile(), view: { z: +sm.view.z.toFixed(4), x: Math.round(sm.view.x), y: Math.round(sm.view.y) }, layers: d.layers.map(L => `${L.brush}:${L.strokes.length}`),
         canvasPx: [c.width, c.height], fieldPx: [sm.T.w, sm.T.h], stat: document.querySelector('#stat').textContent };
     },
-    // into 3D (or adjust it): canvas on/off, depth, then jump to a pose without the glide
-    async view({ canvas, depth, pose } = {}) {
-      if (canvas != null) sm.ui.canvas3d = canvas;
+    // into 3D (or adjust it): depth, then jump to a pose without the glide
+    async view({ depth, pose } = {}) {
       if (depth != null) sm.ui.depth = depth;
       if (sm.ui.tool !== 'view') { sm.setTool('view'); await wait(950); }
       if (pose) { sm.animate3D(pose, null, 1); await frame(); await frame(); }
@@ -205,10 +204,10 @@
 
     /* GPU ms for one 3D frame: N renders, then a readPixels that waits for them. The frame loop and
        screenshots are no use for timing (rAF pacing, a preview pane's compositor). "moving" is the 60%
-       render used while the view turns. Leaves the canvas toggle and zoom as they were. */
-    async bench({ zooms = [.8, 2.2], canvas = [true, false], n = 8 } = {}) {
+       render used while the view turns. Leaves the zoom as it was. */
+    async bench({ zooms = [.8, 2.2], n = 8 } = {}) {
       if (!sm.three.on) await test.view();
-      const px = new Uint8Array(4), keep = { canvas3d: sm.ui.canvas3d, zoom: sm.three.zoom };
+      const px = new Uint8Array(4), keep = { zoom: sm.three.zoom };
       const run = scale => {
         sm.render3D(null, scale); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
         const t0 = performance.now();
@@ -217,11 +216,11 @@
         return +((performance.now() - t0) / n).toFixed(1);
       };
       const out = {};
-      for (const z of zooms) for (const c of canvas) {
-        sm.three.zoom = z; sm.ui.canvas3d = c;
-        out[`zoom ${z} · canvas ${c ? 'on' : 'off'}`] = { still: run(1), moving: run(.6) };
+      for (const z of zooms) {
+        sm.three.zoom = z;
+        out[`zoom ${z}`] = { still: run(1), moving: run(.6) };
       }
-      sm.ui.canvas3d = keep.canvas3d; sm.three.zoom = keep.zoom; sm.request();
+      sm.three.zoom = keep.zoom; sm.request();
       return { canvasPx: test.state().canvasPx, ms: out };
     },
   };

@@ -2,7 +2,7 @@
    input: pen, mouse, finger, Force Touch
    ════════════════════════════════════════════════════════════════════ */
 let drawing = null, gesture = null, panDrag = null, tapInfo = null;
-let penSeen = false, spaceDown = false, forceP = -1;
+let penSeen = false, spaceDown = false, shiftDown = false, forceP = -1;
 const touches = new Map();
 const PALM = 90;
 const ring = $('#ring');
@@ -51,14 +51,16 @@ function pushSample(ev) {
 }
 function addSamples(e) {
   const d = drawing;
+  shiftDown = e.shiftKey;
   if (d.shape) { adjustShape(e); return; }
   const list = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
   for (const ev of (list.length ? list : [e])) pushSample(ev);
   d.lastMove = performance.now();
   const s = d.still;      // where the pen last came to rest, for hold to snap
-  if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > SNAP_STILL) Object.assign(s, { x: e.clientX, y: e.clientY, t: d.lastMove, n: d.st.pts.length / 5, tried: false });
+  if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > SNAP_STILL) Object.assign(s, { x: e.clientX, y: e.clientY, t: d.lastMove, n: d.st.pts.length / 5, tried: 0 });
 }
 function startStroke(e) {
+  keepTile();             // a pan just before may not have had its frame yet
   const snap = snapshot();
   let L = activeLayer();
   if (!L) { L = newLayer(ui.brush); doc.layers.push(L); doc.active = L.id; renderLayers(); }
@@ -71,13 +73,16 @@ function startStroke(e) {
   if (mod) { st.erase = false; st.mod = mod; st.size = ui.mods[ui.tool].size; st.k = ui.mods[ui.tool].k; }
   if (!erase && !mod && !!ui.stack !== e.altKey) st.stack = true;     // Stack lays it on top; ⌥ flips the switch for one stroke
   drawing = { id: e.pointerId, L, st, snap, t0: e.timeStamp, lastMove: performance.now(), touch: e.pointerType === 'touch',
-    still: { x: e.clientX, y: e.clientY, t: performance.now(), n: 1, tried: false }, shape: null,
+    still: { x: e.clientX, y: e.clientY, t: performance.now(), n: 1, tried: 0 }, shape: null,
     J: joinsApply(st) && L.strokes.length ? joinSnap(L) : null };      // what's there to join onto (27-piles)
   addSamples(e);
   $('#empty').classList.add('off');
   request();
 }
 function endStroke() {
+  // lifting with ⇧ held snaps too, with no hold at all; a shape still sliding in lands first
+  if (shiftDown && !drawing.shape && drawing.still.tried < 2) { drawing.still.n = drawing.st.pts.length / 5; trySnap(true); }
+  if (drawing.shape) layShape(drawing, 1);
   const { L, st, snap, J } = drawing;
   updateJoins(L, st, J); attach(L, st);
   drawing = null; liveDone();
@@ -90,24 +95,28 @@ function endStroke() {
 }
 function cancelStroke() { drawing = null; liveDone(); request(); }
 
-/* Hold to snap (Procreate's QuickShape). Hold the pen still for a moment: a stroke that ran nearly straight
+/* Hold to snap (Procreate's QuickShape). Hold ⇧ and rest for a moment, or just lift: the stroke becomes the line, arc
+   or circle it's nearest to. With no keyboard, a longer hold does it and the stroke has to be close already: one that ran nearly straight
    becomes a straight line, one that bowed evenly becomes an arc, a loop that closed on itself becomes a circle.
    Anything else is left alone (and pools as usual). Keep the pen down to adjust it: a line's end follows the pen
    and settles onto 45° steps of the screen when close, an arc keeps its bend as its end moves, a circle grows
    and turns about its centre. Every sample keeps its pressure, time and tilt, placed by how far along the stroke
    it came, so the shape still has the hand's weight in it. The hand-drawn stroke slides into the shape. */
-const SNAP_HOLD = 500, SNAP_STILL = 6, SNAP_MORPH = 180;     // ms held, screen px of allowed drift, ms to slide in
-function fitShape(X, Y, k) {
+const SNAP_HOLD = 500, SNAP_QUICK = 150, SNAP_STILL = 6, SNAP_MORPH = 180;     // ms held (without and with ⇧), screen px of allowed drift, ms to slide in
+function fitShape(X, Y, k, loose) {
   const n = X.length, sx = X[0], sy = Y[0], ex = X[n - 1], ey = Y[n - 1];
   let len = 0;
   for (let i = 1; i < n; i++) len += Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]);
   if (len * k < 24) return null;
   const D = Math.hypot(ex - sx, ey - sy);
-  if (D > len * .8) {                                   // every sample close to the chord: a line
+  let line = null, off = 1;                              // the straight line, and how far the hand strayed from it
+  if (D > len * (loose ? .7 : .8)) {                                   // every sample close to the chord: a line
     const ux = (ex - sx) / D, uy = (ey - sy) / D;
     let mx = 0, ss = 0;
     for (let i = 0; i < n; i++) { const dv = Math.abs((X[i] - sx) * uy - (Y[i] - sy) * ux); mx = Math.max(mx, dv); ss += dv * dv; }
     if (Math.sqrt(ss / n) < .025 * D + 1.5 / k && mx < .07 * D + 4 / k) return { kind: 'line', sx, sy, ex, ey };
+    off = Math.sqrt(ss / n) / D;
+    if (loose && off < .12) line = { kind: 'line', sx, sy, ex, ey };
   }
   // least-squares circle (Kåsa), centred on the samples' mean so it stays well conditioned
   let mx = 0, my = 0;
@@ -119,7 +128,7 @@ function fitShape(X, Y, k) {
     Suu += u * u; Svv += v * v; Suv += u * v; Suuu += u * u * u; Svvv += v * v * v; Suvv += u * v * v; Svuu += v * u * u;
   }
   const det = Suu * Svv - Suv * Suv;
-  if (Math.abs(det) < 1e-9) return null;
+  if (Math.abs(det) < 1e-9) return line;
   const bu = (Suuu + Suvv) / 2, bv = (Svvv + Svuu) / 2;
   const uc = (bu * Svv - bv * Suv) / det, vc = (bv * Suu - bu * Suv) / det;
   const cx = mx + uc, cy = my + vc, R = Math.sqrt(uc * uc + vc * vc + (Suu + Svv) / n);
@@ -133,11 +142,12 @@ function fitShape(X, Y, k) {
   }
   rs = Math.sqrt(rs / n);
   const at = Math.abs(th);
-  if (at > 1.7 * Math.PI) {                             // came round on itself: a circle
-    if (rs > .07 || rm > .18) return null;
+  if (at > 1.7 * Math.PI || (loose && at > 1.3 * Math.PI && D < .9 * R)) {      // came round on itself: a circle
+    if (rs > (loose ? .22 : .07) || rm > (loose ? .5 : .18)) return null;
     return { kind: 'circle', cx, cy, r: R, a: Math.atan2(sy - cy, sx - cx), th: Math.sign(th) * 2 * Math.PI };
   }
-  if (rs > .045 || rm > .12 || at < .2) return null;
+  if (line && rs * R / D > off * .5) return line;       // no better as an arc: it was meant straight
+  if (rs > (loose ? .13 : .045) || rm > (loose ? .32 : .12) || at < .2) return line;
   return { kind: 'arc', sx, sy, ex, ey, th };
 }
 // the shape as a point at u ∈ [0, 1] along it, and its length
@@ -159,12 +169,12 @@ function settleLine(sh) {
   const q = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
   if (D > 0 && Math.abs(a - q) < 3 * Math.PI / 180) { sh.ex = sh.sx + D * Math.cos(q - view.r); sh.ey = sh.sy + D * Math.sin(q - view.r); }
 }
-function trySnap() {
+function trySnap(loose) {
   const d = drawing, p = d.st.pts, n = Math.min(d.still.n, p.length / 5);
   if (n < 4) return;
   const X = [], Y = [];
   for (let i = 0; i < n; i++) { X.push(p[i * 5]); Y.push(p[i * 5 + 1]); }
-  const sh = fitShape(X, Y, cssW * view.z / doc.w);
+  const sh = fitShape(X, Y, cssW * view.z / doc.w, loose);
   if (!sh) return;
   if (sh.kind === 'line') settleLine(sh);
   const U = [0];
@@ -259,11 +269,12 @@ function updateGesture() {
 }
 // letting go near upright or a quarter turn settles onto it
 function endTurn() { const n = nearestTurn(view.r); if (n !== view.r && Math.abs(view.r - n) < TURN_SNAP * 1.6) eased(() => { view.r = n; applyView(); }); }
-// letting go close to the fitted, centred board settles onto it; anywhere else it stays where it was put
+// letting go close to Fit settles onto it; anywhere else it stays where it was put
 const HOME_PX = 28, HOME_Z = .07;
 function endMove() {
-  if (atFit() || Math.abs(view.z - 1) > HOME_Z || Math.hypot(view.x, view.y) > HOME_PX) return;
-  eased(() => { view.z = view.zw = 1; view.x = 0; view.y = 0; applyView(); });
+  const f = fitPose();
+  if (atFit() || Math.abs(view.z / f.z - 1) > HOME_Z || Math.hypot(view.x - f.x, view.y - f.y) > HOME_PX) return;
+  eased(() => { Object.assign(view, f, { zw: f.z }); applyView(); });
 }
 
 stage.addEventListener('pointerdown', e => {
@@ -514,6 +525,8 @@ function joinTap(e) {
   request();
 }
 
+addEventListener('keydown', e => { if (e.key === 'Shift') shiftDown = true; });
+addEventListener('keyup', e => { if (e.key === 'Shift') shiftDown = false; });
 addEventListener('keydown', e => {
   if (e.target instanceof Element && e.target.matches('input[type=text], textarea, [contenteditable]')) return;
   const mod = e.metaKey || e.ctrlKey;
@@ -534,7 +547,6 @@ addEventListener('keydown', e => {
   else if (k === 'f') setTool(ui.tool === 'flatten' ? ui.brush : 'flatten');
   else if (k === 'r') setTool(ui.tool === 'roll' ? ui.brush : 'roll');
   else if (k === '3') setTool(ui.tool === 'view' ? ui.brush : 'view');
-  else if (k === 'c' && ui.tool === 'view') setCanvas3d(!ui.canvas3d);
   else if (k === 's') togglePanel();
   else if (k === 'escape') { if (ui.ref) selectRef(null); else if (sel.poly) dropSel(); else togglePanel(false); }
   else if (k === 'l') setTool(ui.tool === 'lasso' ? ui.brush : 'lasso');
@@ -542,11 +554,12 @@ addEventListener('keydown', e => {
   else if (k === 'j') setTool(ui.tool === 'join' ? ui.brush : 'join');
   else if ((k === 'backspace' || k === 'delete') && sel.poly) { e.preventDefault(); deleteSel(); }
   else if (k === '0') fitView();
+  else if (k === 't' && ui.tool === 'view') setSpin(!ui.spin);
   else if (k === 't' && !three.on) turnBy(e.shiftKey ? -QUARTER : QUARTER);
   else if (k === '1') zoomToPct(100);
   else if (k === '=' || k === '+') zoomStep(1);
   else if (k === '-') zoomStep(-1);
 });
 addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; board.classList.remove('grab'); } });
-addEventListener('blur', () => { spaceDown = false; board.classList.remove('grab'); });
+addEventListener('blur', () => { spaceDown = shiftDown = false; board.classList.remove('grab'); });
 

@@ -51,7 +51,7 @@ function restore(s) {
   const u = undoDamage;
   undoDamage = !d ? null : !u ? d : u.id === d.id ? { ...u, box: [Math.min(u.box[0], d.box[0]), Math.min(u.box[1], d.box[1]), Math.max(u.box[2], d.box[2]), Math.max(u.box[3], d.box[3])] } : null;
   gcTargets();
-  if (sized) { view.z = view.zw = 1; fit(); updateResolution(); }
+  if (sized) frameHome();
   const L = activeLayer();
   if (L) { ui.brush = L.brush; if (brushTool()) ui.tool = L.brush; }
   afterChange();
@@ -122,7 +122,7 @@ async function docRecord(d, id) {
 }
 async function docFromRecord(r) {
   const d = withLight({ w: r.w, h: r.h, bg: r.bg, light: r.light, active: r.active, bgImage: r.bgImage ? await blobCanvas(r.bgImage).catch(() => null) : null,
-    layers: (r.layers || []).map(L => ({ ...L, params: { ...DEF[L.brush], ...L.params } })),
+    layers: (r.layers || []).map(L => ({ ...L, params: { ...DEF[L.brush], ...ownLight(L, r.light) } })),
     refs: (await Promise.all((r.refs || []).map(async x => ({ ...x, img: x.img ? await blobCanvas(x.img).catch(() => null) : null })))).filter(x => x.img) });
   if (!d.layers.some(L => L.id === d.active)) d.active = d.layers.length ? d.layers[d.layers.length - 1].id : null;
   return d;
@@ -141,8 +141,8 @@ function adopt() { if (session) sessions = sessions.map(m => m.id === session.id
 function savePrefs() {
   if (isLab || !prefsReady) return;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ v: 2, cur: session ? session.id : null, last: lastParams,
-      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, canvas3d: ui.canvas3d, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
+    localStorage.setItem(KEY, JSON.stringify({ v: 4, cur: session ? session.id : null, last: lastParams,
+      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spin: ui.spin, spinEase: ui.spinEase, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
   } catch (e) {}
 }
 function save() {
@@ -171,7 +171,7 @@ async function saveThumb() {
   if (drawing || exporting) { thumbT = setTimeout(saveThumb, 1000); return; }
   const s = session;
   try {
-    const { cv } = renderCanvas(Math.min(1, 360 / Math.max(doc.w, doc.h)), false, false);
+    const r = thumbRect(), { cv } = renderCanvas(Math.min(1, 360 / Math.max(r.w, r.h)), false, false, r);
     s.thumb = await new Promise(r => cv.toBlob(r, 'image/png'));
     await (saving = saving.then(() => DB.put('meta', { ...s })));
     renderSessions();
@@ -183,14 +183,19 @@ async function flush() {
   saveNow(); await saving;
   if (thumbT) await saveThumb();
 }
+// a board opens on the material of the layer it was left on; one with no layer yet opens on OPEN_BRUSH
+function adoptBrush() {
+  const L = activeLayer();
+  ui.brush = L ? L.brush : OPEN_BRUSH;
+  if (brushTool() || (!L && (ui.tool === 'erase' || MODS[ui.tool]))) ui.tool = ui.brush;
+}
 function setDocument(d) {
   doc = withLight(d);
   hist.undo.length = 0; hist.redo.length = 0; updUndo();
   gcTargets();
   for (const L of doc.layers) dirty.add(L.id);
-  view.z = view.zw = 1; fit(); updateResolution();
-  const L = activeLayer();
-  if (L) { ui.brush = L.brush; if (brushTool()) ui.tool = L.brush; }
+  frameHome();
+  adoptBrush();
   afterChange();
 }
 let switching = false;
@@ -280,11 +285,17 @@ function loadPrefs() {
   if (d.last) for (const b of BRUSHES) Object.assign(lastParams[b], d.last[b] || {});
   // v1 prefs predate the shared brush defaults: carry them over once
   if (d.v === 1) for (const b of BRUSHES) for (const k of GEOM) if (k !== 'taper') lastParams[b][k] = DEF[b][k];
+  // Stone still at its first Volume and Edge takes the new ones, once
+  const sp = lastParams.stone;
+  if (!(d.v >= 3) && sp.vol === 1.75 && sp.edge === 11) { sp.vol = DEF.stone.vol; sp.edge = DEF.stone.edge; }
+  // saved before brushes had their own light, when the board's did it: start from the new defaults, once
+  if (!(d.v >= 4)) for (const b of BRUSHES) lastParams[b].light = DEF[b].light;
   const mods = ui.mods;
+  if (d.ui) delete d.ui.canvas3d;
   if (d.ui) Object.assign(ui, d.ui, { exp: { ...ui.exp, ...(d.ui.exp || {}) } });
   ui.mods = { flatten: { ...mods.flatten, ...(d.ui?.mods?.flatten || {}) }, roll: { ...mods.roll, ...(d.ui?.mods?.roll || {}) } };
   ui.open = { ...(ui.open || {}) };
-  if (!BRUSHES.includes(ui.brush)) ui.brush = 'clay';
+  if (!BRUSHES.includes(ui.brush)) ui.brush = OPEN_BRUSH;
   if (!['brush', 'layers', 'board', 'files'].includes(ui.tab)) ui.tab = 'brush';
   ui.depth = clamp(+ui.depth || 1, .3, 1.2);
   if (ui.tool !== 'erase' && !MODS[ui.tool] && !BRUSHES.includes(ui.tool)) ui.tool = ui.brush;

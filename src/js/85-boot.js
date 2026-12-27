@@ -29,11 +29,9 @@ async function boot() {
     } catch (e) { console.error(e); DB.ok = false; seedDemo(); toast("Saved sessions couldn't be read"); }
   }
   for (const L of doc.layers) dirty.add(L.id);
-  const L0 = activeLayer();
-  if (L0) { ui.brush = L0.brush; if (brushTool()) ui.tool = L0.brush; }
+  adoptBrush();
   updUndo();
-  fit();
-  updateResolution();
+  frameHome();
   renderPanel();
   afterChange();
   if (document.fonts) document.fonts.ready.then(refreshSegs);
@@ -42,11 +40,11 @@ boot();
 // leaving the app (home button, app switcher): write now rather than after the debounce
 addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 addEventListener('pagehide', () => saveNow());
-window.__sm = { doc: () => doc, ui, request, setTool, exportPNG, export3DPNG, exportModel, T, view, applyView, zoomToPct, dirty, renderPanel, three, animate3D, heightGrid, render3D,
-  closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, screenToDoc, SC, lightOf, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
+window.__sm = { doc: () => doc, ui, request, setTool, exportPNG, export3DPNG, exportModel, T, tile: () => tile, view, applyView, eased, fitView, inkBox, step3D, zoomToPct, dirty, renderPanel, three, animate3D, heightGrid, render3D,
+  closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, screenToDoc, SC, lightOf, ownLight, fitShape, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
   stamps(st, P) { const b = new FBuf(); strokeStamps(st, P, b, doc.w, doc.h, .5); return Array.from(b.a.subarray(0, b.n)); },
-  glyphOf, GLYPHS, setText, letterNodes, textLayer, joinSnap, joinR, joinLen, beadUnder, newLayer, liveDone, undo, redo, hist, refsOf, loadRefFile, selectRef, stackItems, moveItem, docRecord, docFromRecord,
-  setDoc(d) { doc = withLight(d); gcTargets(); for (const L of doc.layers) dirty.add(L.id); view.z = view.zw = 1; fit(); updateResolution(); afterChange(); },
+  glyphOf, GLYPHS, setText, versionsOf, wearVersion, letterNodes, textLayer, joinSnap, joinR, joinLen, beadUnder, newLayer, liveDone, undo, redo, hist, refsOf, loadRefFile, selectRef, stackItems, moveItem, docRecord, docFromRecord,
+  setDoc(d) { doc = withLight(d); gcTargets(); for (const L of doc.layers) dirty.add(L.id); frameHome(); afterChange(); },
   demo() { seedDemo(); this.setDoc(doc); } };
 if (/[?&]lab=/.test(location.search)) document.body.append(h('script', { src: 'dev/lab.js' }));   // local A/B against reference images (dev only)
 if (/[?&]test\b/.test(location.search)) document.body.append(h('script', { src: 'dev/test.js' }));   // __sm.test checks (dev only)

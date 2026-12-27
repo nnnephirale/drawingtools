@@ -124,13 +124,13 @@ function viewsOf(L) {
   return c.views || (c.views = c.piles.map(p => Object.assign(Object.create(L), { id: p.k ? L.id + '/' + p.k : L.id, pile: p })));
 }
 // a pile's part of the board, in field texels (x, y from the top) and as uv for the shaders
-function pileRect(p) {
-  if (p.tr && p.tr.W === T.w && p.tr.H === T.h) return p.tr;
-  const sx = T.w / doc.w, sy = T.h / doc.h;
-  const x0 = clamp(Math.floor(p.b[0] * sx) - 1, 0, T.w - 1), y0 = clamp(Math.floor(p.b[1] * sy) - 1, 0, T.h - 1);
-  const x1 = clamp(Math.ceil(p.b[2] * sx) + 1, x0 + 1, T.w), y1 = clamp(Math.ceil(p.b[3] * sy) + 1, y0 + 1, T.h);
+function pileRect(p) {      // (p.b is doc px; tile is replaced whole when it moves)
+  if (p.tr && p.tr.W === T.w && p.tr.H === T.h && p.tr.tile === tile) return p.tr;
+  const sx = T.w / tile.w, sy = T.h / tile.h;
+  const x0 = clamp(Math.floor((p.b[0] - tile.x) * sx) - 1, 0, T.w - 1), y0 = clamp(Math.floor((p.b[1] - tile.y) * sy) - 1, 0, T.h - 1);
+  const x1 = clamp(Math.ceil((p.b[2] - tile.x) * sx) + 1, x0 + 1, T.w), y1 = clamp(Math.ceil((p.b[3] - tile.y) * sy) + 1, y0 + 1, T.h);
   const w = x1 - x0, hh = y1 - y0;
-  return p.tr = { W: T.w, H: T.h, x: x0, y: y0, w, h: hh, rect: [x0 / sx, y0 / sy, w / sx, hh / sy], fr: [x0 / T.w, (T.h - y0 - hh) / T.h, w / T.w, hh / T.h] };
+  return p.tr = { W: T.w, H: T.h, tile, x: x0, y: y0, w, h: hh, rect: [x0 / sx + tile.x, y0 / sy + tile.y, w / sx, hh / sy], fr: [x0 / T.w, (T.h - y0 - hh) / T.h, w / T.w, hh / T.h] };
 }
 const setRect = (t, r) => { t.tx = r.x; t.ty = r.y; t.rect = r.rect; t.tex._fr = r.fr; };
 // the field a view is built into: the layer's own for pile 0, one the size of its part for the others
@@ -139,7 +139,7 @@ function fieldOf(V) {
   const r = pileRect(V.pile);
   let t = T.layers.get(V.id);
   if (t && (t.w !== r.w || t.h !== r.h || t.tx !== r.x || t.ty !== r.y)) { freeTarget(t); t = null; }
-  if (!t) { t = makeTarget(r.w, r.h, FIELD); setRect(t, r); clearTarget(t); T.layers.set(V.id, t); dirty.add(V.id); request(); }
+  if (!t) { t = makeTarget(r.w, r.h, FIELD); setRect(t, r); clearTarget(t); T.layers.set(V.id, t); dirty.add(V.id); request(); } else setRect(t, r);      // same size, but the tile may have moved
   return t;
 }
 // scratch, erase and move targets the size of a pile's field, shared by piles of the same size
@@ -172,7 +172,7 @@ function blitRect(src, dst, toRect) {
 }
 // limit drawing to a pile's part of the board (uv rect fr), padded by pad doc px, on a w × h target showing uv window view
 function scissorTo(fr, pad, w, hgt, view = WHOLE) {
-  const pu = pad / doc.w, pv = pad / doc.h;
+  const pu = pad / tile.w, pv = pad / tile.h;
   const x0 = Math.floor((fr[0] - pu - view[0]) / view[2] * w), x1 = Math.ceil((fr[0] + fr[2] + pu - view[0]) / view[2] * w);
   const y0 = Math.floor((fr[1] - pv - view[1]) / view[3] * hgt), y1 = Math.ceil((fr[1] + fr[3] + pv - view[1]) / view[3] * hgt);
   let a = clamp(x0, 0, w), b = clamp(y0, 0, hgt), e = clamp(x1, 0, w), f = clamp(y1, 0, hgt);
@@ -231,9 +231,9 @@ function stampBox(buf, minSig, b, from = 0) {
 // limit drawing on field target t (whole or a pile's) to the doc-px box b; null lifts the limit
 function clipTo(t, b) {
   if (!b) { gl.disable(gl.SCISSOR_TEST); return; }
-  const sx = T.w / doc.w, sy = T.h / doc.h, ox = t.rect ? t.tx : 0, oy = t.rect ? T.h - t.ty - t.h : 0;
-  const x0 = Math.max(Math.floor(b[0] * sx) - 1 - ox, 0), x1 = Math.min(Math.ceil(b[2] * sx) + 1 - ox, t.w);
-  const y0 = Math.max(Math.floor(T.h - b[3] * sy) - 1 - oy, 0), y1 = Math.min(Math.ceil(T.h - b[1] * sy) + 1 - oy, t.h);
+  const sx = T.w / tile.w, sy = T.h / tile.h, ox = t.rect ? t.tx : 0, oy = t.rect ? T.h - t.ty - t.h : 0;
+  const x0 = Math.max(Math.floor((b[0] - tile.x) * sx) - 1 - ox, 0), x1 = Math.min(Math.ceil((b[2] - tile.x) * sx) + 1 - ox, t.w);
+  const y0 = Math.max(Math.floor(T.h - (b[3] - tile.y) * sy) - 1 - oy, 0), y1 = Math.min(Math.ceil(T.h - (b[1] - tile.y) * sy) + 1 - oy, t.h);
   gl.enable(gl.SCISSOR_TEST); gl.scissor(x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
 }
 // what the layer draws as meanwhile: [view, texture, live] (live: being drawn into this frame)
@@ -267,8 +267,8 @@ function joinSnap(L) {
   gl.disable(gl.SCISSOR_TEST); gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
   gl.useProgram(PR.copy.p); gl.bindVertexArray(emptyVAO);
   for (const V of viewsOf(L)) {
-    const t = fieldOf(V), r = t.rect || [0, 0, doc.w, doc.h];      // a pile's rect, y down; its target is drawn y up
-    gl.viewport(Math.round(r[0] / doc.w * w), Math.round((1 - (r[1] + r[3]) / doc.h) * hh), Math.max(1, Math.round(r[2] / doc.w * w)), Math.max(1, Math.round(r[3] / doc.h * hh)));
+    const t = fieldOf(V), r = t.rect || [tile.x, tile.y, tile.w, tile.h];      // a pile's rect, y down; its target is drawn y up
+    gl.viewport(Math.round((r[0] - tile.x) / tile.w * w), Math.round((1 - (r[1] - tile.y + r[3]) / tile.h) * hh), Math.max(1, Math.round(r[2] / tile.w * w)), Math.max(1, Math.round(r[3] / tile.h * hh)));
     bindTex(0, t.tex); gl.uniform1i(PR.copy.u.uSrc, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -281,7 +281,9 @@ function joinSnap(L) {
   return { w, h: hh, R };
 }
 function joinR(J, x, y) {
-  const fx = clamp(x / doc.w * J.w - .5, 0, J.w - 1), fy = clamp((1 - y / doc.h) * J.h - .5, 0, J.h - 1);
+  const u0 = (x - tile.x) / tile.w, v0 = 1 - (y - tile.y) / tile.h;
+  if (u0 < -.01 || v0 < -.01 || u0 > 1.01 || v0 > 1.01) return 0;       // off the tile: nothing known there
+  const fx = clamp(u0 * J.w - .5, 0, J.w - 1), fy = clamp(v0 * J.h - .5, 0, J.h - 1);
   const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(x0 + 1, J.w - 1), y1 = Math.min(y0 + 1, J.h - 1), u = fx - x0, v = fy - y0, R = J.R;
   return lerp(lerp(R[y0 * J.w + x0], R[y0 * J.w + x1], u), lerp(R[y1 * J.w + x0], R[y1 * J.w + x1], u), v);
 }

@@ -84,7 +84,8 @@ function updatePill() {
   updateBalls();
   if (ui.tool === 'lasso' && ctxEl._key !== ctxKey()) renderCtx(false);
 }
-function setCanvas3d(v) { ui.canvas3d = v; renderCtx(false); request(); save(); }
+// the turntable (35-view-3d)
+function setSpin(v) { ui.spin = v; renderCtx(false); request(); save(); }
 // glide the selection thumb; the very first placement lands without motion
 function placeThumb(th, target) {
   const first = !th._placed;
@@ -116,11 +117,11 @@ function setTool(t) {
 }
 /* Turning a layer to another material. Strokes are kept as drawn and their shapes (GEOM) carry over, so every
    outline stays put; the look and form come from what the layer last was in that material, or else that
-   material's current settings. The settings it leaves stay on the layer (L.alt), so turning back is exact. */
+   material's current settings. The light it's under stays too. The settings it leaves stay on the layer (L.alt), so turning back is exact. */
 function turnLayer(L, b) {
   if (!L || L.brush === b) return;
   mutate(() => {
-    const shape = Object.fromEntries([...GEOM].filter(k => k in L.params).map(k => [k, L.params[k]]));
+    const shape = Object.fromEntries([...GEOM, 'light', 'lh', 'lf'].filter(k => k in L.params).map(k => [k, L.params[k]]));
     const back = L.alt && L.alt[b];
     L.alt = { ...(L.alt || {}), [L.brush]: { ...L.params } };
     L.params = { ...DEF[b], ...(back || lastParams[b]), ...shape };
@@ -136,6 +137,13 @@ function setParam(L, k, v) {
   lastParams[L.brush][k] = v;
   if (GEOM.has(k)) dirty.add(L.id);
   request();
+}
+// every layer lit from where the shadows say the light is
+function matchLight() {
+  const { angle, height, fill } = doc.light, own = { light: angle, lh: height, lf: fill };
+  mutate(() => { for (const L of doc.layers) Object.assign(L.params, own); });
+  for (const b of TOOLS) Object.assign(lastParams[b], own);
+  afterChange(); toast('Brushes lit to match', { label: 'Undo', fn: undo });
 }
 function afterChange() {
   renderPanel(); updatePill(); updateGuides(); updateEmpty(); drawNodes(); request(); save();
@@ -262,7 +270,7 @@ const SYM_ICONS = {
   xy: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18" stroke-dasharray="2 2.5"/><circle cx="7.5" cy="7.5" r="1.3"/><circle cx="16.5" cy="7.5" r="1.3"/><circle cx="7.5" cy="16.5" r="1.3"/><circle cx="16.5" cy="16.5" r="1.3"/></svg>',
   r6: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.2"/><path d="M12 4v4M12 16v4M5.1 8l3.4 2M15.5 14l3.4 2M5.1 16l3.4-2M15.5 10l3.4-2"/></svg>',
 };
-const KEYS_HINT = '<kbd>B</kbd> next clay or stone · <kbd>F</kbd> flatten · <kbd>R</kbd> roll · <kbd>E</kbd> erase · <kbd>L</kbd> select · <kbd>A</kbd> letters · <kbd>3</kbd> 3D · <kbd>[</kbd> <kbd>]</kbd> size · <kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo · hold <kbd>Space</kbd> to pan · <kbd>⌘</kbd>+scroll to zoom · <kbd>T</kbd> turn the board · <kbd>S</kbd> inspector';
+const KEYS_HINT = '<kbd>B</kbd> next clay or stone · <kbd>F</kbd> flatten · <kbd>R</kbd> roll · <kbd>E</kbd> erase · <kbd>L</kbd> select · <kbd>A</kbd> letters · <kbd>3</kbd> 3D · <kbd>[</kbd> <kbd>]</kbd> size · hold <kbd>⇧</kbd> for a clean line, arc or circle · <kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo · hold <kbd>Space</kbd> to pan · <kbd>⌘</kbd>+scroll to zoom · <kbd>T</kbd> turn the board · <kbd>S</kbd> inspector';
 
 // a brush's presets as balls of the material, the one in use ringed; a picked one sets the active layer
 function presetBalls(brush, L) {
@@ -282,7 +290,7 @@ function applyPreset(brush, pr) {
 
 /* The context bar: what the chosen tool needs next, right above the dock. Rebuilt on every panel render; it
    only animates (a short fade and width glide) when the tool itself changed by pointer, never on a key press. */
-const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly, ui.canvas3d].join('|');
+const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly, ui.spin].join('|');
 function layerChip(prefix) {
   const L = activeLayer();
   if (!L) return null;
@@ -293,7 +301,8 @@ function renderCtx(anim) {
   const L = activeLayer(), t = ui.tool, items = [];
   if (t === 'view') {
     items.push(
-      h('button', { type: 'button', class: 'cbtn ctog', 'aria-pressed': String(ui.canvas3d), title: 'Canvas under the drawing (C)', onclick: () => setCanvas3d(!ui.canvas3d) }, h('i'), 'Canvas'),
+      h('button', { type: 'button', class: 'cbtn ctog', 'aria-pressed': String(ui.spin), title: 'Turn on its own, like on a turntable (T)', onclick: () => setSpin(!ui.spin) }, h('i'), 'Turntable'),
+      ui.spin ? seg([['steady', 'Steady', 'The same speed all the way round'], ['ease', 'Ease', 'Slow while it faces you, quick past the sides']], () => ui.spinEase ? 'ease' : 'steady', v => { ui.spinEase = v === 'ease'; request(); save(); }) : null,
       slider({ label: 'Depth', min: .3, max: 1.2, step: .05, suf: '×', hist: false, get: () => ui.depth, set: v => { ui.depth = v; request(); save(); } }),
       h('span', { class: 'csep' }),
       h('button', { type: 'button', class: 'cbtn', title: 'A closed 120 mm tile for 3D printing', onclick: () => exportModel('stl') }, 'STL'),
@@ -388,9 +397,11 @@ function renderPanel() {
     h('span', { class: 'ball', style: `background:${presetBall(brush, pr)}` }), h('span', null, pr.name)))));
   bp.append(group('finish', 'Colour and finish', finish));
   const form = [...[['vol', 'Volume', .2, 2.5, .01], ['edge', 'Edge', 2, brush === 'clay' ? 160 : 80, 1]].map(ps), ...(brush === 'clay' ? [ps(['pipe', 'Bulge', 0, 2.5, .01])] : [])];
-  if (brush === 'clay' || doc.light.shadows) form.push(hint(`Lit by the board's light, in <b>Board → Light</b>${brush === 'clay' ? '' : ' while shadows are on'}.`));
-  else form.push(...[['light', 'Light', 0, 360, 1, '°'], ['shadow', 'Shadow', 0, 1, .01]].map(ps));
+  if (brush !== 'clay' && !doc.light.shadows) form.push(ps(['shadow', 'Shadow', 0, 1, .01]));
   bp.append(group('form', 'Form', form));
+  bp.append(group('lamp', 'Light', [...[['light', 'Direction', 0, 360, 1, '°'], ['lh', 'Height', 8, 80, 1, '°'],
+    ...(brush === 'clay' || brush === 'stone' ? [['lf', 'Fill', 0, 1, .01]] : [])].map(ps),
+    hint(`Lights the ${NAMES[brush].toLowerCase()} itself. The shadows it casts are in <b>Board → Shadows</b>.`)]));
   bp.append(group('stroke', 'Stroke', [
     ...[['size', 'Size', 2, 140, 1], ['pressure', 'Pressure', 0, 1, .01], ['speed', 'Speed', 0, 1, .01], ['tilt', 'Tilt', 0, 1, .01]].map(ps),
     hint(isTouchUI ? 'Pressure and tilt come from Apple Pencil.' : 'With a mouse, speed stands in for pressure: slow down to swell, move briskly to thin, pause to pool.')], false));
@@ -403,8 +414,8 @@ function renderPanel() {
   bp.append(group('mirror', 'Mirror and snap', [
     seg(Object.keys(SYM_ICONS).map(k => [k, SYM_ICONS[k], { off: 'No mirror', x: 'Left / right', y: 'Top / bottom', xy: 'Four quarters', r6: 'Six-way radial' }[k]]),
       () => ui.sym, v => { ui.sym = v; updateGuides(); save(); }),
-    toggleRow('Hold to snap', () => ui.snap, v => ui.snap = v),
-    hint('Hold still at the end of a stroke: nearly straight becomes a line, an even curve an arc, a closed loop a circle. Keep holding and move to adjust it.')], false));
+    isTouchUI ? toggleRow('Hold to snap', () => ui.snap, v => ui.snap = v) : null,
+    hint(`${isTouchUI ? 'Hold still at the end of a stroke' : 'Hold <kbd>⇧</kbd> as you finish a stroke'}: a rough line, arc or circle becomes a clean one. Keep ${isTouchUI ? 'holding' : 'the button down'} and move to adjust it.`)], false));
 
   // Layers
   const lp = pane('layers'); lp.replaceChildren();
@@ -427,21 +438,23 @@ function renderPanel() {
   cp.append(
     sec('Paper'), bgs,
     doc.bg !== 'none' ? colorRow('Colour', () => doc.bg, v => { doc.bg = v; doc.bgImage = null; markBgs(); request(); }) : null,
-    doc.bg !== 'none' || doc.bgImage ? seg([['plain', 'Plain'], ['paper', 'Paper'], ['folded', 'Folded']], () => doc.light.paper,
+    doc.bg !== 'none' || doc.bgImage ? seg([['plain', 'Plain'], ['paper', 'Paper']], () => doc.light.paper,
       v => { mutate(() => { doc.light.paper = v; }); request(); }) : null,
     h('div', { class: 'btnrow' },
       h('button', { type: 'button', class: 'btn', onclick: () => $('#file').click() }, doc.bgImage ? 'Replace image' : 'Draw on an image'),
       doc.bgImage ? h('button', { type: 'button', class: 'btn', onclick: () => { mutate(() => { doc.bgImage = null; }); afterChange(); } }, 'Remove image') : null));
-  // the board's light: one key light and the sky, shared by every layer
+  // the board's light: casts every layer's shadows and lights the paper (a layer's own light is in Brush)
   const lset = k => v => { doc.light[k] = v; request(); };
-  cp.append(group('light', 'Light', [
+  cp.append(group('light', 'Shadows', [
     toggleRow('Shadows', () => doc.light.shadows, v => { mutate(() => { doc.light.shadows = v; }); afterChange(); }),
+    ...(!doc.light.shadows ? [] : [
     slider({ label: 'Direction', min: 0, max: 360, step: 1, suf: '°', get: () => doc.light.angle, set: lset('angle') }),
     slider({ label: 'Height', min: 8, max: 80, step: 1, suf: '°', get: () => doc.light.height, set: lset('height') }),
     slider({ label: 'Softness', min: 0, max: 1, step: .01, get: () => doc.light.soft, set: lset('soft') }),
     slider({ label: 'Fill', min: 0, max: 1, step: .01, get: () => doc.light.fill, set: lset('fill') }),
-    doc.light.shadows ? toggleRow('Shadows while drawing', () => ui.previewShadows, v => { ui.previewShadows = v; request(); }) : null,
-    doc.light.shadows ? hint('Off keeps drawing smooth on a slower device. Exports always include the shadows.') : null]));
+    h('div', { class: 'btnrow' }, h('button', { type: 'button', class: 'btn', onclick: matchLight }, 'Light brushes to match')),
+    toggleRow('Shadows while drawing', () => ui.previewShadows, v => { ui.previewShadows = v; request(); }),
+    hint('Off keeps drawing smooth on a slower device. Exports always include the shadows.')])]));
   cp.append(group('keys', 'Keys', [hint(isTouchUI
     ? 'Two-finger tap to undo, three-finger tap to redo. Pinch to zoom. Once a Pencil touches the screen, fingers only navigate.'
     : KEYS_HINT)], false));
@@ -506,7 +519,7 @@ function renderExport() {
     h('div', { class: 'btnrow' },
       h('button', { type: 'button', class: 'btn', onclick: done(() => exportModel('stl')) }, 'STL'),
       h('button', { type: 'button', class: 'btn', onclick: done(() => exportModel('glb')) }, 'GLB')),
-    hint('STL is a closed 120 mm tile for 3D printing. GLB keeps the colours, for Blender or any 3D viewer.'));
+    hint('STL is a closed 120 mm tile for 3D printing. GLB keeps the colours and has no base, for Blender or any 3D viewer.'));
   expMenu.replaceChildren(...kids);
   requestAnimationFrame(() => $$('.segctl', expMenu).forEach(s => s._upd()));
 }
@@ -709,7 +722,7 @@ function resizeDoc(w, hgt) {
     for (const r of refsOf()) { r.x += dx; r.y += dy; }
   }
   doc.w = w; doc.h = hgt;
-  view.z = view.zw = 1; fit(); updateResolution();
+  frameHome();
 }
 function updateGuides() {
   const g = $('#guides');
@@ -719,9 +732,9 @@ function updateGuides() {
   updateGlass();
   const cx = doc.w / 2, cy = doc.h / 2, R = Math.hypot(doc.w, doc.h);
   const lines = [];
-  if (ui.sym === 'x' || ui.sym === 'xy') lines.push([cx, 0, cx, doc.h]);
-  if (ui.sym === 'y' || ui.sym === 'xy') lines.push([0, cy, doc.w, cy]);
-  if (ui.sym === 'r6') for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3 + Math.PI / 6; lines.push([cx - Math.cos(a) * R, cy - Math.sin(a) * R, cx + Math.cos(a) * R, cy + Math.sin(a) * R]); }
+  if (ui.sym === 'x' || ui.sym === 'xy') lines.push([cx, cy - 4 * R, cx, cy + 4 * R]);
+  if (ui.sym === 'y' || ui.sym === 'xy') lines.push([cx - 4 * R, cy, cx + 4 * R, cy]);
+  if (ui.sym === 'r6') for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3 + Math.PI / 6; lines.push([cx - Math.cos(a) * R * 4, cy - Math.sin(a) * R * 4, cx + Math.cos(a) * R * 4, cy + Math.sin(a) * R * 4]); }
   g.innerHTML = lines.map(l => `<line x1="${l[0]}" y1="${l[1]}" x2="${l[2]}" y2="${l[3]}"/>`).join('');
 }
 

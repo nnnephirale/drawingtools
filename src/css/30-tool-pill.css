@@ -57,6 +57,30 @@
 .ltfield::placeholder{color:var(--ink-3)}
 .ltfield:focus{background:var(--white);box-shadow:var(--float)}
 @media (pointer:coarse){ .ltfield{font-size:16px;width:180px} }
+/* the versions of a letter, by the letter: the original, then the edited ones */
+.ltver{
+  position:fixed;z-index:5;display:flex;align-items:center;gap:2px;padding:4px;border-radius:18px;max-width:min(420px,calc(100vw - 24px));overflow-x:auto;scrollbar-width:none;
+  background:var(--glass);backdrop-filter:blur(24px) saturate(1.7);-webkit-backdrop-filter:blur(24px) saturate(1.7);box-shadow:var(--float);
+  opacity:0;transform:translateY(4px) scale(.98);pointer-events:none;transition:opacity .16s ease,transform .3s var(--ease);
+}
+.ltver.on{opacity:1;transform:none;pointer-events:auto}
+.ltver .csep{width:1px;height:20px;background:var(--line-2);margin:0 3px;flex:none}
+.ltver button{
+  appearance:none;border:0;background:transparent;cursor:pointer;width:44px;height:44px;padding:8px;border-radius:14px;flex:none;color:var(--ink-3);
+  transition:color .2s ease,background .2s ease,box-shadow .2s ease,transform .16s var(--ease-out);
+}
+.ltver button:active{transform:scale(.96)}
+.ltver button[aria-pressed="true"]{color:var(--ink);background:var(--white);box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.08)}
+@media (hover:hover){ .ltver button:hover{color:var(--ink)} }
+/* delete: on hover, or on the version in use where there's no hover; the press area is larger than the dot */
+.ltver .v{position:relative;flex:none;display:flex}
+.ltver .v .x{position:absolute;right:1px;top:1px;width:16px;height:16px;padding:4px;border-radius:50%;background:var(--btn);color:var(--ink-2);opacity:0;pointer-events:none;transition:opacity .16s ease,background .2s ease,transform .16s var(--ease-out)}
+.ltver .v .x::after{content:'';position:absolute;inset:-3px}
+.ltver .v .x:focus-visible{opacity:1}
+@media (hover:hover){ .ltver .v:hover .x{opacity:1;pointer-events:auto} .ltver .v .x:hover{background:var(--btn-h);color:var(--ink)} }
+@media (hover:none){ .ltver .v button[aria-pressed="true"] + .x{opacity:1;pointer-events:auto;width:18px;height:18px;padding:5px} .ltver .v .x::after{inset:-5px} }
+.ltver svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){ .ltver{transform:none;transition:opacity .16s ease} }
 /* preset colours: each one a small ball of the material; the one in use is ringed */
 .pballs{display:flex;align-items:center;gap:1px}
 .pb{

@@ -6,14 +6,14 @@
    one layer can't know alone (FS_SCENE and FS_LIGHT in js/shaders.js): every layer's height summed, the colours
    of what's there over the backdrop, and the light that gets through. On screen they're rebuilt only when a
    height field, a layer's form or colour, the backdrop or the light changes, so panning and zooming cost
-   nothing extra. Export builds its own at export resolution. Clay is shaded by this light alone; the other
-   materials keep their own shading and are only darkened where the scene blocks it. */
+   nothing extra. Export builds its own at export resolution. This light is the paper's and the shadows'; what lights
+   a layer's own form is in its params (brushLight), so moving one never changes the other. */
 const SC = { w: 0, h: 0, hT: null, aT: null, lb: null, ok: true, sig: '' };
 // what the drawing in progress reads: the scene buffers, how to use them (0 none, 1 shadow + occlusion,
 // 2 occlusion only, for the 3D view) and the light
 let SCN = { S: null, mode: 0, li: null };
-const PAPER = { plain: 0, paper: 1, folded: 2 };
-const withLight = d => { d.light = { ...LIGHT_OLD, ...(d.light || {}) }; if (!Array.isArray(d.refs)) d.refs = []; return d; };
+const PAPER = { plain: 0, paper: 1 };
+const withLight = d => { d.light = { ...LIGHT_OLD, ...(d.light || {}) }; if (d.light.paper === 'folded') d.light.paper = 'paper'; if (!Array.isArray(d.refs)) d.refs = []; return d; };
 
 const imgIds = new WeakMap(); let imgSeq = 0;
 const imgId = c => { if (!c) return 0; let i = imgIds.get(c); if (!i) { i = ++imgSeq; imgIds.set(c, i); } return i; };
@@ -26,6 +26,16 @@ function lightOf(d = doc) {
   const key = [1, .972, .935].map(v => v * (1.1 - .45 * Lt.fill));      // a warm key, a cooler sky
   const sky = [.93, .96, 1].map(v => v * (.16 + .92 * Lt.fill));
   return { Lt, dir, key, sky, open: key.map((v, i) => v * dir[2] + sky[i]), soft: Math.tan((1.5 + 22 * Lt.soft) * Math.PI / 180) };
+}
+
+// a layer's own light, as lightOf gives the board's
+const brushLight = P => lightOf({ light: { ...doc.light, angle: P.light, height: P.lh ?? 38, fill: P.lf ?? .32 } });
+/* Layers from before brushes had their own light take the one they were drawn under, so they look as they did:
+   clay was lit by the board's, the others turned with it once it cast shadows. */
+function ownLight(L, light) {
+  if (L.params.lh != null) return L.params;
+  const Lt = { ...LIGHT_OLD, ...(light || {}) }, clay = L.brush === 'clay', D = DEF[L.brush];
+  return { ...L.params, light: clay || Lt.shadows ? Lt.angle : L.params.light ?? D.light, lh: clay ? Lt.height : D.lh, lf: clay ? Lt.fill : D.lf };
 }
 
 // a mipmapped render target: blurred heights and colours are then one textureLod away
@@ -58,8 +68,8 @@ const boxAnd = (a, b) => !a ? b : !b ? a : [Math.max(a[0], b[0]), Math.max(a[1],
 const boxEmpty = b => !!b && (b[2] <= b[0] || b[3] <= b[1]);
 function scissorBox(b) { if (!b) gl.disable(gl.SCISSOR_TEST); else { gl.enable(gl.SCISSOR_TEST); gl.scissor(b[0], b[1], b[2] - b[0], b[3] - b[1]); } }
 // a uv rect (y up) grown by pad doc px, as a box of texels on a w × h target
-const uvBox = (fr, pad, w, h) => [clamp(Math.floor((fr[0] - pad / doc.w) * w), 0, w), clamp(Math.floor((fr[1] - pad / doc.h) * h), 0, h),
-  clamp(Math.ceil((fr[0] + fr[2] + pad / doc.w) * w), 0, w), clamp(Math.ceil((fr[1] + fr[3] + pad / doc.h) * h), 0, h)];
+const uvBox = (fr, pad, w, h) => [clamp(Math.floor((fr[0] - pad / tile.w) * w), 0, w), clamp(Math.floor((fr[1] - pad / tile.h) * h), 0, h),
+  clamp(Math.ceil((fr[0] + fr[2] + pad / tile.w) * w), 0, w), clamp(Math.ceil((fr[1] + fr[3] + pad / tile.h) * h), 0, h)];
 /* generateMipmap redoes every level of the whole buffer. Where only a box of level 0 changed, mipBox redoes the part
    of each level that box reaches, with the same filter (FS_MIP), so the levels come out exactly as generateMipmap's. */
 let mipFB = null;
@@ -109,7 +119,7 @@ function sceneBegin(S, n) {
   fullscreen(PR.scene, S.aT, u => {
     bindTex(0, null); bindTex(1, doc.bgImage ? imgTex : null); bindTex(2, null);
     gl.uniform1i(u.uField, 0); gl.uniform1i(u.uTex, 1); gl.uniform1i(u.uBase, 2); gl.uniform1i(u.uMode, 2);
-    gl.uniform3f(u.uCol, ...bgSrgb()); gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0);
+    gl.uniform3f(u.uCol, ...(doc.bgImage ? pageRgb() : bgSrgb())); gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0); gl.uniform4f(u.uImgR, ...homeUv());
   });
 }
 function sceneAdd(S, L, tex, k) {
@@ -117,7 +127,7 @@ function sceneAdd(S, L, tex, k) {
   const bt = S.base[k >> 2], c = k & 3, ch = [0, 1, 2, 3].map(i => i === c ? 1 : 0);
   // a pile touches only its own part of the scene (with a margin for the blur and the normals read off it), and
   // while a stroke is drawn only the part it reaches is redone (S.clip; S.clipIn for the blurred base)
-  const fr = tex && tex._fr, own = fr ? uvBox(fr, 6 * doc.w / S.w + 4, S.w, S.h) : null;
+  const fr = tex && tex._fr, own = fr ? uvBox(fr, 6 * tile.w / S.w + 4, S.w, S.h) : null;
   const inner = boxAnd(own, S.clipIn), outer = boxAnd(own, S.clip);
   S.baseOf.set(L.id, [bt, c]);
   gl.disable(gl.BLEND);
@@ -129,7 +139,7 @@ function sceneAdd(S, L, tex, k) {
     fullscreen(PR.scene, bt, u => {
       bindTex(0, null); bindTex(1, S.hT.tex); bindTex(2, null);
       gl.uniform1i(u.uField, 0); gl.uniform1i(u.uTex, 1); gl.uniform1i(u.uBase, 2); gl.uniform1i(u.uMode, 3);
-      gl.uniform1f(u.uLod, k ? Math.max(0, Math.log2(L.params.size * .9 * L.params.vol / (doc.w / S.w))) : 0);
+      gl.uniform1f(u.uLod, k ? Math.max(0, Math.log2(L.params.size * .9 * L.params.vol / (tile.w / S.w))) : 0);
     });
     gl.colorMask(true, true, true, true);
   }
@@ -161,12 +171,12 @@ function sceneEnd(S, layers, li, steps, near, changed) {
   // from it away from the light as far as a shadow reaches (with a margin for the blurred heights a ray reads)
   let box = null;
   if (near) {
-    const d = [li.dir[0], -li.dir[1]], n = Math.hypot(d[0], d[1]) || 1, t = S.reach / (doc.w / S.w) / n, dx = -d[0] * t, dy = -d[1] * t;
+    const d = [li.dir[0], -li.dir[1]], n = Math.hypot(d[0], d[1]) || 1, t = S.reach / (tile.w / S.w) / n, dx = -d[0] * t, dy = -d[1] * t;
     box = [clamp(Math.floor(Math.min(near[0], near[0] + dx)) - 34, 0, S.w), clamp(Math.floor(Math.min(near[1], near[1] + dy)) - 34, 0, S.h),
       clamp(Math.ceil(Math.max(near[2], near[2] + dx)) + 34, 0, S.w), clamp(Math.ceil(Math.max(near[3], near[3] + dy)) + 34, 0, S.h)];
   }
   scissorBox(box);
-  fullscreen(PR.light, S.lb, u => { gl.uniform2f(u.uDoc, doc.w, doc.h); marchUniforms(u, S, li, 6); });
+  fullscreen(PR.light, S.lb, u => { gl.uniform2f(u.uDoc, tile.w, tile.h); marchUniforms(u, S, li, 6); });
   gl.disable(gl.SCISSOR_TEST);
   return box;
 }
@@ -198,15 +208,15 @@ function sceneUnder(S, vs, s, clip) {
 // the scene texels a change in doc-px box b reaches from view s up: R (the blurred bases read twice the widest
 // blur around it) and Rin (the bases redone)
 function redoBoxes(S, vs, s, b) {
-  const sx = S.w / doc.w, sy = S.h / doc.h;
-  const F = [Math.floor(b[0] * sx), Math.floor(S.h - b[3] * sy), Math.ceil(b[2] * sx), Math.ceil(S.h - b[1] * sy)];
+  const sx = S.w / tile.w, sy = S.h / tile.h;
+  const F = [Math.floor((b[0] - tile.x) * sx), Math.floor(S.h - (b[3] - tile.y) * sy), Math.ceil((b[2] - tile.x) * sx), Math.ceil(S.h - (b[1] - tile.y) * sy)];
   let blur = 2;
-  for (let k = Math.max(s, 1); k < vs.length; k++) { const P = vs[k][0].params; blur = Math.max(blur, 2 ** (Math.max(0, Math.log2(P.size * .9 * P.vol / (doc.w / S.w))) + 1) + 2); }
+  for (let k = Math.max(s, 1); k < vs.length; k++) { const P = vs[k][0].params; blur = Math.max(blur, 2 ** (Math.max(0, Math.log2(P.size * .9 * P.vol / (tile.w / S.w))) + 1) + 2); }
   const grow = p => [clamp(F[0] - p, 0, S.w), clamp(F[1] - p, 0, S.h), clamp(F[2] + p, 0, S.w), clamp(F[3] + p, 0, S.h)];
   return [grow(Math.ceil(2 * blur) + 2), grow(Math.ceil(blur) + 1)];
 }
 function sceneRedo(S, vs, s, li, steps, b = liveBox) {
-  const sx = S.w / doc.w, sy = S.h / doc.h, [R, Rin] = redoBoxes(S, vs, s, b);
+  const sx = S.w / tile.w, sy = S.h / tile.h, [R, Rin] = redoBoxes(S, vs, s, b);
   blitBox(S.hTk, S.hT, R); blitBox(S.aTk, S.aT, R);
   S.clip = R; S.clipIn = Rin;
   for (let k = s; k < vs.length; k++) {
@@ -215,14 +225,14 @@ function sceneRedo(S, vs, s, li, steps, b = liveBox) {
     const [V, tex, live] = vs[k];
     if (k > s && !live && !(tex && tex._fr)) {
       const m = (V.pile || pileInfo(V).piles[0]).b, pad = 4;
-      if (!(m[2] > m[0]) || boxEmpty(boxAnd(R, [Math.floor(m[0] * sx) - pad, Math.floor(S.h - m[3] * sy) - pad, Math.ceil(m[2] * sx) + pad, Math.ceil(S.h - m[1] * sy) + pad]))) continue;
+      if (!(m[2] > m[0]) || boxEmpty(boxAnd(R, [Math.floor((m[0] - tile.x) * sx) - pad, Math.floor(S.h - (m[3] - tile.y) * sy) - pad, Math.ceil((m[2] - tile.x) * sx) + pad, Math.ceil(S.h - (m[1] - tile.y) * sy) + pad]))) continue;
     }
     sceneAdd(S, V, tex, k);
   }
   S.clip = S.clipIn = null;
   const L = sceneEnd(S, vs.map(v => v[0]), li, steps, Rin, R);
   // what the screen must redraw for it (compositeScreen), in doc px: the light's box and the bounce read around it
-  S.part = [L[0] / sx - 24, doc.h - L[3] / sy - 24, L[2] / sx + 24, doc.h - L[1] / sy + 24];
+  S.part = [tile.x + L[0] / sx - 24, tile.y + tile.h - L[3] / sy - 24, tile.x + L[2] / sx + 24, tile.y + tile.h - L[1] / sy + 24];
 }
 
 // the screen's scene, rebuilt when what it depends on changed; false when there's no scene light to read
@@ -236,7 +246,7 @@ function updateScene() {
   if (!SC.ok) { freeScene(SC); SC.ok = false; return false; }
   const Lt = doc.light, steps = ui.previewShadows ? SHADOW_STEPS : 0;
   const vs = doc.layers.filter(L => L.visible).flatMap(texViews);     // a layer's piles each stand on what's under them
-  const lookOf = (id, builds = T.builds) => [SC.w, SC.h, doc.bg, imgId(doc.bgImage), Lt.angle, Lt.height, Lt.soft, steps, builds, id,
+  const lookOf = (id, builds = T.builds) => [SC.w, SC.h, tile.x, tile.y, tile.w, tile.h, doc.bg, imgId(doc.bgImage), Lt.angle, Lt.height, Lt.soft, steps, builds, id,
     ...vs.map(([L]) => `${L.id}:${L.params.vol}:${L.params.merge}:${L.params.edge}:${L.params.size}:${L.params.color || L.params.c1}`)].join('|');
   const look = lookOf(drawing ? drawing.L.id : '');
   const sig = fieldGen + '|' + look, was = SC.sig;
@@ -270,7 +280,7 @@ function updateScene() {
 // what a shadow march needs (SCENE_GLSL), with the heights on texture unit `unit`
 function marchUniforms(u, S, li, unit) {
   bindTex(unit, S.hT.tex); gl.uniform1i(u.uSH, unit);
-  gl.uniform1f(u.uTexDoc, doc.w / S.w); gl.uniform3f(u.uSL, ...li.dir);
+  gl.uniform1f(u.uTexDoc, tile.w / S.w); gl.uniform3f(u.uSL, ...li.dir);
   gl.uniform1f(u.uSoft, li.soft); gl.uniform1f(u.uReach, S.reach); gl.uniform1i(u.uSteps, S.steps);
   gl.uniform2f(u.uLBTexel, 1 / S.w, 1 / S.h);
 }
@@ -288,6 +298,6 @@ function sceneUniforms(u, L) {
   gl.uniform3f(u.uBgC, ...lin(bgSrgb())); gl.uniform3f(u.uSL, ...li.dir);
   gl.uniform1f(u.uShade, li.Lt.shade ?? 1);
   // what's around, for bounce: blurred over ~14 doc px of the scene (and twice that seen from the paper)
-  const texDoc = S ? doc.w / S.w : 2;
+  const texDoc = S ? tile.w / S.w : 2;
   gl.uniform1f(u.uEnvLod, Math.max(0, Math.log2(14 / texDoc))); gl.uniform1f(u.uBleedLod, Math.max(0, Math.log2(22 / texDoc)));
 }

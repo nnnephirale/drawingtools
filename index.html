@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 d28952a5b603e550 -->
+<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 8ebd26925172089b -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -44,8 +44,9 @@ body{
 button,input{font-family:inherit;touch-action:manipulation}
 svg.i{width:18px;height:18px;stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
 /* ── stage + artboard ─────────────────────────────── */
-/* No edges: the stage is the whole window and the board always covers it (45-view.js keeps it that way). The
-   panel, dock and top bar float over the drawing; the page behind is painted the board's colour (paintPage). */
+/* No edges: the stage is the whole window, and the canvas always covers it wherever you go (45-view.js). The
+   board is the drawing's home, the frame everything is placed by; it's never drawn as one.
+   The panel, dock and top bar float over the drawing; the page behind is painted the paper's colour (paintPage). */
 .stage{position:fixed;inset:0;touch-action:none;overflow:hidden}
 .board{position:absolute;transform-origin:50% 50%;will-change:transform;touch-action:none}
 /* a clear board: the checker is the page's, so it carries on past the board in a glide or in 3D */
@@ -98,9 +99,6 @@ body.clear{
 .board.grab{cursor:grab}
 .guides{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .guides line{stroke:rgba(0,0,0,.16);stroke-width:1;vector-effect:non-scaling-stroke;stroke-dasharray:2 6}
-/* crop marks: the drawing's edges carried a little past its corners, only seen once zoomed out past the cover */
-.crop path{fill:none;stroke:rgba(0,0,0,.32);stroke-width:1;vector-effect:non-scaling-stroke}
-body.ondark .crop path{stroke:rgba(255,255,255,.4)}
 .empty{
   position:fixed;left:0;right:0;bottom:calc(156px + var(--safe-b));text-align:center;color:var(--ink-3);pointer-events:none;
   font-size:13px;transition:opacity .6s var(--ease);
@@ -256,6 +254,30 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
 .ltfield::placeholder{color:var(--ink-3)}
 .ltfield:focus{background:var(--white);box-shadow:var(--float)}
 @media (pointer:coarse){ .ltfield{font-size:16px;width:180px} }
+/* the versions of a letter, by the letter: the original, then the edited ones */
+.ltver{
+  position:fixed;z-index:5;display:flex;align-items:center;gap:2px;padding:4px;border-radius:18px;max-width:min(420px,calc(100vw - 24px));overflow-x:auto;scrollbar-width:none;
+  background:var(--glass);backdrop-filter:blur(24px) saturate(1.7);-webkit-backdrop-filter:blur(24px) saturate(1.7);box-shadow:var(--float);
+  opacity:0;transform:translateY(4px) scale(.98);pointer-events:none;transition:opacity .16s ease,transform .3s var(--ease);
+}
+.ltver.on{opacity:1;transform:none;pointer-events:auto}
+.ltver .csep{width:1px;height:20px;background:var(--line-2);margin:0 3px;flex:none}
+.ltver button{
+  appearance:none;border:0;background:transparent;cursor:pointer;width:44px;height:44px;padding:8px;border-radius:14px;flex:none;color:var(--ink-3);
+  transition:color .2s ease,background .2s ease,box-shadow .2s ease,transform .16s var(--ease-out);
+}
+.ltver button:active{transform:scale(.96)}
+.ltver button[aria-pressed="true"]{color:var(--ink);background:var(--white);box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.08)}
+@media (hover:hover){ .ltver button:hover{color:var(--ink)} }
+/* delete: on hover, or on the version in use where there's no hover; the press area is larger than the dot */
+.ltver .v{position:relative;flex:none;display:flex}
+.ltver .v .x{position:absolute;right:1px;top:1px;width:16px;height:16px;padding:4px;border-radius:50%;background:var(--btn);color:var(--ink-2);opacity:0;pointer-events:none;transition:opacity .16s ease,background .2s ease,transform .16s var(--ease-out)}
+.ltver .v .x::after{content:'';position:absolute;inset:-3px}
+.ltver .v .x:focus-visible{opacity:1}
+@media (hover:hover){ .ltver .v:hover .x{opacity:1;pointer-events:auto} .ltver .v .x:hover{background:var(--btn-h);color:var(--ink)} }
+@media (hover:none){ .ltver .v button[aria-pressed="true"] + .x{opacity:1;pointer-events:auto;width:18px;height:18px;padding:5px} .ltver .v .x::after{inset:-5px} }
+.ltver svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){ .ltver{transform:none;transition:opacity .16s ease} }
 /* preset colours: each one a small ball of the material; the one in use is ringed */
 .pballs{display:flex;align-items:center;gap:1px}
 .pb{
@@ -575,12 +597,12 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
     <svg class="guides" id="guides" preserveAspectRatio="none"></svg>
     <svg class="guides selg" id="selg" preserveAspectRatio="none"></svg>
     <svg class="guides refg" id="refg" preserveAspectRatio="none"></svg>
-    <svg class="guides crop" id="crop" preserveAspectRatio="none" aria-hidden="true"></svg>
   </div>
   <div class="empty" id="empty">Draw anywhere. Slow down to swell, pause to pool.</div>
 </div>
 <div class="ring" id="ring"></div>
 <div class="jtip" id="jtip"></div>
+<div class="ltver" id="ltver" role="group" aria-label="Versions of this letter" inert></div>
 
 <div class="chrome">
   <header class="topbar">
@@ -754,7 +776,7 @@ const STONE_PRESETS = [
   { name: 'Basalt',    color: '#3C3B3A', pits: .26, facets: .65, grit: .85, scale: 1.1, relief: 1.18, gloss: .05, shine: 1.06 },
   { name: 'Meteorite', color: '#2A2725', pits: .7,  facets: .35, grit: .3,  scale: 1.2, relief: 1,   gloss: .6,  shine: 1 },
 ];
-// modelling clay after the plasticine reliefs: one colour, matte to waxy, lit by the board's light
+// modelling clay after the plasticine reliefs: one colour, matte to waxy, lit by its own light
 const CLAY_PRESETS = [
   { name: 'Coral',      color: '#C9452F', gloss: .35, grain: .3,  glow: .6 },
   { name: 'Bone',       color: '#E6E1D6', gloss: .3,  grain: .25, glow: .35 },
@@ -767,33 +789,35 @@ const CLAY_PRESETS = [
 const DEF = {
   slip: {
     size: 37, pressure: .84, speed: .15, tilt: .33, vary: .31, merge: .28, pool: .54, smooth: .92, end: 'drop', taper: 1.2,
-    color: '#E4E1DA', gloss: .55, shine: 1, brk: .3, speckle: 0, grain: .35, vol: 1, edge: 20, light: 120, shadow: 0, preset: 'Porcelain',
+    color: '#E4E1DA', gloss: .55, shine: 1, brk: .3, speckle: 0, grain: .35, vol: 1, edge: 20, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Porcelain',
   },
   metal: {
     size: 37, pressure: .84, speed: .15, tilt: .33, vary: .31, merge: .28, pool: .54, smooth: .92, end: 'drop', taper: 1.4,
     c0: '#101215', c1: '#6F757B', c2: '#F6F7F8', sky: .39, rim: .86, contrast: 1, brk: .15, rough: .08, grain: .7, shine: 1, iri: 0,
-    vol: 1, edge: 60, light: 300, shadow: 0, preset: 'Chrome',
+    vol: 1, edge: 60, light: 300, lh: 25, lf: .32, shadow: 0, preset: 'Chrome',
   },
   stone: {
     size: 37, pressure: .84, speed: .15, tilt: .33, vary: .31, merge: .28, pool: .54, smooth: .92, end: 'drop', taper: 1.2,
     color: '#8E8B86', pits: .85, facets: 0, grit: .75, scale: 1, relief: 1, gloss: .06, shine: .6,
-    vol: 1.75, edge: 11, light: 120, shadow: 0, preset: 'Comet Pit',
+    vol: 2.29, edge: 54, light: 135, lh: 34, lf: .32, shadow: 0, preset: 'Comet Pit',
   },
   // Edge past any radius keeps every stroke round all the way over: a rolled snake of clay, never a puddle
   clay: {
     size: 30, pressure: .7, speed: .1, tilt: .2, vary: .22, merge: .18, pool: .8, smooth: .92, end: 'drop', taper: 1.2,
-    color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, vol: 1, edge: 160, pipe: 1.2, light: 135, shadow: 0, preset: 'Coral',
+    color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral',
   },
 };
 const GEOM = new Set(['size', 'pressure', 'speed', 'tilt', 'vary', 'merge', 'pool', 'smooth', 'end', 'taper', 'pipe']);
 const BRUSHES = ['slip', 'metal', 'stone', 'clay'];
+const OPEN_BRUSH = 'stone';           // what a new browser and every new board start on
 const TOOLS = ['clay', 'stone'];      // brushes offered in the dock (v2: Slip and Metal are retired from it, but their layers still render and stay editable)
 // shaping tools: a stroke of one reshapes the active layer's material (FS_MOD), like the eraser cuts it
 const MODS = { flatten: 'flat', roll: 'roll' };
 const NAMES = { slip: 'Slip', metal: 'Metal', stone: 'Stone', clay: 'Clay' };
 const PRESETS = { slip: SLIP_PRESETS, metal: METAL_PRESETS, stone: STONE_PRESETS, clay: CLAY_PRESETS };
 const BGS = [['Paper', '#F4F2EE'], ['Stone', '#E2DFD8'], ['Sand', '#CDBFAD'], ['Sage', '#7F9A7E'], ['Slate', '#6F747B'], ['Ink', '#161616'], ['Clear', 'none']];
-/* The board's light (see 32-scene-light.js), kept with the drawing. New drawings get real shadows on paper;
+/* Each layer is lit by its own params: light (direction), lh (height, degrees) and lf (fill), in Brush → Light.
+   The board's light (see 32-scene-light.js), kept with the drawing, casts the shadows and lights the paper. New drawings get real shadows on paper;
    drawings from before scene light keep the look they were made with until it's turned on. */
 const LIGHT_DEF = { shadows: true, angle: 135, height: 38, soft: .45, fill: .32, shade: 1, paper: 'paper' };
 const LIGHT_OLD = { ...LIGHT_DEF, shadows: false, paper: 'plain' };
@@ -804,7 +828,12 @@ const ERASE_A = 2.2;
    state
    ════════════════════════════════════════════════════════════════════ */
 let doc = { w: 1600, h: 1200, bg: '#E2DFD8', bgImage: null, light: { ...LIGHT_OLD }, layers: [], refs: [], active: null };
-const ui = { tool: 'clay', brush: 'clay', sym: 'off', eraser: 44, mods: { flatten: { size: 70, k: .6 }, roll: { size: 56, k: .6 } }, open: {}, depth: 1, canvas3d: true, selAll: true, stack: false, snap: true, previewShadows: true, ref: null, tab: 'brush', exp: { scale: 2, transparent: true, crop: true } };
+/* The canvas has no edges. doc.w × doc.h is only the drawing's home: the frame it was started in, which Fit goes back
+   to, symmetry mirrors about, and a backdrop image fills. Strokes are kept in its px and may lie anywhere, on any
+   side of it. tile is the part of the endless sheet the height fields hold right now (doc px), and follows the
+   window (45-view.js); it's never saved, and moving it touches no stroke. */
+let tile = { x: 0, y: 0, w: 1600, h: 1200 };
+const ui = { tool: OPEN_BRUSH, brush: OPEN_BRUSH, sym: 'off', eraser: 44, mods: { flatten: { size: 70, k: .6 }, roll: { size: 56, k: .6 } }, open: {}, depth: 1, spin: false, spinEase: false, selAll: true, stack: false, snap: true, previewShadows: true, ref: null, tab: 'brush', exp: { scale: 2, transparent: true, crop: true } };
 let refDrag = null;      // a reference being moved or resized on the board (62-references)
 const lastParams = { slip: { ...DEF.slip }, metal: { ...DEF.metal }, stone: { ...DEF.stone }, clay: { ...DEF.clay } };
 const activeLayer = () => doc.layers.find(L => L.id === doc.active) || null;
@@ -833,7 +862,7 @@ gl.getExtension('EXT_color_buffer_half_float');
 gl.getExtension('EXT_float_blend');
 
 // GLSL lives in js/shaders.js
-const { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT, VS_SLAB, FS_SLAB } = window.SM_SHADERS;
+const { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT } = window.SM_SHADERS;
 
 function compile(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -862,7 +891,6 @@ const PR = {
   comp: program(VS_FULL, fsComp(false)),
   mesh: program(VS_MESH, fsComp(true)),
   hgt: program(VS_FULL, FS_HGT),
-  slab: program(VS_SLAB, FS_SLAB),
   scene: program(VS_FULL, FS_SCENE),
   light: program(VS_FULL, FS_LIGHT),
 };
@@ -1158,7 +1186,7 @@ function drawStamps(target, buf, minSig) {
   gl.viewport(0, 0, target.w, target.h);
   gl.useProgram(PR.stamp.p);
   const r = target.rect;      // a pile's target covers only its part of the board
-  if (r) gl.uniform4f(PR.stamp.u.uRect, r[0], r[1], r[2], r[3]); else gl.uniform4f(PR.stamp.u.uRect, 0, 0, doc.w, doc.h);
+  if (r) gl.uniform4f(PR.stamp.u.uRect, r[0], r[1], r[2], r[3]); else gl.uniform4f(PR.stamp.u.uRect, tile.x, tile.y, tile.w, tile.h);
   gl.uniform1f(PR.stamp.u.uMinSigma, minSig);
   gl.uniform1f(PR.stamp.u.uScale, FIELD.scale);
   gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE);
@@ -1202,9 +1230,10 @@ function lvTmp(t) {
   return c;
 }
 function pxBox(t, b, pad) {         // doc-px box b on field target t, grown by pad texels: [x, y, w, h] for gl.scissor
-  const sx = T.w / doc.w, sy = T.h / doc.h, ox = t.rect ? t.tx : 0, oy = t.rect ? T.h - t.ty - t.h : 0;
-  const x0 = Math.max(Math.floor(b[0] * sx) - 1 - pad - ox, 0), x1 = Math.min(Math.ceil(b[2] * sx) + 1 + pad - ox, t.w);
-  const y0 = Math.max(Math.floor(T.h - b[3] * sy) - 1 - pad - oy, 0), y1 = Math.min(Math.ceil(T.h - b[1] * sy) + 1 + pad - oy, t.h);
+  const W = t.rect ? T.w : t.w, Hh = t.rect ? T.h : t.h;      // (an export's fields are their own size, not the screen's)
+  const sx = W / tile.w, sy = Hh / tile.h, ox = t.rect ? t.tx : 0, oy = t.rect ? Hh - t.ty - t.h : 0;
+  const x0 = Math.max(Math.floor((b[0] - tile.x) * sx) - 1 - pad - ox, 0), x1 = Math.min(Math.ceil((b[2] - tile.x) * sx) + 1 + pad - ox, t.w);
+  const y0 = Math.max(Math.floor(Hh - (b[3] - tile.y) * sy) - 1 - pad - oy, 0), y1 = Math.min(Math.ceil(Hh - (b[1] - tile.y) * sy) + 1 + pad - oy, t.h);
   return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)];
 }
 // (join = true: a stroke joining a cut end, st.lv = 2: no blur and no blend, just the higher of the two)
@@ -1212,8 +1241,8 @@ function levelInto(src, eTarget, dst, P, box, join) {
   fieldGen++;
   gl.disable(gl.BLEND);
   copyInto(src, dst);
-  const b = box || [0, 0, doc.w, doc.h], [A, B] = lvTmp(src);
-  const step = Math.max(.35, P.size * .5 * .7 * T.S / 3), reach = Math.ceil(step * 6) + 2;
+  const b = box || [tile.x, tile.y, tile.x + tile.w, tile.y + tile.h], [A, B] = lvTmp(src);
+  const step = Math.max(.35, P.size * .5 * .7 * (src.rect ? T.S : src.w / tile.w) / 3), reach = Math.ceil(step * 6) + 2;
   gl.enable(gl.SCISSOR_TEST);
   if (!join) {
     gl.scissor(...pxBox(src, b, reach));
@@ -1503,13 +1532,13 @@ function viewsOf(L) {
   return c.views || (c.views = c.piles.map(p => Object.assign(Object.create(L), { id: p.k ? L.id + '/' + p.k : L.id, pile: p })));
 }
 // a pile's part of the board, in field texels (x, y from the top) and as uv for the shaders
-function pileRect(p) {
-  if (p.tr && p.tr.W === T.w && p.tr.H === T.h) return p.tr;
-  const sx = T.w / doc.w, sy = T.h / doc.h;
-  const x0 = clamp(Math.floor(p.b[0] * sx) - 1, 0, T.w - 1), y0 = clamp(Math.floor(p.b[1] * sy) - 1, 0, T.h - 1);
-  const x1 = clamp(Math.ceil(p.b[2] * sx) + 1, x0 + 1, T.w), y1 = clamp(Math.ceil(p.b[3] * sy) + 1, y0 + 1, T.h);
+function pileRect(p) {      // (p.b is doc px; tile is replaced whole when it moves)
+  if (p.tr && p.tr.W === T.w && p.tr.H === T.h && p.tr.tile === tile) return p.tr;
+  const sx = T.w / tile.w, sy = T.h / tile.h;
+  const x0 = clamp(Math.floor((p.b[0] - tile.x) * sx) - 1, 0, T.w - 1), y0 = clamp(Math.floor((p.b[1] - tile.y) * sy) - 1, 0, T.h - 1);
+  const x1 = clamp(Math.ceil((p.b[2] - tile.x) * sx) + 1, x0 + 1, T.w), y1 = clamp(Math.ceil((p.b[3] - tile.y) * sy) + 1, y0 + 1, T.h);
   const w = x1 - x0, hh = y1 - y0;
-  return p.tr = { W: T.w, H: T.h, x: x0, y: y0, w, h: hh, rect: [x0 / sx, y0 / sy, w / sx, hh / sy], fr: [x0 / T.w, (T.h - y0 - hh) / T.h, w / T.w, hh / T.h] };
+  return p.tr = { W: T.w, H: T.h, tile, x: x0, y: y0, w, h: hh, rect: [x0 / sx + tile.x, y0 / sy + tile.y, w / sx, hh / sy], fr: [x0 / T.w, (T.h - y0 - hh) / T.h, w / T.w, hh / T.h] };
 }
 const setRect = (t, r) => { t.tx = r.x; t.ty = r.y; t.rect = r.rect; t.tex._fr = r.fr; };
 // the field a view is built into: the layer's own for pile 0, one the size of its part for the others
@@ -1518,7 +1547,7 @@ function fieldOf(V) {
   const r = pileRect(V.pile);
   let t = T.layers.get(V.id);
   if (t && (t.w !== r.w || t.h !== r.h || t.tx !== r.x || t.ty !== r.y)) { freeTarget(t); t = null; }
-  if (!t) { t = makeTarget(r.w, r.h, FIELD); setRect(t, r); clearTarget(t); T.layers.set(V.id, t); dirty.add(V.id); request(); }
+  if (!t) { t = makeTarget(r.w, r.h, FIELD); setRect(t, r); clearTarget(t); T.layers.set(V.id, t); dirty.add(V.id); request(); } else setRect(t, r);      // same size, but the tile may have moved
   return t;
 }
 // scratch, erase and move targets the size of a pile's field, shared by piles of the same size
@@ -1551,7 +1580,7 @@ function blitRect(src, dst, toRect) {
 }
 // limit drawing to a pile's part of the board (uv rect fr), padded by pad doc px, on a w × h target showing uv window view
 function scissorTo(fr, pad, w, hgt, view = WHOLE) {
-  const pu = pad / doc.w, pv = pad / doc.h;
+  const pu = pad / tile.w, pv = pad / tile.h;
   const x0 = Math.floor((fr[0] - pu - view[0]) / view[2] * w), x1 = Math.ceil((fr[0] + fr[2] + pu - view[0]) / view[2] * w);
   const y0 = Math.floor((fr[1] - pv - view[1]) / view[3] * hgt), y1 = Math.ceil((fr[1] + fr[3] + pv - view[1]) / view[3] * hgt);
   let a = clamp(x0, 0, w), b = clamp(y0, 0, hgt), e = clamp(x1, 0, w), f = clamp(y1, 0, hgt);
@@ -1610,9 +1639,9 @@ function stampBox(buf, minSig, b, from = 0) {
 // limit drawing on field target t (whole or a pile's) to the doc-px box b; null lifts the limit
 function clipTo(t, b) {
   if (!b) { gl.disable(gl.SCISSOR_TEST); return; }
-  const sx = T.w / doc.w, sy = T.h / doc.h, ox = t.rect ? t.tx : 0, oy = t.rect ? T.h - t.ty - t.h : 0;
-  const x0 = Math.max(Math.floor(b[0] * sx) - 1 - ox, 0), x1 = Math.min(Math.ceil(b[2] * sx) + 1 - ox, t.w);
-  const y0 = Math.max(Math.floor(T.h - b[3] * sy) - 1 - oy, 0), y1 = Math.min(Math.ceil(T.h - b[1] * sy) + 1 - oy, t.h);
+  const sx = T.w / tile.w, sy = T.h / tile.h, ox = t.rect ? t.tx : 0, oy = t.rect ? T.h - t.ty - t.h : 0;
+  const x0 = Math.max(Math.floor((b[0] - tile.x) * sx) - 1 - ox, 0), x1 = Math.min(Math.ceil((b[2] - tile.x) * sx) + 1 - ox, t.w);
+  const y0 = Math.max(Math.floor(T.h - (b[3] - tile.y) * sy) - 1 - oy, 0), y1 = Math.min(Math.ceil(T.h - (b[1] - tile.y) * sy) + 1 - oy, t.h);
   gl.enable(gl.SCISSOR_TEST); gl.scissor(x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
 }
 // what the layer draws as meanwhile: [view, texture, live] (live: being drawn into this frame)
@@ -1646,8 +1675,8 @@ function joinSnap(L) {
   gl.disable(gl.SCISSOR_TEST); gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
   gl.useProgram(PR.copy.p); gl.bindVertexArray(emptyVAO);
   for (const V of viewsOf(L)) {
-    const t = fieldOf(V), r = t.rect || [0, 0, doc.w, doc.h];      // a pile's rect, y down; its target is drawn y up
-    gl.viewport(Math.round(r[0] / doc.w * w), Math.round((1 - (r[1] + r[3]) / doc.h) * hh), Math.max(1, Math.round(r[2] / doc.w * w)), Math.max(1, Math.round(r[3] / doc.h * hh)));
+    const t = fieldOf(V), r = t.rect || [tile.x, tile.y, tile.w, tile.h];      // a pile's rect, y down; its target is drawn y up
+    gl.viewport(Math.round((r[0] - tile.x) / tile.w * w), Math.round((1 - (r[1] - tile.y + r[3]) / tile.h) * hh), Math.max(1, Math.round(r[2] / tile.w * w)), Math.max(1, Math.round(r[3] / tile.h * hh)));
     bindTex(0, t.tex); gl.uniform1i(PR.copy.u.uSrc, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -1660,7 +1689,9 @@ function joinSnap(L) {
   return { w, h: hh, R };
 }
 function joinR(J, x, y) {
-  const fx = clamp(x / doc.w * J.w - .5, 0, J.w - 1), fy = clamp((1 - y / doc.h) * J.h - .5, 0, J.h - 1);
+  const u0 = (x - tile.x) / tile.w, v0 = 1 - (y - tile.y) / tile.h;
+  if (u0 < -.01 || v0 < -.01 || u0 > 1.01 || v0 > 1.01) return 0;       // off the tile: nothing known there
+  const fx = clamp(u0 * J.w - .5, 0, J.w - 1), fy = clamp(v0 * J.h - .5, 0, J.h - 1);
   const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(x0 + 1, J.w - 1), y1 = Math.min(y0 + 1, J.h - 1), u = fx - x0, v = fy - y0, R = J.R;
   return lerp(lerp(R[y0 * J.w + x0], R[y0 * J.w + x1], u), lerp(R[y1 * J.w + x0], R[y1 * J.w + x1], u), v);
 }
@@ -1957,14 +1988,16 @@ function drawBg(target, transparent, view = target ? WHOLE : closeup.uv) {
   ensureImgTex();
   fullscreen(PR.bg, target, u => {
     gl.uniform4f(u.uView, ...view);
-    gl.uniform3f(u.uBg, ...bgSrgb());
+    gl.uniform3f(u.uBg, ...(doc.bgImage ? pageRgb() : bgSrgb()));      // past an image's edges the paper takes its average colour
     gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0);
     bindTex(0, imgTex); gl.uniform1i(u.uTex, 0);
-    gl.uniform2f(u.uDoc, doc.w, doc.h); gl.uniform1f(u.uSeed, 1);
+    gl.uniform2f(u.uDoc, tile.w, tile.h); gl.uniform2f(u.uOrg, tile.x, tile.y); gl.uniform4f(u.uImgR, ...homeUv()); gl.uniform1f(u.uSeed, 1);
     gl.uniform1i(u.uPaper, clear ? 0 : PAPER[doc.light.paper] || 0); gl.uniform1i(u.uClear, clear ? 1 : 0);
     sceneUniforms(u);
   });
 }
+// where the home (and so a backdrop image) lies on the tile, as parts of it, from its top left: x, y, w, h
+const homeUv = () => [-tile.x / tile.w, -tile.y / tile.h, doc.w / tile.w, doc.h / tile.h];
 function lightDir(deg, el = .66) {
   const a = deg * Math.PI / 180;
   return [Math.cos(a) * Math.cos(el), -Math.sin(a) * Math.cos(el), Math.sin(el)];
@@ -1975,7 +2008,7 @@ function hUniforms(u, L, tex) {
   bindTex(0, tex); gl.uniform1i(u.uField, 0);
   const fr = tex && tex._fr;       // a pile's field covers only its own part of the board
   if (fr) gl.uniform4f(u.uFRect, fr[0], fr[1], fr[2], fr[3]); else gl.uniform4f(u.uFRect, 0, 0, 0, 0);
-  gl.uniform1f(u.uInv, 1 / FIELD.scale); gl.uniform2f(u.uDoc, doc.w, doc.h);
+  gl.uniform1f(u.uInv, 1 / FIELD.scale); gl.uniform2f(u.uDoc, tile.w, tile.h);
   gl.uniform1f(u.uA, mergeA(P.merge));
   gl.uniform1f(u.uBevel, P.edge ?? 40); gl.uniform1f(u.uBulge, L.brush === 'metal' ? 0 : L.brush === 'stone' ? .3 : .5);
   gl.uniform1f(u.uPipe, L.brush === 'clay' ? P.pipe ?? 1.2 : 0);
@@ -1993,13 +2026,15 @@ function drawLayer(L, tex, target, tw, th, view = target ? WHOLE : closeup.uv) {
 function layerUniforms(u, L, tex, tw, th) {
   const P = L.params;
   hUniforms(u, L, tex);
-  gl.uniform2f(u.uRes, tw, th); gl.uniform2f(u.uDoc, doc.w, doc.h);
+  gl.uniform2f(u.uRes, tw, th); gl.uniform2f(u.uOrg, tile.x, tile.y);
   gl.uniform1f(u.uVol, P.vol);
   const metal = L.brush === 'metal', stone = L.brush === 'stone', clay = L.brush === 'clay', scene = doc.light.shadows;
   gl.uniform1f(u.uSky, P.sky ?? .3); gl.uniform1f(u.uRim, P.rim ?? .85);
-  // clay is lit by the scene's light; the others keep the height their material was tuned for, and turn
-  // with the scene's light once it casts shadows
-  const Ld = clay ? lightOf().dir : lightDir(scene ? doc.light.angle : P.light, metal ? .44 : stone ? .6 : .66);
+  const own = brushLight(P), Ld = own.dir;
+  // stone's fill lifts its shaded side; like clay's, its light is divided by what flat ground gets, so moving it
+  // changes the modelling and not how light the stone is. Both are 1 at stone's defaults.
+  const sky = f => .16 + .92 * f, fill = sky(P.lf ?? .32) / sky(.32), flat = (f, z) => .34 * f + 1.3 * (z + .08) / 1.08;
+  gl.uniform1f(u.uFill, fill); gl.uniform1f(u.uExpo, flat(1, Math.sin(DEF.stone.lh * Math.PI / 180)) / flat(fill, Ld[2]));
   gl.uniform3f(u.uL, Ld[0], Ld[1], Ld[2]);
   gl.uniform1i(u.uBrush, metal ? 1 : stone ? 2 : clay ? 3 : 0);
   gl.uniform1f(u.uPits, stone ? P.pits : 0); gl.uniform1f(u.uFacets, stone ? P.facets : 0);
@@ -2012,6 +2047,7 @@ function layerUniforms(u, L, tex, tw, th) {
   gl.uniform1f(u.uShadow, scene ? 0 : P.shadow); gl.uniform1f(u.uShadowDist, (P.size * .24 + 3) * P.vol);
   gl.uniform1f(u.uSeed, L.seed || 0); gl.uniform1f(u.uGlow, P.glow ?? 0);
   sceneUniforms(u, L);
+  gl.uniform3f(u.uKeyC, ...own.key); gl.uniform3f(u.uSkyC, ...own.sky); gl.uniform3f(u.uOpenC, ...own.open);
   return Ld;
 }
 /* The screen is composited into SCR.t and copied to the canvas. While a stroke is drawn, every frame after its
@@ -2022,8 +2058,8 @@ function layerUniforms(u, L, tex, tw, th) {
 const SCR = { t: null, key: '', rest: '' };
 let scrClip = null;
 function screenBox(b, w, h, view) {
-  const x0 = Math.floor((b[0] / doc.w - view[0]) / view[2] * w), x1 = Math.ceil((b[2] / doc.w - view[0]) / view[2] * w);
-  const y0 = Math.floor((1 - b[3] / doc.h - view[1]) / view[3] * h), y1 = Math.ceil((1 - b[1] / doc.h - view[1]) / view[3] * h);
+  const x0 = Math.floor(((b[0] - tile.x) / tile.w - view[0]) / view[2] * w), x1 = Math.ceil(((b[2] - tile.x) / tile.w - view[0]) / view[2] * w);
+  const y0 = Math.floor((1 - (b[3] - tile.y) / tile.h - view[1]) / view[3] * h), y1 = Math.ceil((1 - (b[1] - tile.y) / tile.h - view[1]) / view[3] * h);
   const a = clamp(x0, 0, w), c = clamp(y0, 0, h);
   return [a, c, Math.max(0, clamp(x1, 0, w) - a), Math.max(0, clamp(y1, 0, h) - c)];
 }
@@ -2032,7 +2068,7 @@ function compositeScreen() {
   const w = canvas.width, h = canvas.height, view = closeup.uv;
   if (!SCR.t || SCR.t.w !== w || SCR.t.h !== h) { freeTarget(SCR.t); SCR.t = makeTarget(w, h, FMT8); SCR.key = SCR.rest = ''; }
   const live = drawing && liveBox && isFinite(liveBox[0]);
-  const lookAt = builds => [SCN.mode, view.join(), doc.bg, imgId(doc.bgImage), JSON.stringify(doc.light), builds, refsSig(),
+  const lookAt = builds => [SCN.mode, view.join(), tile.x, tile.y, tile.w, tile.h, doc.bg, imgId(doc.bgImage), JSON.stringify(doc.light), builds, refsSig(),
     ...doc.layers.map(L => L.visible ? L.id + JSON.stringify(L.params) : '')].join('|');
   const look = lookAt(T.builds);
   const key = live ? liveFrom + '|' + look : '';
@@ -2042,14 +2078,14 @@ function compositeScreen() {
     // how far a layer reads its field around a pixel: its drop shadow (up to 1.6× its distance) and the normal's
     // one-texel step. The bevel is read at the pixel itself, so Edge doesn't widen it (it used to add Edge and a
     // radius: some 200 doc px of clay redrawn on every side, every frame)
-    const P = drawing.L.params, pad = (P.shadow > 0 ? (P.size * .24 + 3) * P.vol * 1.6 : 0) + 3 * doc.w * view[2] / w + 2;
+    const P = drawing.L.params, pad = (P.shadow > 0 ? (P.size * .24 + 3) * P.vol * 1.6 : 0) + 3 * tile.w * view[2] / w + 2;
     box = [liveBox[0] - pad, liveBox[1] - pad, liveBox[2] + pad, liveBox[3] + pad];
     if (SCN.mode && SC.did === 'part') { const q = SC.part; box = [Math.min(box[0], q[0]), Math.min(box[1], q[1]), Math.max(box[2], q[2]), Math.max(box[3], q[3])]; }
   }
   // an undo that changed only some strokes of one layer, drawn over a screen that was whole and at rest just before
   const ud = !live && undoDamage && SC.did !== 'full' && SCR.rest === undoDamage.gen + '|' + lookAt(undoDamage.builds) && layerById(undoDamage.id);
   if (ud) {
-    const P = ud.params, b = undoDamage.box, pad = (P.shadow > 0 ? (P.size * .24 + 3) * P.vol * 1.6 : 0) + 3 * doc.w * view[2] / w + 2;
+    const P = ud.params, b = undoDamage.box, pad = (P.shadow > 0 ? (P.size * .24 + 3) * P.vol * 1.6 : 0) + 3 * tile.w * view[2] / w + 2;
     box = [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
     if (SCN.mode && SC.did === 'part') { const q = SC.part; box = [Math.min(box[0], q[0]), Math.min(box[1], q[1]), Math.max(box[2], q[2]), Math.max(box[3], q[3])]; }
   }
@@ -2082,14 +2118,14 @@ function compositeScreen() {
    one layer can't know alone (FS_SCENE and FS_LIGHT in js/shaders.js): every layer's height summed, the colours
    of what's there over the backdrop, and the light that gets through. On screen they're rebuilt only when a
    height field, a layer's form or colour, the backdrop or the light changes, so panning and zooming cost
-   nothing extra. Export builds its own at export resolution. Clay is shaded by this light alone; the other
-   materials keep their own shading and are only darkened where the scene blocks it. */
+   nothing extra. Export builds its own at export resolution. This light is the paper's and the shadows'; what lights
+   a layer's own form is in its params (brushLight), so moving one never changes the other. */
 const SC = { w: 0, h: 0, hT: null, aT: null, lb: null, ok: true, sig: '' };
 // what the drawing in progress reads: the scene buffers, how to use them (0 none, 1 shadow + occlusion,
 // 2 occlusion only, for the 3D view) and the light
 let SCN = { S: null, mode: 0, li: null };
-const PAPER = { plain: 0, paper: 1, folded: 2 };
-const withLight = d => { d.light = { ...LIGHT_OLD, ...(d.light || {}) }; if (!Array.isArray(d.refs)) d.refs = []; return d; };
+const PAPER = { plain: 0, paper: 1 };
+const withLight = d => { d.light = { ...LIGHT_OLD, ...(d.light || {}) }; if (d.light.paper === 'folded') d.light.paper = 'paper'; if (!Array.isArray(d.refs)) d.refs = []; return d; };
 
 const imgIds = new WeakMap(); let imgSeq = 0;
 const imgId = c => { if (!c) return 0; let i = imgIds.get(c); if (!i) { i = ++imgSeq; imgIds.set(c, i); } return i; };
@@ -2102,6 +2138,16 @@ function lightOf(d = doc) {
   const key = [1, .972, .935].map(v => v * (1.1 - .45 * Lt.fill));      // a warm key, a cooler sky
   const sky = [.93, .96, 1].map(v => v * (.16 + .92 * Lt.fill));
   return { Lt, dir, key, sky, open: key.map((v, i) => v * dir[2] + sky[i]), soft: Math.tan((1.5 + 22 * Lt.soft) * Math.PI / 180) };
+}
+
+// a layer's own light, as lightOf gives the board's
+const brushLight = P => lightOf({ light: { ...doc.light, angle: P.light, height: P.lh ?? 38, fill: P.lf ?? .32 } });
+/* Layers from before brushes had their own light take the one they were drawn under, so they look as they did:
+   clay was lit by the board's, the others turned with it once it cast shadows. */
+function ownLight(L, light) {
+  if (L.params.lh != null) return L.params;
+  const Lt = { ...LIGHT_OLD, ...(light || {}) }, clay = L.brush === 'clay', D = DEF[L.brush];
+  return { ...L.params, light: clay || Lt.shadows ? Lt.angle : L.params.light ?? D.light, lh: clay ? Lt.height : D.lh, lf: clay ? Lt.fill : D.lf };
 }
 
 // a mipmapped render target: blurred heights and colours are then one textureLod away
@@ -2134,8 +2180,8 @@ const boxAnd = (a, b) => !a ? b : !b ? a : [Math.max(a[0], b[0]), Math.max(a[1],
 const boxEmpty = b => !!b && (b[2] <= b[0] || b[3] <= b[1]);
 function scissorBox(b) { if (!b) gl.disable(gl.SCISSOR_TEST); else { gl.enable(gl.SCISSOR_TEST); gl.scissor(b[0], b[1], b[2] - b[0], b[3] - b[1]); } }
 // a uv rect (y up) grown by pad doc px, as a box of texels on a w × h target
-const uvBox = (fr, pad, w, h) => [clamp(Math.floor((fr[0] - pad / doc.w) * w), 0, w), clamp(Math.floor((fr[1] - pad / doc.h) * h), 0, h),
-  clamp(Math.ceil((fr[0] + fr[2] + pad / doc.w) * w), 0, w), clamp(Math.ceil((fr[1] + fr[3] + pad / doc.h) * h), 0, h)];
+const uvBox = (fr, pad, w, h) => [clamp(Math.floor((fr[0] - pad / tile.w) * w), 0, w), clamp(Math.floor((fr[1] - pad / tile.h) * h), 0, h),
+  clamp(Math.ceil((fr[0] + fr[2] + pad / tile.w) * w), 0, w), clamp(Math.ceil((fr[1] + fr[3] + pad / tile.h) * h), 0, h)];
 /* generateMipmap redoes every level of the whole buffer. Where only a box of level 0 changed, mipBox redoes the part
    of each level that box reaches, with the same filter (FS_MIP), so the levels come out exactly as generateMipmap's. */
 let mipFB = null;
@@ -2185,7 +2231,7 @@ function sceneBegin(S, n) {
   fullscreen(PR.scene, S.aT, u => {
     bindTex(0, null); bindTex(1, doc.bgImage ? imgTex : null); bindTex(2, null);
     gl.uniform1i(u.uField, 0); gl.uniform1i(u.uTex, 1); gl.uniform1i(u.uBase, 2); gl.uniform1i(u.uMode, 2);
-    gl.uniform3f(u.uCol, ...bgSrgb()); gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0);
+    gl.uniform3f(u.uCol, ...(doc.bgImage ? pageRgb() : bgSrgb())); gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0); gl.uniform4f(u.uImgR, ...homeUv());
   });
 }
 function sceneAdd(S, L, tex, k) {
@@ -2193,7 +2239,7 @@ function sceneAdd(S, L, tex, k) {
   const bt = S.base[k >> 2], c = k & 3, ch = [0, 1, 2, 3].map(i => i === c ? 1 : 0);
   // a pile touches only its own part of the scene (with a margin for the blur and the normals read off it), and
   // while a stroke is drawn only the part it reaches is redone (S.clip; S.clipIn for the blurred base)
-  const fr = tex && tex._fr, own = fr ? uvBox(fr, 6 * doc.w / S.w + 4, S.w, S.h) : null;
+  const fr = tex && tex._fr, own = fr ? uvBox(fr, 6 * tile.w / S.w + 4, S.w, S.h) : null;
   const inner = boxAnd(own, S.clipIn), outer = boxAnd(own, S.clip);
   S.baseOf.set(L.id, [bt, c]);
   gl.disable(gl.BLEND);
@@ -2205,7 +2251,7 @@ function sceneAdd(S, L, tex, k) {
     fullscreen(PR.scene, bt, u => {
       bindTex(0, null); bindTex(1, S.hT.tex); bindTex(2, null);
       gl.uniform1i(u.uField, 0); gl.uniform1i(u.uTex, 1); gl.uniform1i(u.uBase, 2); gl.uniform1i(u.uMode, 3);
-      gl.uniform1f(u.uLod, k ? Math.max(0, Math.log2(L.params.size * .9 * L.params.vol / (doc.w / S.w))) : 0);
+      gl.uniform1f(u.uLod, k ? Math.max(0, Math.log2(L.params.size * .9 * L.params.vol / (tile.w / S.w))) : 0);
     });
     gl.colorMask(true, true, true, true);
   }
@@ -2237,12 +2283,12 @@ function sceneEnd(S, layers, li, steps, near, changed) {
   // from it away from the light as far as a shadow reaches (with a margin for the blurred heights a ray reads)
   let box = null;
   if (near) {
-    const d = [li.dir[0], -li.dir[1]], n = Math.hypot(d[0], d[1]) || 1, t = S.reach / (doc.w / S.w) / n, dx = -d[0] * t, dy = -d[1] * t;
+    const d = [li.dir[0], -li.dir[1]], n = Math.hypot(d[0], d[1]) || 1, t = S.reach / (tile.w / S.w) / n, dx = -d[0] * t, dy = -d[1] * t;
     box = [clamp(Math.floor(Math.min(near[0], near[0] + dx)) - 34, 0, S.w), clamp(Math.floor(Math.min(near[1], near[1] + dy)) - 34, 0, S.h),
       clamp(Math.ceil(Math.max(near[2], near[2] + dx)) + 34, 0, S.w), clamp(Math.ceil(Math.max(near[3], near[3] + dy)) + 34, 0, S.h)];
   }
   scissorBox(box);
-  fullscreen(PR.light, S.lb, u => { gl.uniform2f(u.uDoc, doc.w, doc.h); marchUniforms(u, S, li, 6); });
+  fullscreen(PR.light, S.lb, u => { gl.uniform2f(u.uDoc, tile.w, tile.h); marchUniforms(u, S, li, 6); });
   gl.disable(gl.SCISSOR_TEST);
   return box;
 }
@@ -2274,15 +2320,15 @@ function sceneUnder(S, vs, s, clip) {
 // the scene texels a change in doc-px box b reaches from view s up: R (the blurred bases read twice the widest
 // blur around it) and Rin (the bases redone)
 function redoBoxes(S, vs, s, b) {
-  const sx = S.w / doc.w, sy = S.h / doc.h;
-  const F = [Math.floor(b[0] * sx), Math.floor(S.h - b[3] * sy), Math.ceil(b[2] * sx), Math.ceil(S.h - b[1] * sy)];
+  const sx = S.w / tile.w, sy = S.h / tile.h;
+  const F = [Math.floor((b[0] - tile.x) * sx), Math.floor(S.h - (b[3] - tile.y) * sy), Math.ceil((b[2] - tile.x) * sx), Math.ceil(S.h - (b[1] - tile.y) * sy)];
   let blur = 2;
-  for (let k = Math.max(s, 1); k < vs.length; k++) { const P = vs[k][0].params; blur = Math.max(blur, 2 ** (Math.max(0, Math.log2(P.size * .9 * P.vol / (doc.w / S.w))) + 1) + 2); }
+  for (let k = Math.max(s, 1); k < vs.length; k++) { const P = vs[k][0].params; blur = Math.max(blur, 2 ** (Math.max(0, Math.log2(P.size * .9 * P.vol / (tile.w / S.w))) + 1) + 2); }
   const grow = p => [clamp(F[0] - p, 0, S.w), clamp(F[1] - p, 0, S.h), clamp(F[2] + p, 0, S.w), clamp(F[3] + p, 0, S.h)];
   return [grow(Math.ceil(2 * blur) + 2), grow(Math.ceil(blur) + 1)];
 }
 function sceneRedo(S, vs, s, li, steps, b = liveBox) {
-  const sx = S.w / doc.w, sy = S.h / doc.h, [R, Rin] = redoBoxes(S, vs, s, b);
+  const sx = S.w / tile.w, sy = S.h / tile.h, [R, Rin] = redoBoxes(S, vs, s, b);
   blitBox(S.hTk, S.hT, R); blitBox(S.aTk, S.aT, R);
   S.clip = R; S.clipIn = Rin;
   for (let k = s; k < vs.length; k++) {
@@ -2291,14 +2337,14 @@ function sceneRedo(S, vs, s, li, steps, b = liveBox) {
     const [V, tex, live] = vs[k];
     if (k > s && !live && !(tex && tex._fr)) {
       const m = (V.pile || pileInfo(V).piles[0]).b, pad = 4;
-      if (!(m[2] > m[0]) || boxEmpty(boxAnd(R, [Math.floor(m[0] * sx) - pad, Math.floor(S.h - m[3] * sy) - pad, Math.ceil(m[2] * sx) + pad, Math.ceil(S.h - m[1] * sy) + pad]))) continue;
+      if (!(m[2] > m[0]) || boxEmpty(boxAnd(R, [Math.floor((m[0] - tile.x) * sx) - pad, Math.floor(S.h - (m[3] - tile.y) * sy) - pad, Math.ceil((m[2] - tile.x) * sx) + pad, Math.ceil(S.h - (m[1] - tile.y) * sy) + pad]))) continue;
     }
     sceneAdd(S, V, tex, k);
   }
   S.clip = S.clipIn = null;
   const L = sceneEnd(S, vs.map(v => v[0]), li, steps, Rin, R);
   // what the screen must redraw for it (compositeScreen), in doc px: the light's box and the bounce read around it
-  S.part = [L[0] / sx - 24, doc.h - L[3] / sy - 24, L[2] / sx + 24, doc.h - L[1] / sy + 24];
+  S.part = [tile.x + L[0] / sx - 24, tile.y + tile.h - L[3] / sy - 24, tile.x + L[2] / sx + 24, tile.y + tile.h - L[1] / sy + 24];
 }
 
 // the screen's scene, rebuilt when what it depends on changed; false when there's no scene light to read
@@ -2312,7 +2358,7 @@ function updateScene() {
   if (!SC.ok) { freeScene(SC); SC.ok = false; return false; }
   const Lt = doc.light, steps = ui.previewShadows ? SHADOW_STEPS : 0;
   const vs = doc.layers.filter(L => L.visible).flatMap(texViews);     // a layer's piles each stand on what's under them
-  const lookOf = (id, builds = T.builds) => [SC.w, SC.h, doc.bg, imgId(doc.bgImage), Lt.angle, Lt.height, Lt.soft, steps, builds, id,
+  const lookOf = (id, builds = T.builds) => [SC.w, SC.h, tile.x, tile.y, tile.w, tile.h, doc.bg, imgId(doc.bgImage), Lt.angle, Lt.height, Lt.soft, steps, builds, id,
     ...vs.map(([L]) => `${L.id}:${L.params.vol}:${L.params.merge}:${L.params.edge}:${L.params.size}:${L.params.color || L.params.c1}`)].join('|');
   const look = lookOf(drawing ? drawing.L.id : '');
   const sig = fieldGen + '|' + look, was = SC.sig;
@@ -2346,7 +2392,7 @@ function updateScene() {
 // what a shadow march needs (SCENE_GLSL), with the heights on texture unit `unit`
 function marchUniforms(u, S, li, unit) {
   bindTex(unit, S.hT.tex); gl.uniform1i(u.uSH, unit);
-  gl.uniform1f(u.uTexDoc, doc.w / S.w); gl.uniform3f(u.uSL, ...li.dir);
+  gl.uniform1f(u.uTexDoc, tile.w / S.w); gl.uniform3f(u.uSL, ...li.dir);
   gl.uniform1f(u.uSoft, li.soft); gl.uniform1f(u.uReach, S.reach); gl.uniform1i(u.uSteps, S.steps);
   gl.uniform2f(u.uLBTexel, 1 / S.w, 1 / S.h);
 }
@@ -2364,22 +2410,24 @@ function sceneUniforms(u, L) {
   gl.uniform3f(u.uBgC, ...lin(bgSrgb())); gl.uniform3f(u.uSL, ...li.dir);
   gl.uniform1f(u.uShade, li.Lt.shade ?? 1);
   // what's around, for bounce: blurred over ~14 doc px of the scene (and twice that seen from the paper)
-  const texDoc = S ? doc.w / S.w : 2;
+  const texDoc = S ? tile.w / S.w : 2;
   gl.uniform1f(u.uEnvLod, Math.max(0, Math.log2(14 / texDoc))); gl.uniform1f(u.uBleedLod, Math.max(0, Math.log2(22 / texDoc)));
 }
 /* ════════════════════════════════════════════════════════════════════
    3D view: the height field as a relief you can turn
    ════════════════════════════════════════════════════════════════════ */
 // Object space is doc px (x right, y down) with z towards the viewer; the camera sees it through a y flip.
-// At rx = ry = 0 the board lands exactly where the 2D board sits, so entering and leaving can glide.
-const three = { on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
+// At rx = ry = 0 the drawing lands exactly where it sits in 2D, so entering and leaving can glide. It turns about its own
+// middle (px, py): the centre of what's drawn, halfway through its thickness (z = 0, where its two halves meet).
+const three = { px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
 const POSE = { rx: -.62, ry: .38, zoom: .8, panX: 0, panY: 0 };
-// the pose 3D opens on: zoom .8 of the whole drawing seen in the window (the 2D board covers it, so is larger)
-const pose0 = () => { const sw = stage.clientWidth || 1, sh = stage.clientHeight || 1;
-  return { ...POSE, zoom: POSE.zoom * Math.min(sw / doc.w, sh / doc.h) / Math.max(sw / doc.w, sh / doc.h) }; };
+// the pose 3D opens on: the drawing in the middle, filling zoom .8 of the window, but never larger than 2D's Fit shows it
+const pose0 = () => { const b = inkBox() || homeBox(), sw = stage.clientWidth || 1, sh = stage.clientHeight || 1, k = Math.max(1, cssW) / doc.w;
+  return { ...POSE, zoom: Math.min(1, POSE.zoom * Math.min(sw / (b[2] - b[0]), sh / (b[3] - b[1])) / k) }; };
+const zoomIn3D = z => clamp(z, Math.min(.25, pose0().zoom / 2), 8);
 const POSE_KEYS = Object.keys(POSE);
 const TILT = 1.45;          // tilt stops short of straight overhead; the turn (ry) goes all the way round
-const SLAB = .025;          // the printed base's thickness, as a fraction of the board's width (export only)
+const SLAB = .025;          // the printed base's thickness, as a fraction of its longer side (export only)
 const FOV = .5;
 const M4 = {
   mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
@@ -2392,10 +2440,10 @@ const M4 = {
 function camera3D(w, hgt) {
   const vw = innerWidth, vh = innerHeight, sr = stage.getBoundingClientRect();
   const dist = doc.h * vh / Math.max(1, cssH) / (2 * Math.tan(FOV / 2)) / three.zoom;
-  const ext = Math.hypot(doc.w, doc.h) * .6 + doc.w * .1;
+  const ext = Math.hypot(tile.w, tile.h) * .7 + 200;
   const near = Math.max(dist * .05, dist - ext), far = dist + ext;
   const ox = (sr.left + sr.width / 2 + three.panX - vw / 2) * 2 / vw, oy = -(sr.top + sr.height / 2 + three.panY - vh / 2) * 2 / vh;
-  let m = M4.tr(-doc.w / 2, -doc.h / 2, 0);
+  let m = M4.tr(-three.px, -three.py, 0);
   for (const n of [M4.sc(1, -1, 1), M4.ry(three.ry), M4.rx(three.rx), M4.tr(0, 0, -dist), M4.persp(FOV, w / hgt, near, far), M4.tr(ox, oy, 0)]) m = M4.mul(n, m);
   // (R = Rx·Ry)ᵀ takes a camera-space direction back into the drawing's frame
   const cx = Math.cos(three.rx), sx = Math.sin(three.rx), cy = Math.cos(three.ry), sy = Math.sin(three.ry);
@@ -2403,9 +2451,9 @@ function camera3D(w, hgt) {
   const toObj = v => { const r = rotT([v[0], -v[1], v[2]]); return [r[0], -r[1], r[2]]; };
   const e = rotT([0, 0, dist]), R = M4.mul(M4.rx(three.rx), M4.ry(three.ry)), rot = new Float32Array(9);
   for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) rot[c * 3 + r] = R[c * 4 + r] * ((r === 1) !== (c === 1) ? -1 : 1);
-  // device px per doc px at the board's centre: how fine the mesh needs to be
+  // device px per doc px at the drawing's centre: how fine the mesh needs to be
   const ppd = hgt / (2 * Math.tan(FOV / 2) * dist);
-  return { mvp: m, eye: [e[0] + doc.w / 2, -e[1] + doc.h / 2, e[2]], toObj, rot, ppd };
+  return { mvp: m, eye: [e[0] + three.px, -e[1] + three.py, e[2]], toObj, rot, ppd };
 }
 
 /* One grid shared by every layer, about 7 screen px per cell. Finer is wasted: a GPU shades pixels in 2×2
@@ -2414,9 +2462,9 @@ function camera3D(w, hgt) {
 let grid = null;
 const GRID_STEPS = [96, 128, 192, 256, 384, 512];
 function ensureGrid(ppd, thin) {
-  // a thin rope off the canvas (small letters) gets finer cells, down to 4 px, so its round side isn't cut from two or three
-  const want = Math.max(doc.w, doc.h) * ppd / (thin ? clamp(thin * ppd / 5, 4, 7) : 7), cells = GRID_STEPS.find(n => n >= want) || 512;
-  const cell = Math.max(doc.w, doc.h) / cells, nx = Math.ceil(doc.w / cell), ny = Math.ceil(doc.h / cell);
+  // a thin rope (small letters) gets finer cells, down to 4 px, so its round side isn't cut from two or three
+  const want = Math.max(tile.w, tile.h) * ppd / clamp(thin * ppd / 5, 4, 7), cells = GRID_STEPS.find(n => n >= want) || 512;
+  const cell = Math.max(tile.w, tile.h) / cells, nx = Math.ceil(tile.w / cell), ny = Math.ceil(tile.h / cell);
   if (grid && grid.nx === nx && grid.ny === ny) return grid;
   if (grid) { gl.deleteVertexArray(grid.vao); gl.deleteBuffer(grid.vb); gl.deleteBuffer(grid.ib); }
   const uv = new Float32Array((nx + 1) * (ny + 1) * 2), idx = new Uint32Array(nx * ny * 6);
@@ -2457,13 +2505,13 @@ function ensurePatch() {
 // the patches over a pile's part (uv rect fr): [uUvOff x, y] each, on the grid's lattice, leaving out any
 // that none of its stamps reach (the corners round a dab); kept on the pile until it or the grid changes
 function pilePatches(fr, g, p) {
-  const key = g.nx + 'x' + g.ny + ':' + fr.join(',');
+  const key = g.nx + 'x' + g.ny + ':' + fr.join(',') + ':' + [tile.x, tile.y, tile.w, tile.h];
   if (p.patches && p.patches.key === key) return p.patches.list;
   const i0 = Math.floor(fr[0] * g.nx) - 1, i1 = Math.ceil((fr[0] + fr[2]) * g.nx) + 1;
   const j0 = Math.floor((1 - fr[1] - fr[3]) * g.ny) - 1, j1 = Math.ceil((1 - fr[1]) * g.ny) + 1, out = [];
-  const cw = doc.w / g.nx, ch = doc.h / g.ny, pts = p.pts;
+  const cw = tile.w / g.nx, ch = tile.h / g.ny, pts = p.pts;
   for (let j = j0; j < j1; j += PATCH) for (let i = i0; i < i1; i += PATCH) {
-    const x0 = (i - 1) * cw, x1 = (i + PATCH + 1) * cw, y0 = (j - 1) * ch, y1 = (j + PATCH + 1) * ch;
+    const x0 = tile.x + (i - 1) * cw, x1 = tile.x + (i + PATCH + 1) * cw, y0 = tile.y + (j - 1) * ch, y1 = tile.y + (j + PATCH + 1) * ch;
     let hit = !pts.length;
     for (let m = 0; !hit && m < pts.length; m += 4) {
       const dx = Math.max(x0 - pts[m], 0, pts[m] - x1), dy = Math.max(y0 - pts[m + 1], 0, pts[m + 1] - y1), e = pts[m + 3] + 4;
@@ -2479,7 +2527,7 @@ function pilePatches(fr, g, p) {
 const rowSpan = new WeakMap();
 function layerRows(L, g) {
   const P = L.pile;      // a pile: only its own strokes
-  const key = L.strokes.length + ':' + L.params.size + ':' + g.ny + ':' + doc.h + ':' + (L.ops ? L.ops.length : 0) + (P ? ':' + P.keep.size : '');
+  const key = L.strokes.length + ':' + L.params.size + ':' + g.ny + ':' + tile.y + ',' + tile.h + ':' + (L.ops ? L.ops.length : 0) + (P ? ':' + P.keep.size : '');
   let c = rowSpan.get(L);
   if (c && c.key === key) return c;
   let y0 = Infinity, y1 = -Infinity, all = !!(L.ops && L.ops.length);   // moved content can sit anywhere
@@ -2490,29 +2538,10 @@ function layerRows(L, g) {
     for (let i = 1; i < st.pts.length; i += 5) { const y = st.pts[i]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   }
   const pad = L.params.size * 2.5 + (L.params.edge ?? 40) + 20;   // swelling, pools, drops and the bevel
-  const j0 = all ? 0 : clamp(Math.floor((y0 - pad) / doc.h * g.ny), 0, g.ny), j1 = all ? g.ny : clamp(Math.ceil((y1 + pad) / doc.h * g.ny), j0, g.ny);
+  const j0 = all ? 0 : clamp(Math.floor((y0 - pad - tile.y) / tile.h * g.ny), 0, g.ny), j1 = all ? g.ny : clamp(Math.ceil((y1 + pad - tile.y) / tile.h * g.ny), j0, g.ny);
   c = { key, count: (j1 - j0) * g.nx * 6, offset: j0 * g.nx * 6 * 4 };
   rowSpan.set(L, c);
   return c;
-}
-/* The board's top face at z = 0, with no sides: the ground around it is the clear colour, the same open-paper
-   colour the 2D page takes (pageRgb), so the drawing stands on a flat floor that never ends. Only a photo has
-   edges, the photo's own. The printed base (SLAB) is the model export's, not the view's. */
-let slab = null;
-function ensureSlab() {
-  const W = doc.w, Hh = doc.h;
-  if (slab && slab.w === W && slab.h === Hh) return slab;
-  if (slab) { gl.deleteVertexArray(slab.vao); gl.deleteBuffer(slab.vb); }
-  const v = [];
-  const quad = (p, n, uv) => { for (const i of [0, 1, 2, 0, 2, 3]) v.push(...p[i], ...n, ...uv[i]); };
-  quad([[0, 0, 0], [W, 0, 0], [W, Hh, 0], [0, Hh, 0]], [0, 0, 1], [[0, 0], [1, 0], [1, 1], [0, 1]]);
-  const vao = gl.createVertexArray(), vb = gl.createBuffer();
-  gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
-  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
-  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
-  gl.bindVertexArray(null);
-  return slab = { w: W, h: Hh, vao, vb, n: v.length / 8 };
 }
 // multisampled colour + depth (the canvas itself has neither), resolved onto the canvas each frame
 let MS = null, stackTs = [], stackAcc = null, stackKey = '';
@@ -2580,33 +2609,23 @@ function render3D(out, scale = 1) {
   const W = out ? out.w : canvas.width, Hh = out ? out.h : canvas.height;
   const w = Math.round(W * scale), hgt = Math.round(Hh * scale);
   const layers = doc.layers.filter(L => L.visible && L.strokes.length).flatMap(viewsOf);    // each pile stands on what's under it
-  const ms = ensureMS(W, Hh), cam = camera3D(W, Hh), g = ensureGrid(cam.ppd, ui.canvas3d ? 0 : Math.min(...layers.map(L => L.params.size))), stacks = buildStacks(layers);
+  const ms = ensureMS(W, Hh), cam = camera3D(W, Hh), g = ensureGrid(cam.ppd, layers.length ? Math.min(...layers.map(L => L.params.size)) : 40), stacks = buildStacks(layers);
   gl.bindFramebuffer(gl.FRAMEBUFFER, ms.fb); gl.viewport(0, 0, w, hgt);
   gl.colorMask(true, true, true, true); gl.depthMask(true);
   const pc = pageRgb();
   if (pc) gl.clearColor(pc[0], pc[1], pc[2], 1); else gl.clearColor(0, 0, 0, 0);
   gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND);
-  const key = cam.toObj(lightDir(120));
-  if (ui.canvas3d && (doc.bgImage || doc.bg !== 'none')) {
-    ensureImgTex();
-    const s = ensureSlab(), u = PR.slab.u, c = doc.bg === 'none' ? [1, 1, 1] : hexRgb(doc.bg);
-    gl.useProgram(PR.slab.p);
-    gl.uniformMatrix4fv(u.uMVP, false, cam.mvp);
-    gl.uniform3f(u.uBg, c[0], c[1], c[2]); gl.uniform3f(u.uL, ...key);
-    gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0); bindTex(0, imgTex); gl.uniform1i(u.uTex, 0);
-    gl.bindVertexArray(s.vao); gl.drawArrays(gl.TRIANGLES, 0, s.n);
-  }
   /* Depth for every layer and side first, then colour: only the surface in front gets shaded, which matters
-     once the canvas is off and each stroke has two halves overlapping on screen. Depth comes from the solid
+     because each stroke has two halves overlapping on screen. Depth comes from the solid
      part only, so soft edges blend over what's behind them without punching holes. */
-  const u = PR.mesh.u, sides = ui.canvas3d ? [1] : [1, -1];   // off the canvas each stroke gets its mirrored underside
+  const u = PR.mesh.u, sides = [1, -1];   // there's no canvas under it: each stroke has a mirrored underside
   gl.useProgram(PR.mesh.p);
   gl.uniformMatrix3fv(u.uRot, false, cam.rot);
   gl.uniform3f(u.uCam, ...cam.eye);
   gl.uniformMatrix4fv(u.uMVP, false, cam.mvp);
   gl.uniform1f(u.uDepth, ui.depth);
-  gl.uniform1f(u.uRound, ui.canvas3d ? 0 : 1); gl.uniform2f(u.uStep, 1 / g.nx, 1 / g.ny);
+  gl.uniform1f(u.uRound, 1); gl.uniform2f(u.uStep, 1 / g.nx, 1 / g.ny);
   // which layer each view belongs to: a layer's piles share its lift, plus a hair each so they never z-fight
   let li = -1; const lay = layers.map(L => (!L.pile || !L.pile.k ? ++li : li));
   const pt = ensurePatch(), parts = layers.map(L => { const fr = fieldOf(L).tex._fr; return fr ? pilePatches(fr, g, L.pile) : null; });
@@ -2617,8 +2636,7 @@ function render3D(out, scale = 1) {
     for (const [i, L] of layers.entries()) {
       layerUniforms(u, L, fieldOf(L).tex, T.w, T.h);      // the light stays put in the room while the drawing turns
       bindTex(1, stacks && i ? stacks[i].tex : null); gl.uniform1i(u.uStack, 1); gl.uniform1i(u.uHasStack, stacks && i ? 1 : 0);
-      // on the canvas, soft edges are lifted clear of what's under them; off it, the two halves meet at the rim
-      gl.uniform1f(u.uLift, ui.canvas3d ? .6 + .3 * (lay[i] + 1) + .04 * (L.pile ? L.pile.k : 0) : .03 * (lay[i] + 1) + .004 * (L.pile ? L.pile.k : 0));
+      gl.uniform1f(u.uLift, .03 * (lay[i] + 1) + .004 * (L.pile ? L.pile.k : 0));
       if (parts[i]) {
         gl.bindVertexArray(pt.vao); gl.uniform2f(u.uUvScale, PATCH / g.nx, PATCH / g.ny);
         for (const side of sides) {
@@ -2658,19 +2676,42 @@ function animate3D(to, done, dur = 850) {
   three.vrx = three.vry = 0;
   request();
 }
+/* Turntable: the drawing turns on its own upright axis, one turn every TURN_MS, at an even speed or (Ease) lingering
+   while it faces you, front or back, and moving quickly past its sides. The speed comes from the angle itself, so after
+   a drag it carries on from wherever it was left; the tilt stays wherever it was put. */
+const TURN_MS = 8000, LINGER = .4;      // Ease: this × the even speed face on, 1 / this × it edge on, still one turn in TURN_MS
+function turnBySpin(ry, d) {
+  if (!ui.spinEase) return ry + d;
+  const p = Math.atan2(Math.sin(ry), LINGER * Math.cos(ry)) + d, to = Math.atan2(LINGER * Math.sin(p), Math.cos(p));
+  return ry + Math.atan2(Math.sin(to - ry), Math.cos(to - ry));
+}
+const spinOn = () => ui.spin && three.on && !three.leaving;
 function step3D(now) {
-  const dt = Math.min(64, now - (three.t || now)); three.t = now;
-  let moving = false;
+  const gap = now - (three.t || now), dt = Math.min(64, gap); three.t = now;
+  let moving = false, spinning = false;
   const a = three.anim;
   if (a) {
     const t = clamp((now - a.t0) / a.dur, 0, 1), e = t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
     for (const k of POSE_KEYS) three[k] = lerp(a.from[k], a.to[k], e);
     if (t >= 1) { three.anim = null; if (a.done) a.done(); } else moving = true;
+  } else if (spinOn()) {
+    three.vrx = three.vry = 0;
+    if (!orbit.ptrs.size && doc.layers.some(L => L.visible && L.strokes.length)) {
+      if (three.spinning) three.ry = turnBySpin(three.ry, 2 * Math.PI * Math.min(250, gap) / TURN_MS);      // real time, so a slow frame doesn't slow the turn
+      // drawn sharp, unless this screen can't keep up: then a step down in resolution, not in smoothness
+      if (three.spinning) {
+        three.slow = lerp(three.slow || 17, gap, .1);
+        if (three.slow > 26 && three.spinRes > .6) { three.spinRes = Math.max(.6, three.spinRes - .2); three.slow = 17; }
+      }
+      moving = spinning = true;
+    }
   } else if (three.vrx || three.vry) {
     three.rx = clamp(three.rx + three.vrx * dt, -TILT, TILT); three.ry += three.vry * dt;
     const f = Math.exp(-dt / 260); three.vrx *= f; three.vry *= f;
     if (Math.hypot(three.vrx, three.vry) < 2e-5) three.vrx = three.vry = 0; else moving = true;
   }
+  if (spinning && !three.spinning) { three.spinRes = 1; three.slow = 0; }
+  three.spinning = spinning;
   if (three.on) zq('pct').textContent = Math.round(pctOf(three.zoom)) + '%';
   return moving;
 }
@@ -2680,11 +2721,30 @@ function size3D() {
   canvas.width = Math.round(vw * k); canvas.height = Math.round(vh * k);
   request();
 }
+/* In 3D the tile is just the drawing, with room for its bevels to close: finer fields and a finer mesh than a sheet
+   that's mostly empty. The middle it turns about follows what's drawn (an undo or a slider can change it), moving the
+   pan along so nothing jumps on screen. */
+const tile3D = () => { const b = inkBox(L => (L.params.edge ?? 40) + 12); return b && rectOf(b); };
+function keepTile3D() {
+  const b = inkBox();
+  if (!b || three.anim && three.leaving) return;
+  const at = boxOf(tile), r = tile3D();
+  if (!boxIn(boxOf(r), at, 4) || r.w * r.h < tile.w * tile.h * .6) setTile(rectOf(growBox(boxOf(r), 6)));
+  const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2, dx = x - three.px, dy = y - three.py;
+  if (Math.hypot(dx, dy) < 1) return;
+  const k = cssW / doc.w * three.zoom, cx = Math.cos(three.rx), sx = Math.sin(three.rx), cy = Math.cos(three.ry), sy = Math.sin(three.ry);
+  three.px = x; three.py = y;
+  three.panX += k * cy * dx; three.panY += k * (cx * dy + sx * -sy * dx);
+}
+// the 2D view as a 3D pose, about the drawing's middle
+const flatPose = () => { const k = cssW / doc.w * view.z; return { rx: 0, ry: 0, zoom: view.z, panX: view.x + (three.px - doc.w / 2) * k, panY: view.y + (three.py - doc.h / 2) * k }; };
 function enter3D() {
   if (three.on) return;
   if (closeup.on) { closeup.on = false; closeup.uv = WHOLE; canvas.removeAttribute('style'); }
   if (view.r) { view.r = 0; applyView(); }      // the 3D camera starts from the upright board
-  Object.assign(three, { on: true, leaving: false, rx: 0, ry: 0, zoom: view.z, panX: view.x, panY: view.y, vrx: 0, vry: 0 });
+  const b = inkBox() || homeBox();
+  three.px = (b[0] + b[2]) / 2; three.py = (b[1] + b[3]) / 2;
+  Object.assign(three, { on: true, leaving: false, ...flatPose(), vrx: 0, vry: 0, spinning: false });
   board.classList.add('three'); board.classList.remove('nocursor', 'grab'); ring.classList.remove('on');
   zq('fit').setAttribute('aria-pressed', 'false');
   size3D();
@@ -2694,15 +2754,15 @@ function exit3D() {
   if (!three.on || three.leaving) return;
   three.leaving = true;
   orbit.ptrs.clear();
-  animate3D({ rx: 0, ry: 0, zoom: view.z, panX: view.x, panY: view.y }, () => {
+  animate3D(flatPose(), () => {
     three.on = three.leaving = false;
     board.classList.remove('three', 'grabbing');
     freeMS();
     canvas.width = T.w; canvas.height = T.h;
-    fit(); request();
+    fit(); setTile(pickTile()); placeCanvas(); request();
   }, 650);
 }
-const zoom3D = f => { three.anim = null; three.zoom = clamp(three.zoom * f, .25, 8); request(); };
+const zoom3D = f => { three.anim = null; three.zoom = zoomIn3D(three.zoom * f); request(); };
 
 // turning: drag rotates, two fingers pinch and move, Space / right / middle drag moves
 const orbit = { ptrs: new Map(), pan: false };
@@ -2717,7 +2777,7 @@ function orbitDown(e) {
   if (stage.setPointerCapture) try { stage.setPointerCapture(e.pointerId); } catch (_) {}
   orbit.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
   if (e.pointerType === 'touch') tapDown(e, orbit.ptrs.size);
-  orbit.pan =e.pointerType === 'mouse' && e.button !== 0 || spaceDown;
+  orbit.pan = e.pointerType === 'mouse' && e.button !== 0 || spaceDown;
   three.anim = null; three.vrx = three.vry = 0;
   orbitStart();
   board.classList.add('grabbing');
@@ -2732,7 +2792,7 @@ function orbitMove(e) {
   if (ps.length !== orbit.n) { orbitStart(); return; }
   const dx = c[0] - orbit.c0[0], dy = c[1] - orbit.c0[1];
   if (ps.length >= 2) {
-    three.zoom = clamp(orbit.z0 * spread(ps) / Math.max(orbit.d0, 1), .25, 8);
+    three.zoom = zoomIn3D(orbit.z0 * spread(ps) / Math.max(orbit.d0, 1));
     three.panX = orbit.px0 + dx; three.panY = orbit.py0 + dy;
   } else if (orbit.pan) {
     three.panX = orbit.px0 + dx; three.panY = orbit.py0 + dy;
@@ -2750,9 +2810,10 @@ function orbitUp(e) {
   if (!orbit.ptrs.delete(e.pointerId)) return;
   if (orbit.ptrs.size) { orbitStart(); return; }
   board.classList.remove('grabbing');
+  if (ui.spin) request();
   if (e.pointerType === 'touch') tapEnd(e);
   // a flick keeps turning and settles; a drag that stopped before letting go stays put
-  if (orbit.n === 1 && !orbit.pan && e.timeStamp - orbit.lt < 70) {
+  if (!ui.spin && orbit.n === 1 && !orbit.pan && e.timeStamp - orbit.lt < 70) {
     const v = Math.hypot(orbit.vrx, orbit.vry), k = v > .003 ? .003 / v : 1;   // a hard flick drifts, never spins
     three.vrx = orbit.vrx * k; three.vry = orbit.vry * k; three.t = performance.now(); request();
   }
@@ -2766,7 +2827,10 @@ const request = () => { needsDraw = true; if (!raf) raf = requestAnimationFrame(
 function frame() {
   raf = 0;
   const t0 = performance.now();
-  if (drawing && ui.snap && !drawing.shape && !drawing.still.tried && t0 - drawing.still.t > SNAP_HOLD) { drawing.still.tried = true; trySnap(); }
+  if (drawing && !drawing.shape) {
+    const s = drawing.still, how = shiftDown ? 2 : isTouchUI && ui.snap ? 1 : 0;      // ⇧ asks for a shape; without a keyboard, a longer hold does
+    if (how > s.tried && t0 - s.t > (how === 2 ? SNAP_QUICK : SNAP_HOLD)) { s.tried = how; trySnap(how === 2); }
+  }
   if (drawing && drawing.morph) {
     const m = (t0 - drawing.morph) / SNAP_MORPH;
     if (m >= 1) drawing.morph = 0;
@@ -2776,15 +2840,16 @@ function frame() {
     const p = drawing.st.pts, n = p.length;
     if (n) p.push(p[n - 5], p[n - 4], p[n - 3], t0 - drawing.t0, p[n - 1]);    // still pen: let the slip pool (or Flatten / Roll press deeper)
   }
+  keepTile();
   for (const L of doc.layers) if (L.strokes.length) for (const V of viewsOf(L)) fieldOf(V);   // piles sized to what they hold now
   for (const id of dirty) { const s = id.indexOf('/'); if (s < 0 || !dirty.has(id.slice(0, s))) rebuildId(id); }
   dirty.clear();
   if (drawing) renderLive(drawing.L, drawing.st);
   const moving = three.on && step3D(t0);       // may finish leaving 3D, so check again before drawing
   if (three.on) {
-    const busy = moving || t0 - three.touched < 140;
+    const busy = (moving && !three.spinning) || t0 - three.touched < 140;
     SCN = { S: SC, mode: updateScene() ? 2 : 0, li: lightOf() };    // occlusion only: the room's light turns with the view
-    render3D(null, busy ? .6 : 1);
+    render3D(null, busy ? .6 : three.spinning ? three.spinRes : 1);
     clearTimeout(three.settle);
     if (busy && !moving) three.settle = setTimeout(request, 160);   // the sharp frame once hands come off
   } else compositeScreen();
@@ -2796,7 +2861,7 @@ function frame() {
 }
 const statEl = $('#stat');
 function updateStat() {
-  let s = `${doc.w}×${doc.h} · ${lastMs.toFixed(1)} ms`;
+  let s = `${lastMs.toFixed(1)} ms`;
   if (liveP) s += ` · ${liveP.kind} ${liveP.p.toFixed(2)}${liveP.tilt != null ? ' · tilt ' + liveP.tilt + '°' : ''}`;
   if (lastTouch) s += ` · touch ${lastTouch}px`;
   statEl.textContent = s;
@@ -2811,75 +2876,83 @@ const zq = s => zoomBar.querySelector(`[data-z="${s}"]`);
 let cssW = 0, cssH = 0;
 const pctOf = z => cssW ? cssW * z / doc.w * 100 : 100;
 const zOfPct = p => p / 100 * doc.w / Math.max(1, cssW);
-const atFit = () => Math.abs(view.z - 1) < .001 && Math.abs(view.x) < .5 && Math.abs(view.y) < .5;
-/* No edges. The board is the size of the drawing (and of its export) but is laid out to cover the window, and
-   the view never lets it uncover any of it: zoom stops where it would, pans stop at its ends, and a turn zooms
-   in just enough to keep the corners filled. The page behind is painted the board's colour (paintPage), so
-   the glide of an eased zoom or the way into 3D never shows a seam either. */
+/* What the drawing covers (doc px, [x0, y0, x1, y1], or null when there's nothing): every visible layer's stamps where
+   they now sit. pad(L) grows a layer's part. */
+function inkBox(pad = () => 0) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const L of doc.layers) if (L.visible && L.strokes.length) for (const p of pileInfo(L).piles) {
+    if (!(p.b[2] > p.b[0]) || !isFinite(p.b[2] - p.b[0])) continue;
+    const g = pad(L);
+    b[0] = Math.min(b[0], p.b[0] - g); b[1] = Math.min(b[1], p.b[1] - g); b[2] = Math.max(b[2], p.b[2] + g); b[3] = Math.max(b[3], p.b[3] + g);
+  }
+  return isFinite(b[0]) ? b : null;
+}
+const homeBox = () => [0, 0, doc.w, doc.h];
+const boxIn = (a, b, e = 0) => a[0] >= b[0] - e && a[1] >= b[1] - e && a[2] <= b[2] + e && a[3] <= b[3] + e;
+const boxOr = (a, b) => !a ? b : !b ? a : [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+const growBox = (b, x, y = x) => [b[0] - x, b[1] - y, b[2] + x, b[3] + y];
+const rectOf = b => { const x = Math.floor(b[0]), y = Math.floor(b[1]); return { x, y, w: Math.max(1, Math.ceil(b[2]) - x), h: Math.max(1, Math.ceil(b[3]) - y) }; };
+const boxOf = r => [r.x, r.y, r.x + r.w, r.y + r.h];
+// Fit: the home filling the window, or, once the drawing has grown past it, the whole drawing with some air round it
+function fitPose() {
+  const b = inkBox();
+  if (!cssW || !b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return { z: 1, x: 0, y: 0 };
+  const a = doc.bgImage ? boxOr(b, homeBox()) : b, kx = cssW / doc.w, ky = cssH / doc.h;
+  const z = Math.min(1, stage.clientWidth * .86 / ((a[2] - a[0]) * kx), stage.clientHeight * .76 / ((a[3] - a[1]) * ky));
+  return { z, x: -((a[0] + a[2]) / 2 - doc.w / 2) * kx * z, y: -((a[1] + a[3]) / 2 - doc.h / 2) * ky * z };
+}
+const atFit = () => { if (!cssW) return false; const f = fitPose(); return Math.abs(view.z / f.z - 1) < .001 && Math.abs(view.x - f.x) < .5 && Math.abs(view.y - f.y) < .5; };
+/* No edges. The board element is the drawing's home (doc.w × doc.h) laid out to cover the window at zoom 1, and is only
+   the frame everything is placed by: pans and zooms go anywhere, and the canvas covers whatever part of the endless
+   sheet the window is over (keepTile, placeCanvas). */
 function fit() {
   const sw = stage.clientWidth, sh = stage.clientHeight;
   if (!sw || !sh) return;
+  const fitted = !three.on && atFit();
   const k = Math.max(sw / doc.w, sh / doc.h);
   cssW = Math.round(doc.w * k); cssH = Math.round(doc.h * k);
   board.style.width = cssW + 'px'; board.style.height = cssH + 'px';
   board.style.left = Math.round((sw - cssW) / 2) + 'px'; board.style.top = Math.round((sh - cssH) / 2) + 'px';
+  if (fitted) { Object.assign(view, fitPose()); view.zw = view.z; }
   applyView(); scheduleRes();
   if (three.on) size3D();
 }
-/* A new drawing takes the window's shape, at least 1600 px on its long side and 1200 on its short one, so it
+// a drawing just opened: laid out and shown at Fit
+function frameHome() {
+  view.z = view.zw = 1; view.x = view.y = 0;
+  fit();
+  Object.assign(view, fitPose()); view.zw = view.z;
+  if (!three.on) tile = pickTile();
+  applyView(); updateResolution(true);
+}
+/* A new drawing's home takes the window's shape, at least 1600 px on its long side and 1200 on its short one, so it
    exports at a useful size and fills the window with nothing cut off. */
 function winDocSize() {
   const sw = stage.clientWidth || innerWidth, sh = stage.clientHeight || innerHeight;
   const s = Math.max(1600 / Math.max(sw, sh), 1200 / Math.min(sw, sh));
   return [Math.round(sw * s), Math.round(sh * s)];
 }
-// the window as the turned board sees it: its extent along the board's own axes
-function winExtent(r) {
-  const c = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r)), sw = stage.clientWidth || cssW, sh = stage.clientHeight || cssH;
-  return [sw * c + sh * sn, sw * sn + sh * c];
-}
-// how far out the view goes: the whole drawing, turned as it is, inside the window with room for its crop marks
-// (drawCrop), then on to a quarter of that (ZOOM_OUT), for seeing it small. Past the cover (fit) the page around
-// it is painted the board's colour (paintPage), so zooming out shows more paper, with only the marks saying where
-// the drawing ends.
-const CROP_ROOM = 36, ZOOM_OUT = .25;
-const zMin = (r = view.r) => {
+// how far out the view goes: the whole drawing (and its home) at a quarter of the window. In, up to 3200%.
+// Past ±FAR doc px there's nothing but float error, so pans stop there.
+const ZOOM_OUT = .25, FAR = 1e5;
+const zMin = () => {
   if (!cssW) return 1;
-  const c = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r)), sw = stage.clientWidth || cssW, sh = stage.clientHeight || cssH;
-  const mw = Math.max(sw / 2, sw - 2 * CROP_ROOM), mh = Math.max(sh / 2, sh - 2 * CROP_ROOM);
-  return Math.min(1, mw / (cssW * c + cssH * sn), mh / (cssW * sn + cssH * c)) * ZOOM_OUT;
+  const b = boxOr(inkBox(), homeBox());
+  return Math.min(1, stage.clientWidth / ((b[2] - b[0]) * cssW / doc.w), stage.clientHeight / ((b[3] - b[1]) * cssH / doc.h)) * ZOOM_OUT;
 };
 function clampView() {
   if (!cssW) return;
-  const [ex, ey] = winExtent(view.r);
   view.z = Math.max(view.z, zMin());
-  // the window's centre, in the board's frame, may wander only as far as keeps the window on the board
-  const bx = Math.max(0, (cssW * view.z - ex) / 2), by = Math.max(0, (cssH * view.z - ey) / 2);
-  const c = Math.cos(view.r), sn = Math.sin(view.r);
-  let ox = -view.x * c - view.y * sn, oy = view.x * sn - view.y * c;          // R(-r)·(-v)
-  ox = clamp(ox, -bx, bx); oy = clamp(oy, -by, by);
-  view.x = -(ox * c - oy * sn); view.y = -(ox * sn + oy * c);                   // v = -R(r)·o
-}
-/* Crop marks. Past the cover the paper runs on beyond the drawing, so its edge is marked the way a print's trim
-   is: each edge carried on past the corners as a hairline, a short gap out, the same size on screen at any zoom.
-   They live in the board, so they glide and turn with it. */
-const cropEl = $('#crop');
-function drawCrop() {
-  if (!cssW) return;
-  const g = 6 / view.z, l = 18 / view.z, W = cssW, H = cssH;
-  let d = '';
-  for (const [x, y, sx, sy] of [[0, 0, -1, -1], [W, 0, 1, -1], [0, H, -1, 1], [W, H, 1, 1]])
-    d += `M${x + sx * g} ${y}H${x + sx * (g + l)}M${x} ${y + sy * g}V${y + sy * (g + l)}`;
-  cropEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  cropEl.innerHTML = `<path d="${d}"/>`;
+  const f = FAR * cssW / doc.w * view.z;
+  view.x = clamp(view.x, -f, f); view.y = clamp(view.y, -f, f);
 }
 function applyView() {
-  clampView(); drawCrop(); drawRefFrame(); drawNodes();
+  clampView(); drawRefFrame(); drawNodes();
   board.style.transform = `translate(${view.x}px, ${view.y}px) rotate(${view.r}rad) scale(${view.z})`;
   zq('pct').textContent = Math.round(pctOf(three.on ? three.zoom : view.z)) + '%';
   zq('fit').setAttribute('aria-pressed', String(!three.on && atFit() && Math.cos(view.r) > 1 - 1e-9));     // upright, too
   placeCanvas();
-  if (T.w) scheduleRes();
+  if (T.w) { scheduleRes(); request(); }
   updateGlass();
 }
 const untransformedCentre = () => { const r = board.getBoundingClientRect(); return [r.left + r.width / 2 - view.x, r.top + r.height / 2 - view.y]; };
@@ -2894,14 +2967,14 @@ let easeT;
 function eased(fn) {
   const from = { ...view };
   board.classList.add('easing'); fn();
-  if (closeup.on) placeCanvas(winRect(from));       // close-up covers where the glide starts too, then just the view
+  keepTile(winBox(from)); placeCanvas(winRect(from));       // the tile and the canvas cover where the glide starts too, then just the view
   clearTimeout(easeT); easeT = setTimeout(() => { board.classList.remove('easing'); placeCanvas(); }, 460);
 }
 const stageCentre = () => { const r = stage.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 // in 3D the same controls glide the camera instead; Fit returns to the starting angle
-const zoomToPct = p => three.on ? animate3D({ zoom: clamp(zOfPct(p), .25, 8) }, null, 500) : eased(() => { const [x, y] = stageCentre(); zoomAt(x, y, zOfPct(p) / view.z); });
-const zoomStep = d => three.on ? animate3D({ zoom: clamp(three.zoom * (d > 0 ? 1.5 : 1 / 1.5), .25, 8) }, null, 500) : eased(() => { const [x, y] = stageCentre(); zoomAt(x, y, d > 0 ? 1.5 : 1 / 1.5); });
-const fitView = () => three.on ? animate3D(pose0()) : eased(() => { view.z = view.zw = 1; view.x = 0; view.y = 0; view.r = Math.round(view.r / (2 * Math.PI)) * 2 * Math.PI; applyView(); });   // upright, the short way round
+const zoomToPct = p => three.on ? animate3D({ zoom: zoomIn3D(zOfPct(p)) }, null, 500) : eased(() => { const [x, y] = stageCentre(); zoomAt(x, y, zOfPct(p) / view.z); });
+const zoomStep = d => three.on ? animate3D({ zoom: zoomIn3D(three.zoom * (d > 0 ? 1.5 : 1 / 1.5)) }, null, 500) : eased(() => { const [x, y] = stageCentre(); zoomAt(x, y, d > 0 ? 1.5 : 1 / 1.5); });
+const fitView = () => three.on ? animate3D(pose0()) : eased(() => { Object.assign(view, fitPose()); view.zw = view.z; view.r = Math.round(view.r / (2 * Math.PI)) * 2 * Math.PI; applyView(); });   // upright, the short way round
 // a screen point → doc px, through the board's pan, turn and zoom
 function screenToDoc(px, py) {
   const [cx, cy] = untransformedCentre();
@@ -2915,20 +2988,60 @@ function screenToDoc(px, py) {
 const TURN_WAKE = 7 * Math.PI / 180, TURN_SNAP = 8 * Math.PI / 180, QUARTER = Math.PI / 2;
 const nearestTurn = r => Math.round(r / QUARTER) * QUARTER;
 const snapTurn = r => Math.abs(r - nearestTurn(r)) < TURN_SNAP ? nearestTurn(r) : r;
-// a turn zooms in only as far as keeps the window covered, and turning back gives the zoom back
 const turnBy = d => eased(() => { view.r = nearestTurn(view.r) + d; view.z = view.zw; applyView(); });
+/* The tile: the part of the sheet the height fields hold. While the window is over the home that's the home, as it
+   always was. Past it, the tile takes in the window with a margin, the home and the whole drawing, for as long as the
+   fields stay sharp enough at that size; when they wouldn't, just the window and its margin. It moves only when the
+   window comes to its edge (so most pans rebuild nothing) or, once the hand rests, when a smaller one would be
+   clearly sharper. Strokes never move: only where they're drawn into the fields does. */
+const maxPx = () => isTouchUI ? 4.2e6 : 6e6;
+const screenDpr = () => Math.min(window.devicePixelRatio || 1, 2);
+const TEX_MAX = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+const resCap = r => Math.min(Math.sqrt(maxPx() / (r.w * r.h)), TEX_MAX / Math.max(r.w, r.h));
+const isHome = r => r.x === 0 && r.y === 0 && r.w === doc.w && r.h === doc.h;
+// field px per doc px: follows the zoom so close-ups stay crisp, as far as memory allows
+const resOf = r => Math.min(clamp(cssW * screenDpr() * Math.max(1, view.z) / doc.w, .35, 3), resCap(r));
+// the window over the sheet, in doc px, for a given view
+function winBox(v = view) {
+  const [x, y, w, hh] = winRect(v), kx = doc.w / cssW, ky = doc.h / cssH;
+  return [x * kx, y * ky, (x + w) * kx, (y + hh) * ky];
+}
+const winSlack = () => 2 * doc.w / Math.max(1, cssW * view.z);       // the home's rounding to whole css px
+const sharpEnough = r => resCap(r) >= .85 * Math.min(cssW * screenDpr() * view.z / doc.w, 1.2);
+function pickTile(also) {
+  const W = boxOr(winBox(), also), home = { x: 0, y: 0, w: doc.w, h: doc.h };
+  if (boxIn(W, homeBox(), winSlack())) return home;
+  const near = growBox(W, (W[2] - W[0]) * .3, (W[3] - W[1]) * .3), all = rectOf(boxOr(boxOr(near, homeBox()), inkBox()));
+  return sharpEnough(all) ? all : rectOf(near);
+}
+function setTile(r) {
+  if (r.x === tile.x && r.y === tile.y && r.w === tile.w && r.h === tile.h) return;
+  tile = r;
+  for (const L of doc.layers) dirty.add(L.id);
+  updateResolution(true);
+}
+// before a frame, and before a stroke: what's about to be looked at (or drawn on) must be on the tile
+function keepTile(also) {
+  if (drawing || !T.w || !cssW) return;
+  if (three.on) { keepTile3D(); return; }
+  const W = boxOr(winBox(), also);
+  if (boxIn(W, boxOf(tile), winSlack()) && (isHome(tile) || sharpEnough(tile))) return;
+  setTile(pickTile(also));
+}
 let resT = 0;
-function scheduleRes() { clearTimeout(resT); resT = setTimeout(updateResolution, T.w ? 140 : 0); }
-function updateResolution() {
+function scheduleRes() { clearTimeout(resT); resT = setTimeout(settleRes, T.w ? 140 : 0); }
+function settleRes() {
   if (drawing) { scheduleRes(); return; }
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  let S = clamp(cssW * dpr * Math.max(1, view.z) / doc.w, .35, 3);   // follow zoom so close-ups stay crisp
-  const maxPx = isTouchUI ? 4.2e6 : 6e6;
-  if (doc.w * doc.h * S * S > maxPx) S = Math.sqrt(maxPx / (doc.w * doc.h));
-  const tw = Math.round(doc.w * S), th = Math.round(doc.h * S);
-  if (tw === T.w && th === T.h) return;
-  if (T.w && Math.abs(tw / T.w - 1) < .12 && tw < T.w) return;          // small zoom-outs keep the sharper field
-  T.S = tw / doc.w;
+  if (!three.on && T.w && !isHome(tile)) { const r = pickTile(); if (resOf(r) > resOf(tile) * 1.15) setTile(r); }
+  updateResolution();
+}
+function updateResolution(moved) {
+  if (!cssW) return;
+  if (drawing) { scheduleRes(); return; }
+  const S = resOf(tile), tw = Math.max(1, Math.round(tile.w * S)), th = Math.max(1, Math.round(tile.h * S));
+  if (tw === T.w && th === T.h) { T.S = tw / tile.w; if (moved) { placeCanvas(); request(); } return; }
+  if (!moved && T.w && Math.abs(tw / T.w - 1) < .12 && tw < T.w) return;          // small zoom-outs keep the sharper field
+  T.S = tw / tile.w;
   if (!three.on && !closeup.on) { canvas.width = tw; canvas.height = th; }     // in 3D (and close-up) the canvas follows the window instead
   resizeTargets(tw, th);
   placeCanvas();
@@ -2938,7 +3051,7 @@ function updateResolution() {
    and blocky at 200%. So the canvas leaves the board's size and covers the window at the screen's own
    resolution, and the material shader draws just the part of the board in view (uView). The fields keep their
    resolution; edges, grain, speckle and glints are shaded per screen pixel. A pan or zoom re-shades the view,
-   which never rebuilds a field. At fit nothing changes. */
+   which never rebuilds a field. Over the home at fit nothing changes; past the home the canvas always works this way. */
 const WHOLE = [0, 0, 1, 1];
 const closeup = { on: false, uv: WHOLE };
 // the window in the board's own (untransformed) px, for a given view
@@ -2956,7 +3069,7 @@ function placeCanvas(also) {
   if (three.on || !T.w || !cssW) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const need = cssW * dpr * view.z / doc.w;                 // screen px per doc px
-  if (need <= T.S * (closeup.on ? 1.04 : 1.12)) {          // the whole-board canvas is already sharp enough
+  if (isHome(tile) && need <= T.S * (closeup.on ? 1.04 : 1.12)) {          // the whole-board canvas is already sharp enough
     if (closeup.on) { closeup.on = false; closeup.uv = WHOLE; canvas.removeAttribute('style'); canvas.width = T.w; canvas.height = T.h; request(); }
     return;
   }
@@ -2967,11 +3080,14 @@ function placeCanvas(also) {
   }
   // bitmap = the box at screen density (a turned or gliding box is bigger than the window, so k gives way)
   const sw = w * view.z, sh = hh * view.z;
-  const k = Math.min(dpr, Math.sqrt((isTouchUI ? 4.5e6 : 6e6) / (sw * sh)));
+  // (zoomed far out it's drawn at the fields' density and scaled down, or the fine grain would shimmer)
+  const k = Math.min(Math.max(dpr, Math.min(T.S, 1) * dpr / need), Math.sqrt((isTouchUI ? 4.5e6 : 6e6) / (sw * sh)));
   const W = Math.round(sw * k), H = Math.round(sh * k);
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   closeup.on = true;
-  closeup.uv = [x / cssW, 1 - (y + hh) / cssH, w / cssW, hh / cssH];
+  const kx = doc.w / cssW, ky = doc.h / cssH;
+  closeup.uv = isHome(tile) ? [x / cssW, 1 - (y + hh) / cssH, w / cssW, hh / cssH]
+    : [(x * kx - tile.x) / tile.w, 1 - ((y + hh) * ky - tile.y) / tile.h, w * kx / tile.w, hh * ky / tile.h];
   const s = canvas.style;
   s.position = 'absolute'; s.left = x + 'px'; s.top = y + 'px'; s.width = w + 'px'; s.height = hh + 'px';
   s.borderRadius = '0'; s.pointerEvents = 'none';
@@ -3073,7 +3189,7 @@ function restore(s) {
   const u = undoDamage;
   undoDamage = !d ? null : !u ? d : u.id === d.id ? { ...u, box: [Math.min(u.box[0], d.box[0]), Math.min(u.box[1], d.box[1]), Math.max(u.box[2], d.box[2]), Math.max(u.box[3], d.box[3])] } : null;
   gcTargets();
-  if (sized) { view.z = view.zw = 1; fit(); updateResolution(); }
+  if (sized) frameHome();
   const L = activeLayer();
   if (L) { ui.brush = L.brush; if (brushTool()) ui.tool = L.brush; }
   afterChange();
@@ -3144,7 +3260,7 @@ async function docRecord(d, id) {
 }
 async function docFromRecord(r) {
   const d = withLight({ w: r.w, h: r.h, bg: r.bg, light: r.light, active: r.active, bgImage: r.bgImage ? await blobCanvas(r.bgImage).catch(() => null) : null,
-    layers: (r.layers || []).map(L => ({ ...L, params: { ...DEF[L.brush], ...L.params } })),
+    layers: (r.layers || []).map(L => ({ ...L, params: { ...DEF[L.brush], ...ownLight(L, r.light) } })),
     refs: (await Promise.all((r.refs || []).map(async x => ({ ...x, img: x.img ? await blobCanvas(x.img).catch(() => null) : null })))).filter(x => x.img) });
   if (!d.layers.some(L => L.id === d.active)) d.active = d.layers.length ? d.layers[d.layers.length - 1].id : null;
   return d;
@@ -3163,8 +3279,8 @@ function adopt() { if (session) sessions = sessions.map(m => m.id === session.id
 function savePrefs() {
   if (isLab || !prefsReady) return;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ v: 2, cur: session ? session.id : null, last: lastParams,
-      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, canvas3d: ui.canvas3d, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
+    localStorage.setItem(KEY, JSON.stringify({ v: 4, cur: session ? session.id : null, last: lastParams,
+      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spin: ui.spin, spinEase: ui.spinEase, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
   } catch (e) {}
 }
 function save() {
@@ -3193,7 +3309,7 @@ async function saveThumb() {
   if (drawing || exporting) { thumbT = setTimeout(saveThumb, 1000); return; }
   const s = session;
   try {
-    const { cv } = renderCanvas(Math.min(1, 360 / Math.max(doc.w, doc.h)), false, false);
+    const r = thumbRect(), { cv } = renderCanvas(Math.min(1, 360 / Math.max(r.w, r.h)), false, false, r);
     s.thumb = await new Promise(r => cv.toBlob(r, 'image/png'));
     await (saving = saving.then(() => DB.put('meta', { ...s })));
     renderSessions();
@@ -3205,14 +3321,19 @@ async function flush() {
   saveNow(); await saving;
   if (thumbT) await saveThumb();
 }
+// a board opens on the material of the layer it was left on; one with no layer yet opens on OPEN_BRUSH
+function adoptBrush() {
+  const L = activeLayer();
+  ui.brush = L ? L.brush : OPEN_BRUSH;
+  if (brushTool() || (!L && (ui.tool === 'erase' || MODS[ui.tool]))) ui.tool = ui.brush;
+}
 function setDocument(d) {
   doc = withLight(d);
   hist.undo.length = 0; hist.redo.length = 0; updUndo();
   gcTargets();
   for (const L of doc.layers) dirty.add(L.id);
-  view.z = view.zw = 1; fit(); updateResolution();
-  const L = activeLayer();
-  if (L) { ui.brush = L.brush; if (brushTool()) ui.tool = L.brush; }
+  frameHome();
+  adoptBrush();
   afterChange();
 }
 let switching = false;
@@ -3302,11 +3423,17 @@ function loadPrefs() {
   if (d.last) for (const b of BRUSHES) Object.assign(lastParams[b], d.last[b] || {});
   // v1 prefs predate the shared brush defaults: carry them over once
   if (d.v === 1) for (const b of BRUSHES) for (const k of GEOM) if (k !== 'taper') lastParams[b][k] = DEF[b][k];
+  // Stone still at its first Volume and Edge takes the new ones, once
+  const sp = lastParams.stone;
+  if (!(d.v >= 3) && sp.vol === 1.75 && sp.edge === 11) { sp.vol = DEF.stone.vol; sp.edge = DEF.stone.edge; }
+  // saved before brushes had their own light, when the board's did it: start from the new defaults, once
+  if (!(d.v >= 4)) for (const b of BRUSHES) lastParams[b].light = DEF[b].light;
   const mods = ui.mods;
+  if (d.ui) delete d.ui.canvas3d;
   if (d.ui) Object.assign(ui, d.ui, { exp: { ...ui.exp, ...(d.ui.exp || {}) } });
   ui.mods = { flatten: { ...mods.flatten, ...(d.ui?.mods?.flatten || {}) }, roll: { ...mods.roll, ...(d.ui?.mods?.roll || {}) } };
   ui.open = { ...(ui.open || {}) };
-  if (!BRUSHES.includes(ui.brush)) ui.brush = 'clay';
+  if (!BRUSHES.includes(ui.brush)) ui.brush = OPEN_BRUSH;
   if (!['brush', 'layers', 'board', 'files'].includes(ui.tab)) ui.tab = 'brush';
   ui.depth = clamp(+ui.depth || 1, .3, 1.2);
   if (ui.tool !== 'erase' && !MODS[ui.tool] && !BRUSHES.includes(ui.tool)) ui.tool = ui.brush;
@@ -3320,7 +3447,7 @@ function loadPrefs() {
    input: pen, mouse, finger, Force Touch
    ════════════════════════════════════════════════════════════════════ */
 let drawing = null, gesture = null, panDrag = null, tapInfo = null;
-let penSeen = false, spaceDown = false, forceP = -1;
+let penSeen = false, spaceDown = false, shiftDown = false, forceP = -1;
 const touches = new Map();
 const PALM = 90;
 const ring = $('#ring');
@@ -3369,14 +3496,16 @@ function pushSample(ev) {
 }
 function addSamples(e) {
   const d = drawing;
+  shiftDown = e.shiftKey;
   if (d.shape) { adjustShape(e); return; }
   const list = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
   for (const ev of (list.length ? list : [e])) pushSample(ev);
   d.lastMove = performance.now();
   const s = d.still;      // where the pen last came to rest, for hold to snap
-  if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > SNAP_STILL) Object.assign(s, { x: e.clientX, y: e.clientY, t: d.lastMove, n: d.st.pts.length / 5, tried: false });
+  if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > SNAP_STILL) Object.assign(s, { x: e.clientX, y: e.clientY, t: d.lastMove, n: d.st.pts.length / 5, tried: 0 });
 }
 function startStroke(e) {
+  keepTile();             // a pan just before may not have had its frame yet
   const snap = snapshot();
   let L = activeLayer();
   if (!L) { L = newLayer(ui.brush); doc.layers.push(L); doc.active = L.id; renderLayers(); }
@@ -3389,13 +3518,16 @@ function startStroke(e) {
   if (mod) { st.erase = false; st.mod = mod; st.size = ui.mods[ui.tool].size; st.k = ui.mods[ui.tool].k; }
   if (!erase && !mod && !!ui.stack !== e.altKey) st.stack = true;     // Stack lays it on top; ⌥ flips the switch for one stroke
   drawing = { id: e.pointerId, L, st, snap, t0: e.timeStamp, lastMove: performance.now(), touch: e.pointerType === 'touch',
-    still: { x: e.clientX, y: e.clientY, t: performance.now(), n: 1, tried: false }, shape: null,
+    still: { x: e.clientX, y: e.clientY, t: performance.now(), n: 1, tried: 0 }, shape: null,
     J: joinsApply(st) && L.strokes.length ? joinSnap(L) : null };      // what's there to join onto (27-piles)
   addSamples(e);
   $('#empty').classList.add('off');
   request();
 }
 function endStroke() {
+  // lifting with ⇧ held snaps too, with no hold at all; a shape still sliding in lands first
+  if (shiftDown && !drawing.shape && drawing.still.tried < 2) { drawing.still.n = drawing.st.pts.length / 5; trySnap(true); }
+  if (drawing.shape) layShape(drawing, 1);
   const { L, st, snap, J } = drawing;
   updateJoins(L, st, J); attach(L, st);
   drawing = null; liveDone();
@@ -3408,24 +3540,28 @@ function endStroke() {
 }
 function cancelStroke() { drawing = null; liveDone(); request(); }
 
-/* Hold to snap (Procreate's QuickShape). Hold the pen still for a moment: a stroke that ran nearly straight
+/* Hold to snap (Procreate's QuickShape). Hold ⇧ and rest for a moment, or just lift: the stroke becomes the line, arc
+   or circle it's nearest to. With no keyboard, a longer hold does it and the stroke has to be close already: one that ran nearly straight
    becomes a straight line, one that bowed evenly becomes an arc, a loop that closed on itself becomes a circle.
    Anything else is left alone (and pools as usual). Keep the pen down to adjust it: a line's end follows the pen
    and settles onto 45° steps of the screen when close, an arc keeps its bend as its end moves, a circle grows
    and turns about its centre. Every sample keeps its pressure, time and tilt, placed by how far along the stroke
    it came, so the shape still has the hand's weight in it. The hand-drawn stroke slides into the shape. */
-const SNAP_HOLD = 500, SNAP_STILL = 6, SNAP_MORPH = 180;     // ms held, screen px of allowed drift, ms to slide in
-function fitShape(X, Y, k) {
+const SNAP_HOLD = 500, SNAP_QUICK = 150, SNAP_STILL = 6, SNAP_MORPH = 180;     // ms held (without and with ⇧), screen px of allowed drift, ms to slide in
+function fitShape(X, Y, k, loose) {
   const n = X.length, sx = X[0], sy = Y[0], ex = X[n - 1], ey = Y[n - 1];
   let len = 0;
   for (let i = 1; i < n; i++) len += Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]);
   if (len * k < 24) return null;
   const D = Math.hypot(ex - sx, ey - sy);
-  if (D > len * .8) {                                   // every sample close to the chord: a line
+  let line = null, off = 1;                              // the straight line, and how far the hand strayed from it
+  if (D > len * (loose ? .7 : .8)) {                                   // every sample close to the chord: a line
     const ux = (ex - sx) / D, uy = (ey - sy) / D;
     let mx = 0, ss = 0;
     for (let i = 0; i < n; i++) { const dv = Math.abs((X[i] - sx) * uy - (Y[i] - sy) * ux); mx = Math.max(mx, dv); ss += dv * dv; }
     if (Math.sqrt(ss / n) < .025 * D + 1.5 / k && mx < .07 * D + 4 / k) return { kind: 'line', sx, sy, ex, ey };
+    off = Math.sqrt(ss / n) / D;
+    if (loose && off < .12) line = { kind: 'line', sx, sy, ex, ey };
   }
   // least-squares circle (Kåsa), centred on the samples' mean so it stays well conditioned
   let mx = 0, my = 0;
@@ -3437,7 +3573,7 @@ function fitShape(X, Y, k) {
     Suu += u * u; Svv += v * v; Suv += u * v; Suuu += u * u * u; Svvv += v * v * v; Suvv += u * v * v; Svuu += v * u * u;
   }
   const det = Suu * Svv - Suv * Suv;
-  if (Math.abs(det) < 1e-9) return null;
+  if (Math.abs(det) < 1e-9) return line;
   const bu = (Suuu + Suvv) / 2, bv = (Svvv + Svuu) / 2;
   const uc = (bu * Svv - bv * Suv) / det, vc = (bv * Suu - bu * Suv) / det;
   const cx = mx + uc, cy = my + vc, R = Math.sqrt(uc * uc + vc * vc + (Suu + Svv) / n);
@@ -3451,11 +3587,12 @@ function fitShape(X, Y, k) {
   }
   rs = Math.sqrt(rs / n);
   const at = Math.abs(th);
-  if (at > 1.7 * Math.PI) {                             // came round on itself: a circle
-    if (rs > .07 || rm > .18) return null;
+  if (at > 1.7 * Math.PI || (loose && at > 1.3 * Math.PI && D < .9 * R)) {      // came round on itself: a circle
+    if (rs > (loose ? .22 : .07) || rm > (loose ? .5 : .18)) return null;
     return { kind: 'circle', cx, cy, r: R, a: Math.atan2(sy - cy, sx - cx), th: Math.sign(th) * 2 * Math.PI };
   }
-  if (rs > .045 || rm > .12 || at < .2) return null;
+  if (line && rs * R / D > off * .5) return line;       // no better as an arc: it was meant straight
+  if (rs > (loose ? .13 : .045) || rm > (loose ? .32 : .12) || at < .2) return line;
   return { kind: 'arc', sx, sy, ex, ey, th };
 }
 // the shape as a point at u ∈ [0, 1] along it, and its length
@@ -3477,12 +3614,12 @@ function settleLine(sh) {
   const q = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
   if (D > 0 && Math.abs(a - q) < 3 * Math.PI / 180) { sh.ex = sh.sx + D * Math.cos(q - view.r); sh.ey = sh.sy + D * Math.sin(q - view.r); }
 }
-function trySnap() {
+function trySnap(loose) {
   const d = drawing, p = d.st.pts, n = Math.min(d.still.n, p.length / 5);
   if (n < 4) return;
   const X = [], Y = [];
   for (let i = 0; i < n; i++) { X.push(p[i * 5]); Y.push(p[i * 5 + 1]); }
-  const sh = fitShape(X, Y, cssW * view.z / doc.w);
+  const sh = fitShape(X, Y, cssW * view.z / doc.w, loose);
   if (!sh) return;
   if (sh.kind === 'line') settleLine(sh);
   const U = [0];
@@ -3577,11 +3714,12 @@ function updateGesture() {
 }
 // letting go near upright or a quarter turn settles onto it
 function endTurn() { const n = nearestTurn(view.r); if (n !== view.r && Math.abs(view.r - n) < TURN_SNAP * 1.6) eased(() => { view.r = n; applyView(); }); }
-// letting go close to the fitted, centred board settles onto it; anywhere else it stays where it was put
+// letting go close to Fit settles onto it; anywhere else it stays where it was put
 const HOME_PX = 28, HOME_Z = .07;
 function endMove() {
-  if (atFit() || Math.abs(view.z - 1) > HOME_Z || Math.hypot(view.x, view.y) > HOME_PX) return;
-  eased(() => { view.z = view.zw = 1; view.x = 0; view.y = 0; applyView(); });
+  const f = fitPose();
+  if (atFit() || Math.abs(view.z / f.z - 1) > HOME_Z || Math.hypot(view.x - f.x, view.y - f.y) > HOME_PX) return;
+  eased(() => { Object.assign(view, f, { zw: f.z }); applyView(); });
 }
 
 stage.addEventListener('pointerdown', e => {
@@ -3832,6 +3970,8 @@ function joinTap(e) {
   request();
 }
 
+addEventListener('keydown', e => { if (e.key === 'Shift') shiftDown = true; });
+addEventListener('keyup', e => { if (e.key === 'Shift') shiftDown = false; });
 addEventListener('keydown', e => {
   if (e.target instanceof Element && e.target.matches('input[type=text], textarea, [contenteditable]')) return;
   const mod = e.metaKey || e.ctrlKey;
@@ -3852,7 +3992,6 @@ addEventListener('keydown', e => {
   else if (k === 'f') setTool(ui.tool === 'flatten' ? ui.brush : 'flatten');
   else if (k === 'r') setTool(ui.tool === 'roll' ? ui.brush : 'roll');
   else if (k === '3') setTool(ui.tool === 'view' ? ui.brush : 'view');
-  else if (k === 'c' && ui.tool === 'view') setCanvas3d(!ui.canvas3d);
   else if (k === 's') togglePanel();
   else if (k === 'escape') { if (ui.ref) selectRef(null); else if (sel.poly) dropSel(); else togglePanel(false); }
   else if (k === 'l') setTool(ui.tool === 'lasso' ? ui.brush : 'lasso');
@@ -3860,13 +3999,14 @@ addEventListener('keydown', e => {
   else if (k === 'j') setTool(ui.tool === 'join' ? ui.brush : 'join');
   else if ((k === 'backspace' || k === 'delete') && sel.poly) { e.preventDefault(); deleteSel(); }
   else if (k === '0') fitView();
+  else if (k === 't' && ui.tool === 'view') setSpin(!ui.spin);
   else if (k === 't' && !three.on) turnBy(e.shiftKey ? -QUARTER : QUARTER);
   else if (k === '1') zoomToPct(100);
   else if (k === '=' || k === '+') zoomStep(1);
   else if (k === '-') zoomStep(-1);
 });
 addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; board.classList.remove('grab'); } });
-addEventListener('blur', () => { spaceDown = false; board.classList.remove('grab'); });
+addEventListener('blur', () => { spaceDown = shiftDown = false; board.classList.remove('grab'); });
 
 /* ════════════════════════════════════════════════════════════════════
    glyphs: the alphabet, as lines a rope of clay can follow
@@ -4093,21 +4233,89 @@ function attach(L, st) {
   if (!L.text || !L.strokes.some(s => s.lt)) return;
   const n = st.pts.length / 5, order = [0, n - 1];
   for (let i = 1; i < n - 1; i += Math.max(1, Math.floor(n / 40))) order.push(i);
-  for (const i of order) { const k = strokeAt(L, st.pts[i * 5], st.pts[i * 5 + 1]); if (k >= 0 && letterId(L.strokes[k])) { st.of = letterId(L.strokes[k]); return; } }
+  for (const i of order) { const k = strokeAt(L, st.pts[i * 5], st.pts[i * 5 + 1]); if (k >= 0 && letterId(L.strokes[k])) { st.of = letterId(L.strokes[k]); dropPref(L, st.of); return; } }
 }
 
 /* Laying the words out. Letters that were there before keep their shape and what was drawn on them, and glide to
    their new places; a newly typed one takes the shape that letter was last given anywhere in the drawing, so an A
-   worked on once comes back that way in every word. */
-function lastShape(ch) {
+   worked on once comes back that way in every word, until another version of it is picked. */
+function lastShape(ch, T) {
+  if (T && T.pref && ch in T.pref) return T.pref[ch];   // the version last picked for it in these words (null: the original)
   for (const L of [...doc.layers].reverse()) for (let i = L.strokes.length - 1; i >= 0; i--) {
-    const lt = L.strokes[i].lt;
-    if (!lt || lt.ch !== ch || lt.cut) continue;
-    const on = L.strokes.filter(s => s.of === lt.i);
-    if (pulled(lt) || on.length) return { st: L.strokes[i], on };
+    const lt = L.strokes[i].lt, v = lt && lt.ch === ch && !lt.cut && versionOf(L, L.strokes[i]);
+    if (v) return v;
   }
-  for (const L of [...doc.layers].reverse()) if (L.text && L.text.shapes && L.text.shapes[ch]) return L.text.shapes[ch];
+  for (const L of [...doc.layers].reverse()) { const v = savedShapes(L.text, ch); if (v.length) return v[v.length - 1]; }
   return null;
+}
+/* Versions. A letter's original is its glyph; an edited version is { st, on }: the letter as it was pulled and what
+   was drawn on it. The ones no letter wears any more are kept with the words (L.text.shapes: { ch: [version] }), so
+   nothing made is lost by typing over it, picking another version or Reset. L.text.pref is what a newly typed
+   letter takes: { ch: version, or null for the original }; with no entry it takes the latest edited one. */
+const savedShapes = (T, ch) => [].concat((T && T.shapes && T.shapes[ch]) || []);      // was a single version at first
+function versionOf(L, st) {
+  const on = L.strokes.filter(o => o.of === st.lt.i);
+  return on.length || Object.keys(st.lt.mv || {}).length ? { st, on } : null;
+}
+function sameVersion(a, b) {
+  const ma = a.st.lt.mv || {}, mb = b.st.lt.mv || {}, far = (p, q, e) => Math.hypot(p[0] - q[0], p[1] - q[1]) > e;
+  if (a.on.length !== b.on.length || [...Object.keys(ma), ...Object.keys(mb)].some(k => far(ma[k] || [0, 0], mb[k] || [0, 0], .05))) return false;
+  const at = (v, o, i) => { const [x, y] = origin(v.st.lt), u = 100 / v.st.lt.s; return [(o.pts[i] - x) * u, (o.pts[i + 1] - y) * u]; };
+  return a.on.every((o, k) => { const p = b.on[k]; return o.seed === p.seed && o.pts.length === p.pts.length && !far(at(a, o, 0), at(b, p, 0), .5) && !far(at(a, o, o.pts.length - 5), at(b, p, p.pts.length - 5), .5); });
+}
+function keepVersion(shapes, v) {
+  const ch = v.st.lt.ch, had = savedShapes({ shapes }, ch);
+  return had.some(o => sameVersion(o, v)) ? shapes : { ...shapes, [ch]: [...had, v] };
+}
+// every edited version of a letter in the drawing: the kept ones, then the ones letters wear now
+function versionsOf(ch) {
+  const all = doc.layers.flatMap(L => savedShapes(L.text, ch));
+  for (const L of doc.layers) for (const st of L.strokes) { const v = st.lt && st.lt.ch === ch && !st.lt.cut && versionOf(L, st); if (v) all.push(v); }
+  return all.filter((v, i) => !all.slice(0, i).some(o => sameVersion(o, v)));
+}
+// what was drawn on a version, drawn again on the letter st
+function wearOn(v, st) {
+  const same = new Map([[v.st.id, st.id]]);
+  return v.on.map(o => {
+    const n = carry(o, ...origin(v.st.lt), ...origin(st.lt), st.lt.s / v.st.lt.s); n.of = st.lt.i; n.id = uid(); same.set(o.id, n.id);
+    for (const k of ['jb0', 'jb1']) if (n[k]) n[k] = [same.get(n[k][0]) || n[k][0], n[k][1]];
+    return n;
+  });
+}
+// one letter put into a version (null: the original); the one it wore is kept
+function wearVersion(L, id, v) {
+  settleMoves(L);
+  const st = L.strokes.find(s => s.lt && s.lt.i === id);
+  if (!st || st.lt.cut) return;
+  const was = versionOf(L, st), { mv, ...lt } = st.lt;
+  if (v && v.st.lt.mv) lt.mv = v.st.lt.mv;
+  const now = letterStroke(lt, { ...st, pts: 0 }), before = (L.ops || []).map(() => 0), left = [];
+  L.strokes.forEach((s, i) => { if (s.of === id) (L.ops || []).forEach((o, k) => { if (o.at > i) before[k]++; }); else left.push(s === st ? now : s); });
+  if (L.ops) L.ops = L.ops.map((o, k) => ({ ...o, at: o.at - before[k] })).filter(o => o.at > 0);
+  L.strokes = [...left, ...(v ? wearOn(v, now) : [])];
+  const shapes = was ? keepVersion(L.text.shapes || {}, was) : L.text.shapes;
+  L.text = { ...L.text, ...(shapes ? { shapes } : {}), pref: { ...(L.text.pref || {}), [lt.ch]: v } };
+  dirty.add(L.id); gcTargets(); request();
+}
+// a version thrown away, everywhere: letters wearing it go back to the original
+function dropVersion(v) {
+  const ch = v.st.lt.ch;
+  for (const L of doc.layers) {
+    if (!L.text) continue;
+    const pick = (L.text.pref || {})[ch];
+    for (const id of L.strokes.filter(s => s.lt && s.lt.ch === ch && !s.lt.cut).map(s => s.lt.i)) {
+      const mine = versionOf(L, L.strokes.find(s => s.lt && s.lt.i === id));
+      if (mine && sameVersion(mine, v)) wearVersion(L, id, null);
+    }
+    const { [ch]: _, ...rest } = L.text.shapes || {}, left = savedShapes(L.text, ch).filter(o => !sameVersion(o, v));
+    L.text = { ...L.text, shapes: left.length ? { ...rest, [ch]: left } : rest };
+    if (pick) L.text.pref = { ...L.text.pref, [ch]: sameVersion(pick, v) ? null : pick };
+  }
+}
+// a letter just worked on is what the next one typed should look like
+function dropPref(L, id) {
+  const st = L.text && L.text.pref && L.strokes.find(s => s.lt && s.lt.i === id);
+  if (st && st.lt.ch in L.text.pref) { const { [st.lt.ch]: _, ...pref } = L.text.pref; L.text = { ...L.text, pref }; }
 }
 // the part of the window nothing floats over, in doc px: centre and size
 function openArea() {
@@ -4164,24 +4372,18 @@ function setText(L, str, { s, plain } = {}) {
   }
   L.params.size = clamp(old.s ? L.params.size * S / old.s : S * .15, 2, 140);
   for (const [id, ch] of fresh) {
-    const [nx, ny] = pos.get(id), src = lastShape(ch), lt = { i: id, ch, x: nx, y: ny, s: S };
+    const [nx, ny] = pos.get(id), src = lastShape(ch, old), lt = { i: id, ch, x: nx, y: ny, s: S };
     if (src && src.st.lt.mv) lt.mv = src.st.lt.mv;
     const st = letterStroke(lt); strokes.push(st);
-    if (src) {
-      const same = new Map([[src.st.id, st.id]]);
-      for (const o of src.on) {
-        const n = carry(o, ...origin(src.st.lt), nx, ny, S / src.st.lt.s); n.of = id; n.id = uid(); same.set(o.id, n.id);
-        for (const k of ['jb0', 'jb1']) if (n[k]) n[k] = [same.get(n[k][0]) || n[k][0], n[k][1]];
-        strokes.push(n);
-      }
-    }
+    if (src) strokes.push(...wearOn(src, st));
   }
-  // a letter that was worked on and is now typed over is remembered with the words, to come back when it's typed again
-  const shapes = plain ? {} : { ...(old.shapes || {}) };
-  if (!plain) for (const [id, st] of has) if (!pos.has(id)) { const on = L.strokes.filter(o => o.of === id); if (pulled(st.lt) || on.length) shapes[st.lt.ch] = { st, on }; }
+  // a letter that was worked on and is now typed over, or reset, is kept with the words as one of its versions
+  let shapes = old.shapes || {}, pref = old.pref;
+  for (const [id, st] of has) if (plain || !pos.has(id)) { const v = !st.lt.cut && versionOf(L, st); if (v) shapes = keepVersion(shapes, v); }
+  if (plain) pref = { ...pref, ...Object.fromEntries(Object.keys(shapes).map(c => [c, null])) };
   L.strokes = strokes;
   if (L.ops && L.ops.length) for (const op of L.ops) op.at = Math.min(op.at, strokes.length - fresh.size);
-  L.text = { str: chars.join(''), ids, x, y, s: S, auto, fit: { w: area.w, h: area.h }, ...(Object.keys(shapes).length ? { shapes } : {}) };
+  L.text = { str: chars.join(''), ids, x, y, s: S, auto, fit: { w: area.w, h: area.h }, ...(Object.keys(shapes).length ? { shapes } : {}), ...(pref ? { pref } : {}) };
   dirty.add(L.id); gcTargets(); request();
   if (missing.size) toast(`No shape for ${[...missing].join(' ')} yet`);
 }
@@ -4223,7 +4425,7 @@ function settleMoves(L) {
 /* The Letters tool. The field above the dock holds the words of the layer you're on; the board shows each letter's
    points. Pull a point to bend the letter, drag a letter by its body to move it, tap a letter to edit its words,
    tap empty board to start new ones there. New words get a layer of their own, so their size is theirs. */
-let ltNew = null, ltDrag = null, ltHot = null;
+let ltNew = null, ltDrag = null, ltHot = null, ltSel = null;      // ltSel: the letter last tapped or pulled, whose versions show
 let ltFull = false, ltKeep = false;      // whether the context bar was built with words to size; it's being rebuilt round the field
 const textLayer = () => { const L = activeLayer(); return !ltNew && L && L.visible && L.text && L.text.str && L.strokes.some(s => s.lt) ? L : null; };
 const ltField = h('textarea', { class: 'ltfield', rows: '1', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', placeholder: 'Type a word', 'aria-label': 'Letters' });
@@ -4244,7 +4446,7 @@ ltField.addEventListener('input', () => {
     L.visible = true;
   }
   const auto = /^(Slip|Metal|Stone|Clay)( \d+)?$/.test(L.name) || L.name === wordName(L.text?.str);
-  setText(L, ltField.value); ltNew = null;
+  setText(L, ltField.value); ltNew = null; ltSel = null;
   if (auto) L.name = wordName(L.text.str) || newLayer(L.brush).name;
   renderLayers(); updateEmpty(); drawNodes();
   if (!!textLayer() !== ltFull) { ltKeep = true; renderPanel(); ltKeep = false; } else refreshControls();
@@ -4261,11 +4463,11 @@ function lettersOn() {
   afterChange();
   if (!isTouchUI || !textLayer()) focusField();
 }
-function lettersOff() { if (document.activeElement === ltField) ltField.blur(); ltCancel(); ltNew = null; ltHot = null; selg.innerHTML = ''; board.classList.remove('ltpull', 'ltmove'); }
+function lettersOff() { if (document.activeElement === ltField) ltField.blur(); ltCancel(); ltNew = null; ltHot = null; ltSel = null; showVersions(null); selg.innerHTML = ''; board.classList.remove('ltpull', 'ltmove'); }
 
 const letterNodes = lt => { const g = glyphOf(lt.ch), u = lt.s / 100, [ox, oy] = origin(lt), mv = lt.mv || {}; return g.nodes.map(([x, y], i) => [ox + (x + (mv[i] ? mv[i][0] : 0)) * u, oy + (y + (mv[i] ? mv[i][1] : 0)) * u]); };
 function drawNodes() {
-  if (ui.tool !== 'letters') return;
+  if (ui.tool !== 'letters') { showVersions(null); return; }
   const L = textLayer(), k = docPerPx();
   let out = '';
   if (L) {
@@ -4278,6 +4480,51 @@ function drawNodes() {
   }
   if (ltNew) out += `<line class="ltcaret" x1="${ltNew.x}" x2="${ltNew.x}" y1="${ltNew.y - 22 * k}" y2="${ltNew.y + 22 * k}" stroke-width="${1.5 * k}"/>`;
   selg.innerHTML = out;
+  showVersions(ltDrag && ltDrag.moved ? null : L);
+}
+/* The versions of the letter in hand, in a small bar by it: the original first, then each edited one, drawn small.
+   It shows only for a letter that has been edited somewhere, and stays the same size at any zoom. */
+const ltVer = $('#ltver');
+let ltVerKey = '';
+function versionThumb(ch, v) {
+  const A = { ch, x: 0, y: 100, s: 100, ...(v && v.st.lt.mv ? { mv: v.st.lt.mv } : {}) }, box = [Infinity, Infinity, -Infinity, -Infinity];
+  const line = (P, w, closed) => {
+    for (const [x, y] of P) { box[0] = Math.min(box[0], x - w / 2); box[1] = Math.min(box[1], y - w / 2); box[2] = Math.max(box[2], x + w / 2); box[3] = Math.max(box[3], y + w / 2); }
+    return `<path stroke-width="${w.toFixed(1)}" d="M${P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L')}${closed ? 'Z' : P.length < 2 ? 'h.01' : ''}"/>`;
+  };
+  let out = letterPaths(A).map(p => line(p.X.map((x, i) => [x, p.Y[i]]), 13, p.closed)).join('');
+  if (v) {
+    const [ox, oy] = origin(v.st.lt), u = 100 / v.st.lt.s;
+    for (const o of v.on) if (!isMask(o)) { const P = []; for (let i = 0; i < o.pts.length; i += 5) P.push([(o.pts[i] - ox) * u, (o.pts[i + 1] - oy) * u + 100]); if (P.length) out += line(P, 10); }
+  }
+  return `<svg viewBox="${box[0]} ${box[1]} ${box[2] - box[0]} ${box[3] - box[1]}" aria-hidden="true">${out}</svg>`;
+}
+function showVersions(L) {
+  const st = L && ltSel && L.strokes.find(s => s.lt && s.lt.i === ltSel && !s.lt.cut), all = st ? versionsOf(st.lt.ch) : [];
+  if (!all.length) { ltVer.classList.remove('on'); ltVer.inert = true; ltVerKey = ''; return; }
+  const mine = versionOf(L, st), at = mine ? all.findIndex(v => sameVersion(v, mine)) : -1;
+  const key = [L.id, ltSel, at, ...all.map(v => [v.st, ...v.on].map(stId).join('.'))].join('|');
+  if (key !== ltVerKey) {
+    ltVerKey = key;
+    const btn = (v, i) => h('button', { type: 'button', title: v ? `Version ${i + 1}` : 'Original', 'aria-label': `${st.lt.ch}, ${v ? `version ${i + 1}` : 'original'}`, 'aria-pressed': String(i === at), html: versionThumb(st.lt.ch, v),
+      onclick: () => { if (i === at) return; mutate(() => wearVersion(L, st.lt.i, v)); renderCtx(false); drawNodes(); } });
+    const bin = (v, i) => h('button', { type: 'button', class: 'x', title: 'Delete this version', 'aria-label': `Delete version ${i + 1}`, html: '<svg viewBox="0 0 8 8" aria-hidden="true"><path stroke-width="1.3" d="M1.5 1.5l5 5M6.5 1.5l-5 5"/></svg>',
+      onclick: () => { mutate(() => dropVersion(v)); renderCtx(false); drawNodes(); toast('Version deleted', { label: 'Undo', fn: undo }); } });
+    ltVer.replaceChildren(btn(null, -1), h('span', { class: 'csep' }), ...all.map((v, i) => h('span', { class: 'v' }, btn(v, i), bin(v, i))));
+  }
+  // over the letter, or under it when there's no room; always inside the open part of the window. Measured round
+  // every version of it, so the bar holds still while you go through them
+  const c = Math.cos(view.r), sn = Math.sin(view.r), [cx, cy] = untransformedCentre(), k = docPerPx();
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const mv of [st.lt.mv, null, ...all.map(v => v.st.lt.mv)]) for (const p of letterPaths({ ...st.lt, mv })) p.X.forEach((v, j) => {
+    const dx = (v - doc.w / 2) / k, dy = (p.Y[j] - doc.h / 2) / k, x = cx + view.x + dx * c - dy * sn, y = cy + view.y + dx * sn + dy * c;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  });
+  const w = ltVer.offsetWidth, hh = ltVer.offsetHeight, pad = L.params.size / k * .6 + 12, top = 66, low = $('#ctx').getBoundingClientRect().top - 10 - hh;
+  const right = innerWidth - (innerWidth >= 780 && !panel.hasAttribute('hidden-state') ? 328 : 12) - w;
+  const y = y0 - pad - hh >= top ? y0 - pad - hh : y1 + pad <= low ? y1 + pad : top;
+  ltVer.style.left = clamp((x0 + x1 - w) / 2, 12, Math.max(12, right)) + 'px'; ltVer.style.top = Math.max(top, Math.min(low, y)) + 'px';
+  ltVer.classList.add('on'); ltVer.inert = false;
 }
 // what's under the pointer: a point { L, i, n }, a letter { L, i }, or null
 function ltHit(e) {
@@ -4332,9 +4579,9 @@ function ltUp(e) {
   const g = ltDrag; ltDrag = null;
   if (!g) return;
   if (e.type === 'pointercancel') { ltDrag = g; ltCancel(); return; }
-  if (g.moved) { if (g.snap && g.hit) { commit(g.snap); renderCtx(false); } return; }
-  if (g.hit) { ltNew = null; renderCtx(false); drawNodes(); if (g.hit.n === undefined || e.pointerType !== 'touch') focusField(); return; }
-  ltNew = { x: g.x, y: g.y }; ltHot = null; ltField.value = ''; renderCtx(false); drawNodes(); focusField();
+  if (g.moved) { if (g.snap && g.hit) { if (g.hit.n !== undefined) dropPref(g.hit.L, g.hit.i); ltSel = g.hit.i; commit(g.snap); renderCtx(false); } drawNodes(); return; }
+  if (g.hit) { ltNew = null; ltSel = g.hit.i; renderCtx(false); drawNodes(); if (g.hit.n === undefined || e.pointerType !== 'touch') focusField(); return; }
+  ltNew = { x: g.x, y: g.y }; ltHot = null; ltSel = null; ltField.value = ''; renderCtx(false); drawNodes(); focusField();
 }
 function ltCancel() {
   const g = ltDrag; ltDrag = null;
@@ -4362,7 +4609,7 @@ function lettersCtx() {
   items.push(
     slider({ label: 'Height', min: 40, max: Math.max(400, px(doc.h * .9)), step: 2, get: () => px((textLayer() || L).text.s), set: v => { const A = textLayer(); if (A) { setText(A, A.text.str, { s: v }); drawNodes(); refreshControls(); } } }),
     slider({ label: 'Size', title: 'How thick the clay is', min: 2, max: 140, step: 1, get: () => (textLayer() || L).params.size, set: v => { const A = textLayer(); if (A) { setParam(A, 'size', v); setText(A, A.text.str, { s: A.text.s }); drawNodes(); } } }));
-  if (L.strokes.some(s => s.lt ? pulled(s.lt) : s.of)) items.push(h('button', { type: 'button', class: 'cbtn', title: 'Back to the letters as typed, without what was pulled or drawn on them', onclick: plainLetters }, 'Reset'));
+  if (L.strokes.some(s => s.lt ? pulled(s.lt) : s.of)) items.push(h('button', { type: 'button', class: 'cbtn', title: 'Every letter back to its original; tap a letter to get an edited version back', onclick: plainLetters }, 'Reset'));
   return items;
 }
 /* ════════════════════════════════════════════════════════════════════
@@ -4451,7 +4698,8 @@ function updatePill() {
   updateBalls();
   if (ui.tool === 'lasso' && ctxEl._key !== ctxKey()) renderCtx(false);
 }
-function setCanvas3d(v) { ui.canvas3d = v; renderCtx(false); request(); save(); }
+// the turntable (35-view-3d)
+function setSpin(v) { ui.spin = v; renderCtx(false); request(); save(); }
 // glide the selection thumb; the very first placement lands without motion
 function placeThumb(th, target) {
   const first = !th._placed;
@@ -4483,11 +4731,11 @@ function setTool(t) {
 }
 /* Turning a layer to another material. Strokes are kept as drawn and their shapes (GEOM) carry over, so every
    outline stays put; the look and form come from what the layer last was in that material, or else that
-   material's current settings. The settings it leaves stay on the layer (L.alt), so turning back is exact. */
+   material's current settings. The light it's under stays too. The settings it leaves stay on the layer (L.alt), so turning back is exact. */
 function turnLayer(L, b) {
   if (!L || L.brush === b) return;
   mutate(() => {
-    const shape = Object.fromEntries([...GEOM].filter(k => k in L.params).map(k => [k, L.params[k]]));
+    const shape = Object.fromEntries([...GEOM, 'light', 'lh', 'lf'].filter(k => k in L.params).map(k => [k, L.params[k]]));
     const back = L.alt && L.alt[b];
     L.alt = { ...(L.alt || {}), [L.brush]: { ...L.params } };
     L.params = { ...DEF[b], ...(back || lastParams[b]), ...shape };
@@ -4503,6 +4751,13 @@ function setParam(L, k, v) {
   lastParams[L.brush][k] = v;
   if (GEOM.has(k)) dirty.add(L.id);
   request();
+}
+// every layer lit from where the shadows say the light is
+function matchLight() {
+  const { angle, height, fill } = doc.light, own = { light: angle, lh: height, lf: fill };
+  mutate(() => { for (const L of doc.layers) Object.assign(L.params, own); });
+  for (const b of TOOLS) Object.assign(lastParams[b], own);
+  afterChange(); toast('Brushes lit to match', { label: 'Undo', fn: undo });
 }
 function afterChange() {
   renderPanel(); updatePill(); updateGuides(); updateEmpty(); drawNodes(); request(); save();
@@ -4629,7 +4884,7 @@ const SYM_ICONS = {
   xy: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18" stroke-dasharray="2 2.5"/><circle cx="7.5" cy="7.5" r="1.3"/><circle cx="16.5" cy="7.5" r="1.3"/><circle cx="7.5" cy="16.5" r="1.3"/><circle cx="16.5" cy="16.5" r="1.3"/></svg>',
   r6: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.2"/><path d="M12 4v4M12 16v4M5.1 8l3.4 2M15.5 14l3.4 2M5.1 16l3.4-2M15.5 10l3.4-2"/></svg>',
 };
-const KEYS_HINT = '<kbd>B</kbd> next clay or stone · <kbd>F</kbd> flatten · <kbd>R</kbd> roll · <kbd>E</kbd> erase · <kbd>L</kbd> select · <kbd>A</kbd> letters · <kbd>3</kbd> 3D · <kbd>[</kbd> <kbd>]</kbd> size · <kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo · hold <kbd>Space</kbd> to pan · <kbd>⌘</kbd>+scroll to zoom · <kbd>T</kbd> turn the board · <kbd>S</kbd> inspector';
+const KEYS_HINT = '<kbd>B</kbd> next clay or stone · <kbd>F</kbd> flatten · <kbd>R</kbd> roll · <kbd>E</kbd> erase · <kbd>L</kbd> select · <kbd>A</kbd> letters · <kbd>3</kbd> 3D · <kbd>[</kbd> <kbd>]</kbd> size · hold <kbd>⇧</kbd> for a clean line, arc or circle · <kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo · hold <kbd>Space</kbd> to pan · <kbd>⌘</kbd>+scroll to zoom · <kbd>T</kbd> turn the board · <kbd>S</kbd> inspector';
 
 // a brush's presets as balls of the material, the one in use ringed; a picked one sets the active layer
 function presetBalls(brush, L) {
@@ -4649,7 +4904,7 @@ function applyPreset(brush, pr) {
 
 /* The context bar: what the chosen tool needs next, right above the dock. Rebuilt on every panel render; it
    only animates (a short fade and width glide) when the tool itself changed by pointer, never on a key press. */
-const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly, ui.canvas3d].join('|');
+const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly, ui.spin].join('|');
 function layerChip(prefix) {
   const L = activeLayer();
   if (!L) return null;
@@ -4660,7 +4915,8 @@ function renderCtx(anim) {
   const L = activeLayer(), t = ui.tool, items = [];
   if (t === 'view') {
     items.push(
-      h('button', { type: 'button', class: 'cbtn ctog', 'aria-pressed': String(ui.canvas3d), title: 'Canvas under the drawing (C)', onclick: () => setCanvas3d(!ui.canvas3d) }, h('i'), 'Canvas'),
+      h('button', { type: 'button', class: 'cbtn ctog', 'aria-pressed': String(ui.spin), title: 'Turn on its own, like on a turntable (T)', onclick: () => setSpin(!ui.spin) }, h('i'), 'Turntable'),
+      ui.spin ? seg([['steady', 'Steady', 'The same speed all the way round'], ['ease', 'Ease', 'Slow while it faces you, quick past the sides']], () => ui.spinEase ? 'ease' : 'steady', v => { ui.spinEase = v === 'ease'; request(); save(); }) : null,
       slider({ label: 'Depth', min: .3, max: 1.2, step: .05, suf: '×', hist: false, get: () => ui.depth, set: v => { ui.depth = v; request(); save(); } }),
       h('span', { class: 'csep' }),
       h('button', { type: 'button', class: 'cbtn', title: 'A closed 120 mm tile for 3D printing', onclick: () => exportModel('stl') }, 'STL'),
@@ -4755,9 +5011,11 @@ function renderPanel() {
     h('span', { class: 'ball', style: `background:${presetBall(brush, pr)}` }), h('span', null, pr.name)))));
   bp.append(group('finish', 'Colour and finish', finish));
   const form = [...[['vol', 'Volume', .2, 2.5, .01], ['edge', 'Edge', 2, brush === 'clay' ? 160 : 80, 1]].map(ps), ...(brush === 'clay' ? [ps(['pipe', 'Bulge', 0, 2.5, .01])] : [])];
-  if (brush === 'clay' || doc.light.shadows) form.push(hint(`Lit by the board's light, in <b>Board → Light</b>${brush === 'clay' ? '' : ' while shadows are on'}.`));
-  else form.push(...[['light', 'Light', 0, 360, 1, '°'], ['shadow', 'Shadow', 0, 1, .01]].map(ps));
+  if (brush !== 'clay' && !doc.light.shadows) form.push(ps(['shadow', 'Shadow', 0, 1, .01]));
   bp.append(group('form', 'Form', form));
+  bp.append(group('lamp', 'Light', [...[['light', 'Direction', 0, 360, 1, '°'], ['lh', 'Height', 8, 80, 1, '°'],
+    ...(brush === 'clay' || brush === 'stone' ? [['lf', 'Fill', 0, 1, .01]] : [])].map(ps),
+    hint(`Lights the ${NAMES[brush].toLowerCase()} itself. The shadows it casts are in <b>Board → Shadows</b>.`)]));
   bp.append(group('stroke', 'Stroke', [
     ...[['size', 'Size', 2, 140, 1], ['pressure', 'Pressure', 0, 1, .01], ['speed', 'Speed', 0, 1, .01], ['tilt', 'Tilt', 0, 1, .01]].map(ps),
     hint(isTouchUI ? 'Pressure and tilt come from Apple Pencil.' : 'With a mouse, speed stands in for pressure: slow down to swell, move briskly to thin, pause to pool.')], false));
@@ -4770,8 +5028,8 @@ function renderPanel() {
   bp.append(group('mirror', 'Mirror and snap', [
     seg(Object.keys(SYM_ICONS).map(k => [k, SYM_ICONS[k], { off: 'No mirror', x: 'Left / right', y: 'Top / bottom', xy: 'Four quarters', r6: 'Six-way radial' }[k]]),
       () => ui.sym, v => { ui.sym = v; updateGuides(); save(); }),
-    toggleRow('Hold to snap', () => ui.snap, v => ui.snap = v),
-    hint('Hold still at the end of a stroke: nearly straight becomes a line, an even curve an arc, a closed loop a circle. Keep holding and move to adjust it.')], false));
+    isTouchUI ? toggleRow('Hold to snap', () => ui.snap, v => ui.snap = v) : null,
+    hint(`${isTouchUI ? 'Hold still at the end of a stroke' : 'Hold <kbd>⇧</kbd> as you finish a stroke'}: a rough line, arc or circle becomes a clean one. Keep ${isTouchUI ? 'holding' : 'the button down'} and move to adjust it.`)], false));
 
   // Layers
   const lp = pane('layers'); lp.replaceChildren();
@@ -4794,21 +5052,23 @@ function renderPanel() {
   cp.append(
     sec('Paper'), bgs,
     doc.bg !== 'none' ? colorRow('Colour', () => doc.bg, v => { doc.bg = v; doc.bgImage = null; markBgs(); request(); }) : null,
-    doc.bg !== 'none' || doc.bgImage ? seg([['plain', 'Plain'], ['paper', 'Paper'], ['folded', 'Folded']], () => doc.light.paper,
+    doc.bg !== 'none' || doc.bgImage ? seg([['plain', 'Plain'], ['paper', 'Paper']], () => doc.light.paper,
       v => { mutate(() => { doc.light.paper = v; }); request(); }) : null,
     h('div', { class: 'btnrow' },
       h('button', { type: 'button', class: 'btn', onclick: () => $('#file').click() }, doc.bgImage ? 'Replace image' : 'Draw on an image'),
       doc.bgImage ? h('button', { type: 'button', class: 'btn', onclick: () => { mutate(() => { doc.bgImage = null; }); afterChange(); } }, 'Remove image') : null));
-  // the board's light: one key light and the sky, shared by every layer
+  // the board's light: casts every layer's shadows and lights the paper (a layer's own light is in Brush)
   const lset = k => v => { doc.light[k] = v; request(); };
-  cp.append(group('light', 'Light', [
+  cp.append(group('light', 'Shadows', [
     toggleRow('Shadows', () => doc.light.shadows, v => { mutate(() => { doc.light.shadows = v; }); afterChange(); }),
+    ...(!doc.light.shadows ? [] : [
     slider({ label: 'Direction', min: 0, max: 360, step: 1, suf: '°', get: () => doc.light.angle, set: lset('angle') }),
     slider({ label: 'Height', min: 8, max: 80, step: 1, suf: '°', get: () => doc.light.height, set: lset('height') }),
     slider({ label: 'Softness', min: 0, max: 1, step: .01, get: () => doc.light.soft, set: lset('soft') }),
     slider({ label: 'Fill', min: 0, max: 1, step: .01, get: () => doc.light.fill, set: lset('fill') }),
-    doc.light.shadows ? toggleRow('Shadows while drawing', () => ui.previewShadows, v => { ui.previewShadows = v; request(); }) : null,
-    doc.light.shadows ? hint('Off keeps drawing smooth on a slower device. Exports always include the shadows.') : null]));
+    h('div', { class: 'btnrow' }, h('button', { type: 'button', class: 'btn', onclick: matchLight }, 'Light brushes to match')),
+    toggleRow('Shadows while drawing', () => ui.previewShadows, v => { ui.previewShadows = v; request(); }),
+    hint('Off keeps drawing smooth on a slower device. Exports always include the shadows.')])]));
   cp.append(group('keys', 'Keys', [hint(isTouchUI
     ? 'Two-finger tap to undo, three-finger tap to redo. Pinch to zoom. Once a Pencil touches the screen, fingers only navigate.'
     : KEYS_HINT)], false));
@@ -4873,7 +5133,7 @@ function renderExport() {
     h('div', { class: 'btnrow' },
       h('button', { type: 'button', class: 'btn', onclick: done(() => exportModel('stl')) }, 'STL'),
       h('button', { type: 'button', class: 'btn', onclick: done(() => exportModel('glb')) }, 'GLB')),
-    hint('STL is a closed 120 mm tile for 3D printing. GLB keeps the colours, for Blender or any 3D viewer.'));
+    hint('STL is a closed 120 mm tile for 3D printing. GLB keeps the colours and has no base, for Blender or any 3D viewer.'));
   expMenu.replaceChildren(...kids);
   requestAnimationFrame(() => $$('.segctl', expMenu).forEach(s => s._upd()));
 }
@@ -5076,7 +5336,7 @@ function resizeDoc(w, hgt) {
     for (const r of refsOf()) { r.x += dx; r.y += dy; }
   }
   doc.w = w; doc.h = hgt;
-  view.z = view.zw = 1; fit(); updateResolution();
+  frameHome();
 }
 function updateGuides() {
   const g = $('#guides');
@@ -5086,9 +5346,9 @@ function updateGuides() {
   updateGlass();
   const cx = doc.w / 2, cy = doc.h / 2, R = Math.hypot(doc.w, doc.h);
   const lines = [];
-  if (ui.sym === 'x' || ui.sym === 'xy') lines.push([cx, 0, cx, doc.h]);
-  if (ui.sym === 'y' || ui.sym === 'xy') lines.push([0, cy, doc.w, cy]);
-  if (ui.sym === 'r6') for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3 + Math.PI / 6; lines.push([cx - Math.cos(a) * R, cy - Math.sin(a) * R, cx + Math.cos(a) * R, cy + Math.sin(a) * R]); }
+  if (ui.sym === 'x' || ui.sym === 'xy') lines.push([cx, cy - 4 * R, cx, cy + 4 * R]);
+  if (ui.sym === 'y' || ui.sym === 'xy') lines.push([cx - 4 * R, cy, cx + 4 * R, cy]);
+  if (ui.sym === 'r6') for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3 + Math.PI / 6; lines.push([cx - Math.cos(a) * R * 4, cy - Math.sin(a) * R * 4, cx + Math.cos(a) * R * 4, cy + Math.sin(a) * R * 4]); }
   g.innerHTML = lines.map(l => `<line x1="${l[0]}" y1="${l[1]}" x2="${l[2]}" y2="${l[3]}"/>`).join('');
 }
 
@@ -5156,7 +5416,7 @@ function seenBox() {
   const right = P && P.width && P.left > R.left + R.width / 2 ? P.left : R.right;
   const pts = [[R.left, R.top], [right, R.top], [right, R.bottom], [R.left, R.bottom]].map(([x, y]) => screenToDoc(x, y));
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const b = [Math.max(0, Math.min(...xs)), Math.max(0, Math.min(...ys)), Math.min(doc.w, Math.max(...xs)), Math.min(doc.h, Math.max(...ys))];
+  const b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   return b[2] - b[0] > 50 && b[3] - b[1] > 50 ? b : [0, 0, doc.w, doc.h];
 }
 function pickRef() {
@@ -5207,7 +5467,7 @@ function drawRef(r, target, view) {
   const tex = texOfRef(r);
   fullscreen(PR.ref, target, u => {
     bindTex(0, tex); gl.uniform1i(u.uTex, 0);
-    gl.uniform4f(u.uView, ...view); gl.uniform4f(u.uRect, r.x / doc.w, r.y / doc.h, r.w / doc.w, r.h / doc.h);
+    gl.uniform4f(u.uView, ...view); gl.uniform4f(u.uRect, (r.x - tile.x) / tile.w, (r.y - tile.y) / tile.h, r.w / tile.w, r.h / tile.h);
     gl.uniform1f(u.uOp, r.opacity);
   });
   gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
@@ -5318,10 +5578,26 @@ $('#file').onchange = e => { loadImageFile(e.target.files[0]); e.target.value = 
    export: rebuild every layer at k× and composite off-screen
    ════════════════════════════════════════════════════════════════════ */
 let exporting = false;
-// render the whole document at scale S into a 2D canvas (also used for session thumbnails)
-function renderCanvas(S, transparent, crop) {
-  const w = Math.max(1, Math.round(doc.w * S)), hgt = Math.max(1, Math.round(doc.h * S));
-  S = w / doc.w;
+// draw with the fields' part of the sheet set to r for a moment (fn makes its own targets, so the screen's stand)
+function onTile(r, fn) { const was = tile; tile = r; try { return fn(); } finally { tile = was; } }
+// how far past its stamps a layer can show: its bevel and drop shadow, and as far as the light can throw it
+function showsPast(L) {
+  const P = L.params, sh = doc.light.shadows ? 1 / Math.tan(doc.light.height * Math.PI / 180) : 0;
+  return (P.size * .24 + 3) * P.vol * 1.6 + 8 + P.size * .9 * P.vol * sh;
+}
+const inkRect = () => { const b = inkBox(showsPast); return b ? rectOf(b) : rectOf(homeBox()); };
+// a session's thumbnail: its home, or, once the drawing has grown past it, the drawing
+function thumbRect() {
+  const b = inkBox();
+  if (!b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return rectOf(homeBox());
+  return rectOf(growBox(doc.bgImage ? boxOr(b, homeBox()) : b, Math.max(b[2] - b[0], b[3] - b[1]) * .05));
+}
+// render part of the sheet (r, doc px: the home unless told otherwise) at scale S into a 2D canvas. crop trims it to the
+// drawing; bare leaves out the ground and its shade altogether
+const renderCanvas = (S, transparent, crop, r = rectOf(homeBox()), bare) => onTile(r, () => renderTile(S, transparent, crop, bare));
+function renderTile(S, transparent, crop, bare) {
+  const w = Math.max(1, Math.round(tile.w * S)), hgt = Math.max(1, Math.round(tile.h * S));
+  S = w / tile.w;
   const ctx = { field: makeTarget(w, hgt, FIELD), scratch: makeTarget(w, hgt, FIELD), erase: makeTarget(w, hgt, FIELD), group: makeTarget(w, hgt, FIELD), minSig: .7 / S };
   const out = makeTarget(w, hgt, FMT8);
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
@@ -5339,7 +5615,7 @@ function renderCanvas(S, transparent, crop) {
     }
   }
   const sh = SCN.mode === 1 ? 1 / Math.tan(doc.light.height * Math.PI / 180) : 0;   // shadows reach past the strokes
-  drawBg(out, transparent);
+  if (bare) clearTarget(out); else drawBg(out, transparent);
   for (const L of layers) {
     const lb = [Infinity, Infinity, -Infinity, -Infinity];
     buildLayer(L, ctx, lb);
@@ -5350,8 +5626,8 @@ function renderCanvas(S, transparent, crop) {
   }
   let x0 = 0, y0 = 0, x1 = w, y1 = hgt;
   if (crop && isFinite(bounds[0])) {
-    x0 = clamp(Math.floor(bounds[0] * S), 0, w); y0 = clamp(Math.floor(bounds[1] * S), 0, hgt);
-    x1 = clamp(Math.ceil(bounds[2] * S), 0, w); y1 = clamp(Math.ceil(bounds[3] * S), 0, hgt);
+    x0 = clamp(Math.floor((bounds[0] - tile.x) * S), 0, w); y0 = clamp(Math.floor((bounds[1] - tile.y) * S), 0, hgt);
+    x1 = clamp(Math.ceil((bounds[2] - tile.x) * S), 0, w); y1 = clamp(Math.ceil((bounds[3] - tile.y) * S), 0, hgt);
   }
   const cw = Math.max(1, x1 - x0), ch = Math.max(1, y1 - y0);
   const px = new Uint8Array(cw * ch * 4);
@@ -5411,10 +5687,11 @@ async function exportPNG() {
   await new Promise(r => setTimeout(r, 30));
   try {
     const lim = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), 8192);
-    let S = Math.min(ui.exp.scale, lim / doc.w, lim / doc.h);
+    const r = ui.exp.crop ? inkRect() : rectOf(winBox());       // the drawing, however far it runs, or just what's in the window
+    let S = Math.min(ui.exp.scale, lim / r.w, lim / r.h);
     const cap = isTouchUI ? 16e6 : 36e6;
-    if (doc.w * doc.h * S * S > cap) S = Math.sqrt(cap / (doc.w * doc.h));
-    const { cv, cw, ch } = renderCanvas(S, ui.exp.transparent, ui.exp.crop);
+    if (r.w * r.h * S * S > cap) S = Math.sqrt(cap / (r.w * r.h));
+    const { cv, cw, ch } = renderCanvas(S, ui.exp.transparent, ui.exp.crop, r);
     const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
     const now = new Date(), pad = n => String(n).padStart(2, '0');
     const name = `slip-metal-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.png`;
@@ -5451,9 +5728,9 @@ async function export3DPNG() {
 /* Models. The visible layers' heights are read back on a grid (each layer packed into 16 bits of RGBA8,
    then summed, so they stack exactly as in the 3D view, Depth included) and turned into a mesh. */
 function heightGrid(cells) {
-  const cell = Math.max(doc.w, doc.h) / cells, nx = Math.ceil(doc.w / cell), ny = Math.ceil(doc.h / cell);
-  const S = clamp(2 * nx / doc.w, .35, 2), fw = Math.round(doc.w * S), fh = Math.round(doc.h * S);
-  const ctx = { field: makeTarget(fw, fh, FIELD), scratch: makeTarget(fw, fh, FIELD), erase: makeTarget(fw, fh, FIELD), group: makeTarget(fw, fh, FIELD), minSig: .7 * doc.w / fw };
+  const cell = Math.max(tile.w, tile.h) / cells, nx = Math.ceil(tile.w / cell), ny = Math.ceil(tile.h / cell);
+  const S = Math.min(clamp(2 * nx / tile.w, .35, 2), 4096 / Math.max(tile.w, tile.h)), fw = Math.round(tile.w * S), fh = Math.round(tile.h * S);
+  const ctx = { field: makeTarget(fw, fh, FIELD), scratch: makeTarget(fw, fh, FIELD), erase: makeTarget(fw, fh, FIELD), group: makeTarget(fw, fh, FIELD), minSig: .7 * tile.w / fw };
   const out = makeTarget(nx + 1, ny + 1, FMT8), px = new Uint8Array((nx + 1) * (ny + 1) * 4);
   const hgt = new Float32Array((nx + 1) * (ny + 1));
   for (const L of doc.layers.filter(L => L.visible && L.strokes.length).flatMap(viewsOf)) {   // piles stack their heights
@@ -5474,22 +5751,30 @@ function heightGrid(cells) {
 }
 /* A mesh in any frame: map() places a doc point (x, y down, z up, in doc px) and dir() turns an outward
    direction the same way, so each face is wound outward whatever the format's axes. solid adds the
-   slab's walls and a floor, making a closed tile; shade goes to vertex colour (top 1, walls, floor darker). */
+   slab's walls and a floor, making a closed tile; otherwise it gets the mirrored underside the 3D view shows, and no base; shade goes to vertex colour (top 1, walls, floor darker). */
 function buildModel({ nx, ny, hgt }, map, dir, solid, base) {
   const pos = [], uv = [], shade = [], idx = [];
-  const vert = (x, y, z, s) => { pos.push(...map(x, y, z)); uv.push(x / doc.w, y / doc.h); shade.push(s); return pos.length / 3 - 1; };
+  const vert = (x, y, z, s) => { pos.push(...map(x, y, z)); uv.push((x - tile.x) / tile.w, (y - tile.y) / tile.h); shade.push(s); return pos.length / 3 - 1; };
   const tri = (a, b, c, out) => {
     const o = dir(...out), P = i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
     const A = P(a), B = P(b), C = P(c), u = B.map((v, i) => v - A[i]), v = C.map((w, i) => w - A[i]);
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     if (n[0] * o[0] + n[1] * o[1] + n[2] * o[2] < 0) idx.push(a, c, b); else idx.push(a, b, c);
   };
-  const X = i => i / nx * doc.w, Y = j => j / ny * doc.h, Z = (i, j) => base + hgt[j * (nx + 1) + i];
+  const X = i => tile.x + i / nx * tile.w, Y = j => tile.y + j / ny * tile.h, Z = (i, j) => base + hgt[j * (nx + 1) + i];
   const top = [];
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) top.push(vert(X(i), Y(j), Z(i, j), 1));
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const a = top[j * (nx + 1) + i], b = a + 1, c = a + nx + 1, d = c + 1;
     tri(a, c, b, [0, 0, 1]); tri(b, c, d, [0, 0, 1]);
+  }
+  if (!solid) {
+    const low = [];
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) low.push(vert(X(i), Y(j), -Z(i, j), 1));
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const a = low[j * (nx + 1) + i], b = a + 1, c = a + nx + 1, d = c + 1;
+      tri(a, c, b, [0, 0, -1]); tri(b, c, d, [0, 0, -1]);
+    }
   }
   if (solid) {
     // perimeter clockwise from the top-left corner, as [i, j] grid points
@@ -5505,7 +5790,7 @@ function buildModel({ nx, ny, hgt }, map, dir, solid, base) {
       const c = vert(X(p[0]), Y(p[1]), 0, .78), d = vert(X(q[0]), Y(q[1]), 0, .78);
       tri(a, c, b, o); tri(b, c, d, o);
     }
-    const mid = vert(doc.w / 2, doc.h / 2, 0, .6), floor = ring.map(([i, j]) => vert(X(i), Y(j), 0, .6));
+    const mid = vert(tile.x + tile.w / 2, tile.y + tile.h / 2, 0, .6), floor = ring.map(([i, j]) => vert(X(i), Y(j), 0, .6));
     for (let k = 0; k < floor.length; k++) tri(mid, floor[k], floor[(k + 1) % floor.length], [0, 0, -1]);
   }
   return { pos: new Float32Array(pos), uv: new Float32Array(uv), shade, idx: new Uint32Array(idx) };
@@ -5529,7 +5814,7 @@ function stlBlob(m) {
   return new Blob([dv.buffer], { type: 'model/stl' });
 }
 // glTF binary: one mesh, the 2D render as an unlit texture (it already carries the material's light)
-async function glbBlob(m, png, clear) {
+async function glbBlob(m, png) {
   const nv = m.pos.length / 3, nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
   for (let t = 0; t < m.idx.length; t += 3) {
     const n = triNormal(m.pos, m.idx[t], m.idx[t + 1], m.idx[t + 2]);
@@ -5551,7 +5836,7 @@ async function glbBlob(m, png, clear) {
     extensionsUsed: ['KHR_materials_unlit'],
     scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: session ? session.name : 'Relief' }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, COLOR_0: 3 }, indices: 4, material: 0 }] }],
-    materials: [{ name: 'Drawing', doubleSided: clear, alphaMode: clear ? 'MASK' : 'OPAQUE', ...(clear ? { alphaCutoff: .5 } : {}),
+    materials: [{ name: 'Drawing', doubleSided: true, alphaMode: 'MASK', alphaCutoff: .5,
       pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 1 }, extensions: { KHR_materials_unlit: {} } }],
     textures: [{ source: 0, sampler: 0 }], samplers: [{ magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 }],
     images: [{ bufferView: 5, mimeType: 'image/png' }],
@@ -5581,17 +5866,16 @@ async function exportModel(kind) {
   toast('Building model…');
   await new Promise(r => setTimeout(r, 30));
   try {
-    const g = heightGrid(kind === 'stl' ? 480 : 512), base = doc.w * SLAB;
-    const clear = doc.bg === 'none' && !doc.bgImage;
+    const r = tile3D(), long = Math.max(r.w, r.h);       // just the drawing, wherever it lies
     let blob;
     if (kind === 'stl') {
-      const s = 120 / doc.w;                        // a 120 mm tile, z up, ready for a slicer
-      blob = stlBlob(buildModel(g, (x, y, z) => [x * s, (doc.h - y) * s, z * s], (x, y, z) => [x, -y, z], true, base));
+      const s = 120 / long;                        // a tile 120 mm on its longer side, z up, ready for a slicer
+      blob = stlBlob(onTile(r, () => buildModel(heightGrid(480), (x, y, z) => [(x - r.x) * s, (r.y + r.h - y) * s, z * s], (x, y, z) => [x, -y, z], true, long * SLAB)));
     } else {
-      const s = .32 / Math.max(doc.w, doc.h);       // metres, y up, centred: 32 cm on the long side
-      const m = buildModel(g, (x, y, z) => [(x - doc.w / 2) * s, z * s, (y - doc.h / 2) * s], (x, y, z) => [x, z, y], !clear, clear ? 0 : base);
-      const { cv } = renderCanvas(Math.min(2, 4096 / Math.max(doc.w, doc.h)), false, false);
-      blob = await glbBlob(m, await new Promise(r => cv.toBlob(r, 'image/png')), clear);
+      const s = .32 / long;       // metres, y up, centred: 32 cm on the long side
+      const m = onTile(r, () => buildModel(heightGrid(512), (x, y, z) => [(x - r.x - r.w / 2) * s, z * s, (y - r.y - r.h / 2) * s], (x, y, z) => [x, z, y], false, 0));
+      const { cv } = renderCanvas(Math.min(2, 4096 / long), true, false, r, true);
+      blob = await glbBlob(m, await new Promise(r => cv.toBlob(r, 'image/png')));
     }
     const mb = (blob.size / 1048576).toFixed(1);
     await deliverFile(blob, `slip-metal-${stamp()}.${kind}`, blob.type, `Saved ${kind.toUpperCase()} · ${mb} MB`);
@@ -5670,11 +5954,9 @@ async function boot() {
     } catch (e) { console.error(e); DB.ok = false; seedDemo(); toast("Saved sessions couldn't be read"); }
   }
   for (const L of doc.layers) dirty.add(L.id);
-  const L0 = activeLayer();
-  if (L0) { ui.brush = L0.brush; if (brushTool()) ui.tool = L0.brush; }
+  adoptBrush();
   updUndo();
-  fit();
-  updateResolution();
+  frameHome();
   renderPanel();
   afterChange();
   if (document.fonts) document.fonts.ready.then(refreshSegs);
@@ -5683,11 +5965,11 @@ boot();
 // leaving the app (home button, app switcher): write now rather than after the debounce
 addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 addEventListener('pagehide', () => saveNow());
-window.__sm = { doc: () => doc, ui, request, setTool, exportPNG, export3DPNG, exportModel, T, view, applyView, zoomToPct, dirty, renderPanel, three, animate3D, heightGrid, render3D,
-  closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, screenToDoc, SC, lightOf, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
+window.__sm = { doc: () => doc, ui, request, setTool, exportPNG, export3DPNG, exportModel, T, tile: () => tile, view, applyView, eased, fitView, inkBox, step3D, zoomToPct, dirty, renderPanel, three, animate3D, heightGrid, render3D,
+  closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, screenToDoc, SC, lightOf, ownLight, fitShape, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
   stamps(st, P) { const b = new FBuf(); strokeStamps(st, P, b, doc.w, doc.h, .5); return Array.from(b.a.subarray(0, b.n)); },
-  glyphOf, GLYPHS, setText, letterNodes, textLayer, joinSnap, joinR, joinLen, beadUnder, newLayer, liveDone, undo, redo, hist, refsOf, loadRefFile, selectRef, stackItems, moveItem, docRecord, docFromRecord,
-  setDoc(d) { doc = withLight(d); gcTargets(); for (const L of doc.layers) dirty.add(L.id); view.z = view.zw = 1; fit(); updateResolution(); afterChange(); },
+  glyphOf, GLYPHS, setText, versionsOf, wearVersion, letterNodes, textLayer, joinSnap, joinR, joinLen, beadUnder, newLayer, liveDone, undo, redo, hist, refsOf, loadRefFile, selectRef, stackItems, moveItem, docRecord, docFromRecord,
+  setDoc(d) { doc = withLight(d); gcTargets(); for (const L of doc.layers) dirty.add(L.id); frameHome(); afterChange(); },
   demo() { seedDemo(); this.setDoc(doc); } };
 if (/[?&]lab=/.test(location.search)) document.body.append(h('script', { src: 'dev/lab.js' }));   // local A/B against reference images (dev only)
 if (/[?&]test\b/.test(location.search)) document.body.append(h('script', { src: 'dev/test.js' }));   // __sm.test checks (dev only)

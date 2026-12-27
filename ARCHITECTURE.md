@@ -20,9 +20,9 @@ page order; a new file takes a free number between its neighbours and gets its o
 | CSS file | Owns |
 |---|---|
 | `src/css/00-tokens.css` | Colour, type (the system font, 13px) and easing tokens on `:root`, page background and base type. |
-| `src/css/10-stage.css` | The full-window stage and the edgeless board, the clear board's checker on the page, the 3D window, empty state, guides, brush ring, the lasso, a reference's frame, the points on letters. |
+| `src/css/10-stage.css` | The full-window stage, the drawing's home it's laid out by, the clear board's checker on the page, the 3D window, empty state, guides, brush ring, the lasso, a reference's frame, the points on letters. |
 | `src/css/20-chrome.css` | The top bar: Files button and the drawing's name, status text, zoom bar and its menu, image button, the Export button and its popover. |
-| `src/css/30-tool-pill.css` | The dock (brushes, Flatten / Roll / Erase, Select, 3D, undo) and the context bar above it (preset balls, size, strength, canvas, depth, the Letters field). |
+| `src/css/30-tool-pill.css` | The dock (brushes, Flatten / Roll / Erase, Select, 3D, undo) and the context bar above it (preset balls, size, strength, turntable, depth, the Letters field). |
 | `src/css/40-panel.css` | The inspector: glass, dark glass, tabs, the material header, disclosure groups, phone layout. |
 | `src/css/50-controls.css` | Fill-bar sliders, rows, toggles, colour swatches, segmented controls, material chips, background swatches, layer rows (swipe to duplicate), buttons. |
 | `src/css/60-sessions-overlays.css` | Drawing cards (Files), the drop veil, the toast, the fatal message, touch and reduced-motion rules. |
@@ -31,24 +31,24 @@ page order; a new file takes a free number between its neighbours and gets its o
 |---|---|
 | `src/js/00-helpers.js` | Opens the IIFE. `$`, `$$`, maths (`clamp`, `lerp`, `sstep`), colour helpers, `h()` element builder, `ICON`. |
 | `src/js/05-brushes.js` | Slip, metal, stone and clay presets, `LIGHT_DEF`, `DEF`, `GEOM`, `BRUSHES`, `TOOLS` (the dock's brushes), `MODS` (Flatten, Roll), backgrounds `BGS`. |
-| `src/js/10-state.js` | `doc` (the drawing) and `ui` (tool, Flatten / Roll size and strength, open groups, prefs), layer lookups, `newLayer`. |
+| `src/js/10-state.js` | `doc` (the drawing; `doc.w` × `doc.h` is only its home frame), `tile` (the part of the endless canvas the fields hold) and `ui` (tool, Flatten / Roll size and strength, open groups, prefs), layer lookups, `newLayer`. |
 | `src/js/15-webgl.js` | The WebGL2 context, shader programs from `js/shaders.js`, VAOs and buffers, render targets. |
 | `src/js/20-stamps.js` | Turning a stroke's samples into stamps: `FBuf`, noise, `emitter`, `strokeStamps` (with the mouse's own feel, `st.m`). |
 | `src/js/25-fields.js` | Building each layer's height field from stamps (draw, erase, Flatten and Roll via `maskInto`, a stroke drawn over clay smoothing it via `levelInto`, moved selections), dirty tracking, field targets. |
 | `src/js/27-piles.js` | Merge or Stack per stroke: which pile each stroke joins (`pileInfo`), piles as views of a layer (`viewsOf`, `fieldOf`) with fields sized to their part of the board, rebuilds, the stroke in progress (`renderLive`, `texViews`) and committing it; joins (`updateJoins`: a stroke that starts or ends on clay adds only what's missing there; one drawn mostly over clay smooths it, `st.lv = 1`; one drawn on from an erased cut is laid whole and meets it per pixel, `st.lv = 2`); hit tests for the Join tool. |
 | `src/js/30-compositing.js` | Background and image textures, light direction, height uniforms, compositing layers to the screen (through `SCR`, so a held stroke redraws only the box it can change). |
-| `src/js/32-scene-light.js` | The board's light: key, sky and paper (`doc.light`), the scene buffers (summed heights, colours, the light that gets through), `updateScene`, `sceneUniforms`; while a stroke is drawn, `sceneRedo` and `mipBox` redo only the box it reaches. |
-| `src/js/35-view-3d.js` | The 3D relief view: pose and camera (`pose0`), grid, the board's top face over a ground cleared to the page colour, the MSAA target, `buildStacks`, `render3D`, orbit input. |
+| `src/js/32-scene-light.js` | The board's light, for the paper and shadows (`doc.light`), and each layer's own (`brushLight`, `ownLight` for older drawings), the scene buffers (summed heights, colours, the light that gets through), `updateScene`, `sceneUniforms`; while a stroke is drawn, `sceneRedo` and `mipBox` redo only the box it reaches. |
+| `src/js/35-view-3d.js` | The 3D relief view: pose and camera about the drawing's middle (`pose0`, `keepTile3D`), the turntable (`step3D`), grid, the MSAA target, `buildStacks`, `render3D`, orbit input. |
 | `src/js/40-frame-loop.js` | `request()` and the frame loop, the status readout. |
-| `src/js/45-view.js` | 2D view: cover-fit and the clamp that keeps the window covered at any zoom, pan or turn (`zMin`, `clampView`), `winDocSize` for new drawings, the zoom bar, board rotation, resolution, the close-up. |
+| `src/js/45-view.js` | 2D view: Fit (`fitPose`, `inkBox`), pan and zoom anywhere, the tile that follows the window (`keepTile`, `pickTile`), `winDocSize` for new drawings, the zoom bar, board rotation, resolution, the close-up. |
 | `src/js/50-history.js` | Undo and redo, sessions in IndexedDB (save, open, rename, delete, thumbnails), session files, prefs. |
 | `src/js/55-input.js` | Pen, mouse, finger and Force Touch: strokes, hold to snap (line, arc, circle), taps, two-finger gestures, lasso selection and moving it. |
 | `src/js/56-glyphs.js` | The alphabet for Letters: each character as rope lines with points (`GLYPHS`, `MARKS`, `glyphOf`). A new character goes here. |
-| `src/js/57-letters.js` | Letters: words as strokes (`st.lt`, `L.text`), laying them out (`setText`), their stamps (`letterStamps`), the text field, pulling points and moving letters, strokes drawn onto a letter (`attach`), a reused shape (`lastShape`), Reset. |
+| `src/js/57-letters.js` | Letters: words as strokes (`st.lt`, `L.text`), laying them out (`setText`), their stamps (`letterStamps`), the text field, pulling points and moving letters, strokes drawn onto a letter (`attach`), a reused shape (`lastShape`), each letter's original and edited versions (`versionsOf`, `wearVersion`, `dropVersion`, the bar by the letter: `showVersions`), Reset. |
 | `src/js/60-ui.js` | The dock and its context bar (`renderCtx`), the inspector (Brush, Layers, Board, Files) with disclosure groups, the Export popover, the drawing's name, the page colour (`paintPage`, `pageRgb`) and glass tone, toast, sliders and segments, layers, drawings list. |
 | `src/js/62-references.js` | Reference pictures: in the layer stack with stroke layers (`stackItems`, `setStack`, `moveItem`), adding one (`loadRefFile`), drawing them on screen only (`drawRef`), the frame on the board to move and resize one (`refDown`, `refMove`, `refUp`), row thumbnails. |
 | `src/js/65-images-in.js` | Dropping or picking an image to draw on (`loadImageFile`). |
-| `src/js/70-export-png.js` | `renderCanvas` at any scale, `deliverFile`, `exportPNG`, `export3DPNG`. |
+| `src/js/70-export-png.js` | `renderCanvas`: any part of the canvas at any scale (`onTile`, `inkRect`, `thumbRect`), `deliverFile`, `exportPNG`, `export3DPNG`. |
 | `src/js/75-export-models.js` | Models: `heightGrid`, `buildModel`, `stlBlob`, `glbBlob`, `exportModel`. |
 | `src/js/80-first-run-sample.js` | Synthetic gestures for the first-run drawing and the `?test` demo (`seedDemo`). |
 | `src/js/85-boot.js` | `boot()`, save on leaving, `window.__sm` for checks, loading `dev/lab.js` and `dev/test.js`. Closes the IIFE. |

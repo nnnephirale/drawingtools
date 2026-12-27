@@ -62,7 +62,7 @@ function seenBox() {
   const right = P && P.width && P.left > R.left + R.width / 2 ? P.left : R.right;
   const pts = [[R.left, R.top], [right, R.top], [right, R.bottom], [R.left, R.bottom]].map(([x, y]) => screenToDoc(x, y));
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const b = [Math.max(0, Math.min(...xs)), Math.max(0, Math.min(...ys)), Math.min(doc.w, Math.max(...xs)), Math.min(doc.h, Math.max(...ys))];
+  const b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   return b[2] - b[0] > 50 && b[3] - b[1] > 50 ? b : [0, 0, doc.w, doc.h];
 }
 function pickRef() {
@@ -113,7 +113,7 @@ function drawRef(r, target, view) {
   const tex = texOfRef(r);
   fullscreen(PR.ref, target, u => {
     bindTex(0, tex); gl.uniform1i(u.uTex, 0);
-    gl.uniform4f(u.uView, ...view); gl.uniform4f(u.uRect, r.x / doc.w, r.y / doc.h, r.w / doc.w, r.h / doc.h);
+    gl.uniform4f(u.uView, ...view); gl.uniform4f(u.uRect, (r.x - tile.x) / tile.w, (r.y - tile.y) / tile.h, r.w / tile.w, r.h / tile.h);
     gl.uniform1f(u.uOp, r.opacity);
   });
   gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);

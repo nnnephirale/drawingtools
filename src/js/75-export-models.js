@@ -1,9 +1,9 @@
 /* Models. The visible layers' heights are read back on a grid (each layer packed into 16 bits of RGBA8,
    then summed, so they stack exactly as in the 3D view, Depth included) and turned into a mesh. */
 function heightGrid(cells) {
-  const cell = Math.max(doc.w, doc.h) / cells, nx = Math.ceil(doc.w / cell), ny = Math.ceil(doc.h / cell);
-  const S = clamp(2 * nx / doc.w, .35, 2), fw = Math.round(doc.w * S), fh = Math.round(doc.h * S);
-  const ctx = { field: makeTarget(fw, fh, FIELD), scratch: makeTarget(fw, fh, FIELD), erase: makeTarget(fw, fh, FIELD), group: makeTarget(fw, fh, FIELD), minSig: .7 * doc.w / fw };
+  const cell = Math.max(tile.w, tile.h) / cells, nx = Math.ceil(tile.w / cell), ny = Math.ceil(tile.h / cell);
+  const S = Math.min(clamp(2 * nx / tile.w, .35, 2), 4096 / Math.max(tile.w, tile.h)), fw = Math.round(tile.w * S), fh = Math.round(tile.h * S);
+  const ctx = { field: makeTarget(fw, fh, FIELD), scratch: makeTarget(fw, fh, FIELD), erase: makeTarget(fw, fh, FIELD), group: makeTarget(fw, fh, FIELD), minSig: .7 * tile.w / fw };
   const out = makeTarget(nx + 1, ny + 1, FMT8), px = new Uint8Array((nx + 1) * (ny + 1) * 4);
   const hgt = new Float32Array((nx + 1) * (ny + 1));
   for (const L of doc.layers.filter(L => L.visible && L.strokes.length).flatMap(viewsOf)) {   // piles stack their heights
@@ -24,22 +24,30 @@ function heightGrid(cells) {
 }
 /* A mesh in any frame: map() places a doc point (x, y down, z up, in doc px) and dir() turns an outward
    direction the same way, so each face is wound outward whatever the format's axes. solid adds the
-   slab's walls and a floor, making a closed tile; shade goes to vertex colour (top 1, walls, floor darker). */
+   slab's walls and a floor, making a closed tile; otherwise it gets the mirrored underside the 3D view shows, and no base; shade goes to vertex colour (top 1, walls, floor darker). */
 function buildModel({ nx, ny, hgt }, map, dir, solid, base) {
   const pos = [], uv = [], shade = [], idx = [];
-  const vert = (x, y, z, s) => { pos.push(...map(x, y, z)); uv.push(x / doc.w, y / doc.h); shade.push(s); return pos.length / 3 - 1; };
+  const vert = (x, y, z, s) => { pos.push(...map(x, y, z)); uv.push((x - tile.x) / tile.w, (y - tile.y) / tile.h); shade.push(s); return pos.length / 3 - 1; };
   const tri = (a, b, c, out) => {
     const o = dir(...out), P = i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
     const A = P(a), B = P(b), C = P(c), u = B.map((v, i) => v - A[i]), v = C.map((w, i) => w - A[i]);
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     if (n[0] * o[0] + n[1] * o[1] + n[2] * o[2] < 0) idx.push(a, c, b); else idx.push(a, b, c);
   };
-  const X = i => i / nx * doc.w, Y = j => j / ny * doc.h, Z = (i, j) => base + hgt[j * (nx + 1) + i];
+  const X = i => tile.x + i / nx * tile.w, Y = j => tile.y + j / ny * tile.h, Z = (i, j) => base + hgt[j * (nx + 1) + i];
   const top = [];
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) top.push(vert(X(i), Y(j), Z(i, j), 1));
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const a = top[j * (nx + 1) + i], b = a + 1, c = a + nx + 1, d = c + 1;
     tri(a, c, b, [0, 0, 1]); tri(b, c, d, [0, 0, 1]);
+  }
+  if (!solid) {
+    const low = [];
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) low.push(vert(X(i), Y(j), -Z(i, j), 1));
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const a = low[j * (nx + 1) + i], b = a + 1, c = a + nx + 1, d = c + 1;
+      tri(a, c, b, [0, 0, -1]); tri(b, c, d, [0, 0, -1]);
+    }
   }
   if (solid) {
     // perimeter clockwise from the top-left corner, as [i, j] grid points
@@ -55,7 +63,7 @@ function buildModel({ nx, ny, hgt }, map, dir, solid, base) {
       const c = vert(X(p[0]), Y(p[1]), 0, .78), d = vert(X(q[0]), Y(q[1]), 0, .78);
       tri(a, c, b, o); tri(b, c, d, o);
     }
-    const mid = vert(doc.w / 2, doc.h / 2, 0, .6), floor = ring.map(([i, j]) => vert(X(i), Y(j), 0, .6));
+    const mid = vert(tile.x + tile.w / 2, tile.y + tile.h / 2, 0, .6), floor = ring.map(([i, j]) => vert(X(i), Y(j), 0, .6));
     for (let k = 0; k < floor.length; k++) tri(mid, floor[k], floor[(k + 1) % floor.length], [0, 0, -1]);
   }
   return { pos: new Float32Array(pos), uv: new Float32Array(uv), shade, idx: new Uint32Array(idx) };
@@ -79,7 +87,7 @@ function stlBlob(m) {
   return new Blob([dv.buffer], { type: 'model/stl' });
 }
 // glTF binary: one mesh, the 2D render as an unlit texture (it already carries the material's light)
-async function glbBlob(m, png, clear) {
+async function glbBlob(m, png) {
   const nv = m.pos.length / 3, nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
   for (let t = 0; t < m.idx.length; t += 3) {
     const n = triNormal(m.pos, m.idx[t], m.idx[t + 1], m.idx[t + 2]);
@@ -101,7 +109,7 @@ async function glbBlob(m, png, clear) {
     extensionsUsed: ['KHR_materials_unlit'],
     scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: session ? session.name : 'Relief' }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, COLOR_0: 3 }, indices: 4, material: 0 }] }],
-    materials: [{ name: 'Drawing', doubleSided: clear, alphaMode: clear ? 'MASK' : 'OPAQUE', ...(clear ? { alphaCutoff: .5 } : {}),
+    materials: [{ name: 'Drawing', doubleSided: true, alphaMode: 'MASK', alphaCutoff: .5,
       pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 1 }, extensions: { KHR_materials_unlit: {} } }],
     textures: [{ source: 0, sampler: 0 }], samplers: [{ magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 }],
     images: [{ bufferView: 5, mimeType: 'image/png' }],
@@ -131,17 +139,16 @@ async function exportModel(kind) {
   toast('Building model…');
   await new Promise(r => setTimeout(r, 30));
   try {
-    const g = heightGrid(kind === 'stl' ? 480 : 512), base = doc.w * SLAB;
-    const clear = doc.bg === 'none' && !doc.bgImage;
+    const r = tile3D(), long = Math.max(r.w, r.h);       // just the drawing, wherever it lies
     let blob;
     if (kind === 'stl') {
-      const s = 120 / doc.w;                        // a 120 mm tile, z up, ready for a slicer
-      blob = stlBlob(buildModel(g, (x, y, z) => [x * s, (doc.h - y) * s, z * s], (x, y, z) => [x, -y, z], true, base));
+      const s = 120 / long;                        // a tile 120 mm on its longer side, z up, ready for a slicer
+      blob = stlBlob(onTile(r, () => buildModel(heightGrid(480), (x, y, z) => [(x - r.x) * s, (r.y + r.h - y) * s, z * s], (x, y, z) => [x, -y, z], true, long * SLAB)));
     } else {
-      const s = .32 / Math.max(doc.w, doc.h);       // metres, y up, centred: 32 cm on the long side
-      const m = buildModel(g, (x, y, z) => [(x - doc.w / 2) * s, z * s, (y - doc.h / 2) * s], (x, y, z) => [x, z, y], !clear, clear ? 0 : base);
-      const { cv } = renderCanvas(Math.min(2, 4096 / Math.max(doc.w, doc.h)), false, false);
-      blob = await glbBlob(m, await new Promise(r => cv.toBlob(r, 'image/png')), clear);
+      const s = .32 / long;       // metres, y up, centred: 32 cm on the long side
+      const m = onTile(r, () => buildModel(heightGrid(512), (x, y, z) => [(x - r.x - r.w / 2) * s, z * s, (y - r.y - r.h / 2) * s], (x, y, z) => [x, z, y], false, 0));
+      const { cv } = renderCanvas(Math.min(2, 4096 / long), true, false, r, true);
+      blob = await glbBlob(m, await new Promise(r => cv.toBlob(r, 'image/png')));
     }
     const mb = (blob.size / 1048576).toFixed(1);
     await deliverFile(blob, `slip-metal-${stamp()}.${kind}`, blob.type, `Saved ${kind.toUpperCase()} · ${mb} MB`);

@@ -12,7 +12,7 @@ function drawStamps(target, buf, minSig) {
   gl.viewport(0, 0, target.w, target.h);
   gl.useProgram(PR.stamp.p);
   const r = target.rect;      // a pile's target covers only its part of the board
-  if (r) gl.uniform4f(PR.stamp.u.uRect, r[0], r[1], r[2], r[3]); else gl.uniform4f(PR.stamp.u.uRect, 0, 0, doc.w, doc.h);
+  if (r) gl.uniform4f(PR.stamp.u.uRect, r[0], r[1], r[2], r[3]); else gl.uniform4f(PR.stamp.u.uRect, tile.x, tile.y, tile.w, tile.h);
   gl.uniform1f(PR.stamp.u.uMinSigma, minSig);
   gl.uniform1f(PR.stamp.u.uScale, FIELD.scale);
   gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE);
@@ -56,9 +56,10 @@ function lvTmp(t) {
   return c;
 }
 function pxBox(t, b, pad) {         // doc-px box b on field target t, grown by pad texels: [x, y, w, h] for gl.scissor
-  const sx = T.w / doc.w, sy = T.h / doc.h, ox = t.rect ? t.tx : 0, oy = t.rect ? T.h - t.ty - t.h : 0;
-  const x0 = Math.max(Math.floor(b[0] * sx) - 1 - pad - ox, 0), x1 = Math.min(Math.ceil(b[2] * sx) + 1 + pad - ox, t.w);
-  const y0 = Math.max(Math.floor(T.h - b[3] * sy) - 1 - pad - oy, 0), y1 = Math.min(Math.ceil(T.h - b[1] * sy) + 1 + pad - oy, t.h);
+  const W = t.rect ? T.w : t.w, Hh = t.rect ? T.h : t.h;      // (an export's fields are their own size, not the screen's)
+  const sx = W / tile.w, sy = Hh / tile.h, ox = t.rect ? t.tx : 0, oy = t.rect ? Hh - t.ty - t.h : 0;
+  const x0 = Math.max(Math.floor((b[0] - tile.x) * sx) - 1 - pad - ox, 0), x1 = Math.min(Math.ceil((b[2] - tile.x) * sx) + 1 + pad - ox, t.w);
+  const y0 = Math.max(Math.floor(Hh - (b[3] - tile.y) * sy) - 1 - pad - oy, 0), y1 = Math.min(Math.ceil(Hh - (b[1] - tile.y) * sy) + 1 + pad - oy, t.h);
   return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)];
 }
 // (join = true: a stroke joining a cut end, st.lv = 2: no blur and no blend, just the higher of the two)
@@ -66,8 +67,8 @@ function levelInto(src, eTarget, dst, P, box, join) {
   fieldGen++;
   gl.disable(gl.BLEND);
   copyInto(src, dst);
-  const b = box || [0, 0, doc.w, doc.h], [A, B] = lvTmp(src);
-  const step = Math.max(.35, P.size * .5 * .7 * T.S / 3), reach = Math.ceil(step * 6) + 2;
+  const b = box || [tile.x, tile.y, tile.x + tile.w, tile.y + tile.h], [A, B] = lvTmp(src);
+  const step = Math.max(.35, P.size * .5 * .7 * (src.rect ? T.S : src.w / tile.w) / 3), reach = Math.ceil(step * 6) + 2;
   gl.enable(gl.SCISSOR_TEST);
   if (!join) {
     gl.scissor(...pxBox(src, b, reach));

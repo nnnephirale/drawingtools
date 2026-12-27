@@ -109,21 +109,89 @@ function attach(L, st) {
   if (!L.text || !L.strokes.some(s => s.lt)) return;
   const n = st.pts.length / 5, order = [0, n - 1];
   for (let i = 1; i < n - 1; i += Math.max(1, Math.floor(n / 40))) order.push(i);
-  for (const i of order) { const k = strokeAt(L, st.pts[i * 5], st.pts[i * 5 + 1]); if (k >= 0 && letterId(L.strokes[k])) { st.of = letterId(L.strokes[k]); return; } }
+  for (const i of order) { const k = strokeAt(L, st.pts[i * 5], st.pts[i * 5 + 1]); if (k >= 0 && letterId(L.strokes[k])) { st.of = letterId(L.strokes[k]); dropPref(L, st.of); return; } }
 }
 
 /* Laying the words out. Letters that were there before keep their shape and what was drawn on them, and glide to
    their new places; a newly typed one takes the shape that letter was last given anywhere in the drawing, so an A
-   worked on once comes back that way in every word. */
-function lastShape(ch) {
+   worked on once comes back that way in every word, until another version of it is picked. */
+function lastShape(ch, T) {
+  if (T && T.pref && ch in T.pref) return T.pref[ch];   // the version last picked for it in these words (null: the original)
   for (const L of [...doc.layers].reverse()) for (let i = L.strokes.length - 1; i >= 0; i--) {
-    const lt = L.strokes[i].lt;
-    if (!lt || lt.ch !== ch || lt.cut) continue;
-    const on = L.strokes.filter(s => s.of === lt.i);
-    if (pulled(lt) || on.length) return { st: L.strokes[i], on };
+    const lt = L.strokes[i].lt, v = lt && lt.ch === ch && !lt.cut && versionOf(L, L.strokes[i]);
+    if (v) return v;
   }
-  for (const L of [...doc.layers].reverse()) if (L.text && L.text.shapes && L.text.shapes[ch]) return L.text.shapes[ch];
+  for (const L of [...doc.layers].reverse()) { const v = savedShapes(L.text, ch); if (v.length) return v[v.length - 1]; }
   return null;
+}
+/* Versions. A letter's original is its glyph; an edited version is { st, on }: the letter as it was pulled and what
+   was drawn on it. The ones no letter wears any more are kept with the words (L.text.shapes: { ch: [version] }), so
+   nothing made is lost by typing over it, picking another version or Reset. L.text.pref is what a newly typed
+   letter takes: { ch: version, or null for the original }; with no entry it takes the latest edited one. */
+const savedShapes = (T, ch) => [].concat((T && T.shapes && T.shapes[ch]) || []);      // was a single version at first
+function versionOf(L, st) {
+  const on = L.strokes.filter(o => o.of === st.lt.i);
+  return on.length || Object.keys(st.lt.mv || {}).length ? { st, on } : null;
+}
+function sameVersion(a, b) {
+  const ma = a.st.lt.mv || {}, mb = b.st.lt.mv || {}, far = (p, q, e) => Math.hypot(p[0] - q[0], p[1] - q[1]) > e;
+  if (a.on.length !== b.on.length || [...Object.keys(ma), ...Object.keys(mb)].some(k => far(ma[k] || [0, 0], mb[k] || [0, 0], .05))) return false;
+  const at = (v, o, i) => { const [x, y] = origin(v.st.lt), u = 100 / v.st.lt.s; return [(o.pts[i] - x) * u, (o.pts[i + 1] - y) * u]; };
+  return a.on.every((o, k) => { const p = b.on[k]; return o.seed === p.seed && o.pts.length === p.pts.length && !far(at(a, o, 0), at(b, p, 0), .5) && !far(at(a, o, o.pts.length - 5), at(b, p, p.pts.length - 5), .5); });
+}
+function keepVersion(shapes, v) {
+  const ch = v.st.lt.ch, had = savedShapes({ shapes }, ch);
+  return had.some(o => sameVersion(o, v)) ? shapes : { ...shapes, [ch]: [...had, v] };
+}
+// every edited version of a letter in the drawing: the kept ones, then the ones letters wear now
+function versionsOf(ch) {
+  const all = doc.layers.flatMap(L => savedShapes(L.text, ch));
+  for (const L of doc.layers) for (const st of L.strokes) { const v = st.lt && st.lt.ch === ch && !st.lt.cut && versionOf(L, st); if (v) all.push(v); }
+  return all.filter((v, i) => !all.slice(0, i).some(o => sameVersion(o, v)));
+}
+// what was drawn on a version, drawn again on the letter st
+function wearOn(v, st) {
+  const same = new Map([[v.st.id, st.id]]);
+  return v.on.map(o => {
+    const n = carry(o, ...origin(v.st.lt), ...origin(st.lt), st.lt.s / v.st.lt.s); n.of = st.lt.i; n.id = uid(); same.set(o.id, n.id);
+    for (const k of ['jb0', 'jb1']) if (n[k]) n[k] = [same.get(n[k][0]) || n[k][0], n[k][1]];
+    return n;
+  });
+}
+// one letter put into a version (null: the original); the one it wore is kept
+function wearVersion(L, id, v) {
+  settleMoves(L);
+  const st = L.strokes.find(s => s.lt && s.lt.i === id);
+  if (!st || st.lt.cut) return;
+  const was = versionOf(L, st), { mv, ...lt } = st.lt;
+  if (v && v.st.lt.mv) lt.mv = v.st.lt.mv;
+  const now = letterStroke(lt, { ...st, pts: 0 }), before = (L.ops || []).map(() => 0), left = [];
+  L.strokes.forEach((s, i) => { if (s.of === id) (L.ops || []).forEach((o, k) => { if (o.at > i) before[k]++; }); else left.push(s === st ? now : s); });
+  if (L.ops) L.ops = L.ops.map((o, k) => ({ ...o, at: o.at - before[k] })).filter(o => o.at > 0);
+  L.strokes = [...left, ...(v ? wearOn(v, now) : [])];
+  const shapes = was ? keepVersion(L.text.shapes || {}, was) : L.text.shapes;
+  L.text = { ...L.text, ...(shapes ? { shapes } : {}), pref: { ...(L.text.pref || {}), [lt.ch]: v } };
+  dirty.add(L.id); gcTargets(); request();
+}
+// a version thrown away, everywhere: letters wearing it go back to the original
+function dropVersion(v) {
+  const ch = v.st.lt.ch;
+  for (const L of doc.layers) {
+    if (!L.text) continue;
+    const pick = (L.text.pref || {})[ch];
+    for (const id of L.strokes.filter(s => s.lt && s.lt.ch === ch && !s.lt.cut).map(s => s.lt.i)) {
+      const mine = versionOf(L, L.strokes.find(s => s.lt && s.lt.i === id));
+      if (mine && sameVersion(mine, v)) wearVersion(L, id, null);
+    }
+    const { [ch]: _, ...rest } = L.text.shapes || {}, left = savedShapes(L.text, ch).filter(o => !sameVersion(o, v));
+    L.text = { ...L.text, shapes: left.length ? { ...rest, [ch]: left } : rest };
+    if (pick) L.text.pref = { ...L.text.pref, [ch]: sameVersion(pick, v) ? null : pick };
+  }
+}
+// a letter just worked on is what the next one typed should look like
+function dropPref(L, id) {
+  const st = L.text && L.text.pref && L.strokes.find(s => s.lt && s.lt.i === id);
+  if (st && st.lt.ch in L.text.pref) { const { [st.lt.ch]: _, ...pref } = L.text.pref; L.text = { ...L.text, pref }; }
 }
 // the part of the window nothing floats over, in doc px: centre and size
 function openArea() {
@@ -180,24 +248,18 @@ function setText(L, str, { s, plain } = {}) {
   }
   L.params.size = clamp(old.s ? L.params.size * S / old.s : S * .15, 2, 140);
   for (const [id, ch] of fresh) {
-    const [nx, ny] = pos.get(id), src = lastShape(ch), lt = { i: id, ch, x: nx, y: ny, s: S };
+    const [nx, ny] = pos.get(id), src = lastShape(ch, old), lt = { i: id, ch, x: nx, y: ny, s: S };
     if (src && src.st.lt.mv) lt.mv = src.st.lt.mv;
     const st = letterStroke(lt); strokes.push(st);
-    if (src) {
-      const same = new Map([[src.st.id, st.id]]);
-      for (const o of src.on) {
-        const n = carry(o, ...origin(src.st.lt), nx, ny, S / src.st.lt.s); n.of = id; n.id = uid(); same.set(o.id, n.id);
-        for (const k of ['jb0', 'jb1']) if (n[k]) n[k] = [same.get(n[k][0]) || n[k][0], n[k][1]];
-        strokes.push(n);
-      }
-    }
+    if (src) strokes.push(...wearOn(src, st));
   }
-  // a letter that was worked on and is now typed over is remembered with the words, to come back when it's typed again
-  const shapes = plain ? {} : { ...(old.shapes || {}) };
-  if (!plain) for (const [id, st] of has) if (!pos.has(id)) { const on = L.strokes.filter(o => o.of === id); if (pulled(st.lt) || on.length) shapes[st.lt.ch] = { st, on }; }
+  // a letter that was worked on and is now typed over, or reset, is kept with the words as one of its versions
+  let shapes = old.shapes || {}, pref = old.pref;
+  for (const [id, st] of has) if (plain || !pos.has(id)) { const v = !st.lt.cut && versionOf(L, st); if (v) shapes = keepVersion(shapes, v); }
+  if (plain) pref = { ...pref, ...Object.fromEntries(Object.keys(shapes).map(c => [c, null])) };
   L.strokes = strokes;
   if (L.ops && L.ops.length) for (const op of L.ops) op.at = Math.min(op.at, strokes.length - fresh.size);
-  L.text = { str: chars.join(''), ids, x, y, s: S, auto, fit: { w: area.w, h: area.h }, ...(Object.keys(shapes).length ? { shapes } : {}) };
+  L.text = { str: chars.join(''), ids, x, y, s: S, auto, fit: { w: area.w, h: area.h }, ...(Object.keys(shapes).length ? { shapes } : {}), ...(pref ? { pref } : {}) };
   dirty.add(L.id); gcTargets(); request();
   if (missing.size) toast(`No shape for ${[...missing].join(' ')} yet`);
 }
@@ -239,7 +301,7 @@ function settleMoves(L) {
 /* The Letters tool. The field above the dock holds the words of the layer you're on; the board shows each letter's
    points. Pull a point to bend the letter, drag a letter by its body to move it, tap a letter to edit its words,
    tap empty board to start new ones there. New words get a layer of their own, so their size is theirs. */
-let ltNew = null, ltDrag = null, ltHot = null;
+let ltNew = null, ltDrag = null, ltHot = null, ltSel = null;      // ltSel: the letter last tapped or pulled, whose versions show
 let ltFull = false, ltKeep = false;      // whether the context bar was built with words to size; it's being rebuilt round the field
 const textLayer = () => { const L = activeLayer(); return !ltNew && L && L.visible && L.text && L.text.str && L.strokes.some(s => s.lt) ? L : null; };
 const ltField = h('textarea', { class: 'ltfield', rows: '1', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', placeholder: 'Type a word', 'aria-label': 'Letters' });
@@ -260,7 +322,7 @@ ltField.addEventListener('input', () => {
     L.visible = true;
   }
   const auto = /^(Slip|Metal|Stone|Clay)( \d+)?$/.test(L.name) || L.name === wordName(L.text?.str);
-  setText(L, ltField.value); ltNew = null;
+  setText(L, ltField.value); ltNew = null; ltSel = null;
   if (auto) L.name = wordName(L.text.str) || newLayer(L.brush).name;
   renderLayers(); updateEmpty(); drawNodes();
   if (!!textLayer() !== ltFull) { ltKeep = true; renderPanel(); ltKeep = false; } else refreshControls();
@@ -277,11 +339,11 @@ function lettersOn() {
   afterChange();
   if (!isTouchUI || !textLayer()) focusField();
 }
-function lettersOff() { if (document.activeElement === ltField) ltField.blur(); ltCancel(); ltNew = null; ltHot = null; selg.innerHTML = ''; board.classList.remove('ltpull', 'ltmove'); }
+function lettersOff() { if (document.activeElement === ltField) ltField.blur(); ltCancel(); ltNew = null; ltHot = null; ltSel = null; showVersions(null); selg.innerHTML = ''; board.classList.remove('ltpull', 'ltmove'); }
 
 const letterNodes = lt => { const g = glyphOf(lt.ch), u = lt.s / 100, [ox, oy] = origin(lt), mv = lt.mv || {}; return g.nodes.map(([x, y], i) => [ox + (x + (mv[i] ? mv[i][0] : 0)) * u, oy + (y + (mv[i] ? mv[i][1] : 0)) * u]); };
 function drawNodes() {
-  if (ui.tool !== 'letters') return;
+  if (ui.tool !== 'letters') { showVersions(null); return; }
   const L = textLayer(), k = docPerPx();
   let out = '';
   if (L) {
@@ -294,6 +356,51 @@ function drawNodes() {
   }
   if (ltNew) out += `<line class="ltcaret" x1="${ltNew.x}" x2="${ltNew.x}" y1="${ltNew.y - 22 * k}" y2="${ltNew.y + 22 * k}" stroke-width="${1.5 * k}"/>`;
   selg.innerHTML = out;
+  showVersions(ltDrag && ltDrag.moved ? null : L);
+}
+/* The versions of the letter in hand, in a small bar by it: the original first, then each edited one, drawn small.
+   It shows only for a letter that has been edited somewhere, and stays the same size at any zoom. */
+const ltVer = $('#ltver');
+let ltVerKey = '';
+function versionThumb(ch, v) {
+  const A = { ch, x: 0, y: 100, s: 100, ...(v && v.st.lt.mv ? { mv: v.st.lt.mv } : {}) }, box = [Infinity, Infinity, -Infinity, -Infinity];
+  const line = (P, w, closed) => {
+    for (const [x, y] of P) { box[0] = Math.min(box[0], x - w / 2); box[1] = Math.min(box[1], y - w / 2); box[2] = Math.max(box[2], x + w / 2); box[3] = Math.max(box[3], y + w / 2); }
+    return `<path stroke-width="${w.toFixed(1)}" d="M${P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L')}${closed ? 'Z' : P.length < 2 ? 'h.01' : ''}"/>`;
+  };
+  let out = letterPaths(A).map(p => line(p.X.map((x, i) => [x, p.Y[i]]), 13, p.closed)).join('');
+  if (v) {
+    const [ox, oy] = origin(v.st.lt), u = 100 / v.st.lt.s;
+    for (const o of v.on) if (!isMask(o)) { const P = []; for (let i = 0; i < o.pts.length; i += 5) P.push([(o.pts[i] - ox) * u, (o.pts[i + 1] - oy) * u + 100]); if (P.length) out += line(P, 10); }
+  }
+  return `<svg viewBox="${box[0]} ${box[1]} ${box[2] - box[0]} ${box[3] - box[1]}" aria-hidden="true">${out}</svg>`;
+}
+function showVersions(L) {
+  const st = L && ltSel && L.strokes.find(s => s.lt && s.lt.i === ltSel && !s.lt.cut), all = st ? versionsOf(st.lt.ch) : [];
+  if (!all.length) { ltVer.classList.remove('on'); ltVer.inert = true; ltVerKey = ''; return; }
+  const mine = versionOf(L, st), at = mine ? all.findIndex(v => sameVersion(v, mine)) : -1;
+  const key = [L.id, ltSel, at, ...all.map(v => [v.st, ...v.on].map(stId).join('.'))].join('|');
+  if (key !== ltVerKey) {
+    ltVerKey = key;
+    const btn = (v, i) => h('button', { type: 'button', title: v ? `Version ${i + 1}` : 'Original', 'aria-label': `${st.lt.ch}, ${v ? `version ${i + 1}` : 'original'}`, 'aria-pressed': String(i === at), html: versionThumb(st.lt.ch, v),
+      onclick: () => { if (i === at) return; mutate(() => wearVersion(L, st.lt.i, v)); renderCtx(false); drawNodes(); } });
+    const bin = (v, i) => h('button', { type: 'button', class: 'x', title: 'Delete this version', 'aria-label': `Delete version ${i + 1}`, html: '<svg viewBox="0 0 8 8" aria-hidden="true"><path stroke-width="1.3" d="M1.5 1.5l5 5M6.5 1.5l-5 5"/></svg>',
+      onclick: () => { mutate(() => dropVersion(v)); renderCtx(false); drawNodes(); toast('Version deleted', { label: 'Undo', fn: undo }); } });
+    ltVer.replaceChildren(btn(null, -1), h('span', { class: 'csep' }), ...all.map((v, i) => h('span', { class: 'v' }, btn(v, i), bin(v, i))));
+  }
+  // over the letter, or under it when there's no room; always inside the open part of the window. Measured round
+  // every version of it, so the bar holds still while you go through them
+  const c = Math.cos(view.r), sn = Math.sin(view.r), [cx, cy] = untransformedCentre(), k = docPerPx();
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const mv of [st.lt.mv, null, ...all.map(v => v.st.lt.mv)]) for (const p of letterPaths({ ...st.lt, mv })) p.X.forEach((v, j) => {
+    const dx = (v - doc.w / 2) / k, dy = (p.Y[j] - doc.h / 2) / k, x = cx + view.x + dx * c - dy * sn, y = cy + view.y + dx * sn + dy * c;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  });
+  const w = ltVer.offsetWidth, hh = ltVer.offsetHeight, pad = L.params.size / k * .6 + 12, top = 66, low = $('#ctx').getBoundingClientRect().top - 10 - hh;
+  const right = innerWidth - (innerWidth >= 780 && !panel.hasAttribute('hidden-state') ? 328 : 12) - w;
+  const y = y0 - pad - hh >= top ? y0 - pad - hh : y1 + pad <= low ? y1 + pad : top;
+  ltVer.style.left = clamp((x0 + x1 - w) / 2, 12, Math.max(12, right)) + 'px'; ltVer.style.top = Math.max(top, Math.min(low, y)) + 'px';
+  ltVer.classList.add('on'); ltVer.inert = false;
 }
 // what's under the pointer: a point { L, i, n }, a letter { L, i }, or null
 function ltHit(e) {
@@ -348,9 +455,9 @@ function ltUp(e) {
   const g = ltDrag; ltDrag = null;
   if (!g) return;
   if (e.type === 'pointercancel') { ltDrag = g; ltCancel(); return; }
-  if (g.moved) { if (g.snap && g.hit) { commit(g.snap); renderCtx(false); } return; }
-  if (g.hit) { ltNew = null; renderCtx(false); drawNodes(); if (g.hit.n === undefined || e.pointerType !== 'touch') focusField(); return; }
-  ltNew = { x: g.x, y: g.y }; ltHot = null; ltField.value = ''; renderCtx(false); drawNodes(); focusField();
+  if (g.moved) { if (g.snap && g.hit) { if (g.hit.n !== undefined) dropPref(g.hit.L, g.hit.i); ltSel = g.hit.i; commit(g.snap); renderCtx(false); } drawNodes(); return; }
+  if (g.hit) { ltNew = null; ltSel = g.hit.i; renderCtx(false); drawNodes(); if (g.hit.n === undefined || e.pointerType !== 'touch') focusField(); return; }
+  ltNew = { x: g.x, y: g.y }; ltHot = null; ltSel = null; ltField.value = ''; renderCtx(false); drawNodes(); focusField();
 }
 function ltCancel() {
   const g = ltDrag; ltDrag = null;
@@ -378,6 +485,6 @@ function lettersCtx() {
   items.push(
     slider({ label: 'Height', min: 40, max: Math.max(400, px(doc.h * .9)), step: 2, get: () => px((textLayer() || L).text.s), set: v => { const A = textLayer(); if (A) { setText(A, A.text.str, { s: v }); drawNodes(); refreshControls(); } } }),
     slider({ label: 'Size', title: 'How thick the clay is', min: 2, max: 140, step: 1, get: () => (textLayer() || L).params.size, set: v => { const A = textLayer(); if (A) { setParam(A, 'size', v); setText(A, A.text.str, { s: A.text.s }); drawNodes(); } } }));
-  if (L.strokes.some(s => s.lt ? pulled(s.lt) : s.of)) items.push(h('button', { type: 'button', class: 'cbtn', title: 'Back to the letters as typed, without what was pulled or drawn on them', onclick: plainLetters }, 'Reset'));
+  if (L.strokes.some(s => s.lt ? pulled(s.lt) : s.of)) items.push(h('button', { type: 'button', class: 'cbtn', title: 'Every letter back to its original; tap a letter to get an edited version back', onclick: plainLetters }, 'Reset'));
   return items;
 }

@@ -1,6 +1,7 @@
 /* ── stage + artboard ─────────────────────────────── */
-/* No edges: the stage is the whole window and the board always covers it (45-view.js keeps it that way). The
-   panel, dock and top bar float over the drawing; the page behind is painted the board's colour (paintPage). */
+/* No edges: the stage is the whole window, and the canvas always covers it wherever you go (45-view.js). The
+   board is the drawing's home, the frame everything is placed by; it's never drawn as one.
+   The panel, dock and top bar float over the drawing; the page behind is painted the paper's colour (paintPage). */
 .stage{position:fixed;inset:0;touch-action:none;overflow:hidden}
 .board{position:absolute;transform-origin:50% 50%;will-change:transform;touch-action:none}
 /* a clear board: the checker is the page's, so it carries on past the board in a glide or in 3D */
@@ -53,9 +54,6 @@ body.clear{
 .board.grab{cursor:grab}
 .guides{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .guides line{stroke:rgba(0,0,0,.16);stroke-width:1;vector-effect:non-scaling-stroke;stroke-dasharray:2 6}
-/* crop marks: the drawing's edges carried a little past its corners, only seen once zoomed out past the cover */
-.crop path{fill:none;stroke:rgba(0,0,0,.32);stroke-width:1;vector-effect:non-scaling-stroke}
-body.ondark .crop path{stroke:rgba(255,255,255,.4)}
 .empty{
   position:fixed;left:0;right:0;bottom:calc(156px + var(--safe-b));text-align:center;color:var(--ink-3);pointer-events:none;
   font-size:13px;transition:opacity .6s var(--ease);

@@ -27,14 +27,16 @@ function drawBg(target, transparent, view = target ? WHOLE : closeup.uv) {
   ensureImgTex();
   fullscreen(PR.bg, target, u => {
     gl.uniform4f(u.uView, ...view);
-    gl.uniform3f(u.uBg, ...bgSrgb());
+    gl.uniform3f(u.uBg, ...(doc.bgImage ? pageRgb() : bgSrgb()));      // past an image's edges the paper takes its average colour
     gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0);
     bindTex(0, imgTex); gl.uniform1i(u.uTex, 0);
-    gl.uniform2f(u.uDoc, doc.w, doc.h); gl.uniform1f(u.uSeed, 1);
+    gl.uniform2f(u.uDoc, tile.w, tile.h); gl.uniform2f(u.uOrg, tile.x, tile.y); gl.uniform4f(u.uImgR, ...homeUv()); gl.uniform1f(u.uSeed, 1);
     gl.uniform1i(u.uPaper, clear ? 0 : PAPER[doc.light.paper] || 0); gl.uniform1i(u.uClear, clear ? 1 : 0);
     sceneUniforms(u);
   });
 }
+// where the home (and so a backdrop image) lies on the tile, as parts of it, from its top left: x, y, w, h
+const homeUv = () => [-tile.x / tile.w, -tile.y / tile.h, doc.w / tile.w, doc.h / tile.h];
 function lightDir(deg, el = .66) {
   const a = deg * Math.PI / 180;
   return [Math.cos(a) * Math.cos(el), -Math.sin(a) * Math.cos(el), Math.sin(el)];
@@ -45,7 +47,7 @@ function hUniforms(u, L, tex) {
   bindTex(0, tex); gl.uniform1i(u.uField, 0);
   const fr = tex && tex._fr;       // a pile's field covers only its own part of the board
   if (fr) gl.uniform4f(u.uFRect, fr[0], fr[1], fr[2], fr[3]); else gl.uniform4f(u.uFRect, 0, 0, 0, 0);
-  gl.uniform1f(u.uInv, 1 / FIELD.scale); gl.uniform2f(u.uDoc, doc.w, doc.h);
+  gl.uniform1f(u.uInv, 1 / FIELD.scale); gl.uniform2f(u.uDoc, tile.w, tile.h);
   gl.uniform1f(u.uA, mergeA(P.merge));
   gl.uniform1f(u.uBevel, P.edge ?? 40); gl.uniform1f(u.uBulge, L.brush === 'metal' ? 0 : L.brush === 'stone' ? .3 : .5);
   gl.uniform1f(u.uPipe, L.brush === 'clay' ? P.pipe ?? 1.2 : 0);
@@ -63,13 +65,15 @@ function drawLayer(L, tex, target, tw, th, view = target ? WHOLE : closeup.uv) {
 function layerUniforms(u, L, tex, tw, th) {
   const P = L.params;
   hUniforms(u, L, tex);
-  gl.uniform2f(u.uRes, tw, th); gl.uniform2f(u.uDoc, doc.w, doc.h);
+  gl.uniform2f(u.uRes, tw, th); gl.uniform2f(u.uOrg, tile.x, tile.y);
   gl.uniform1f(u.uVol, P.vol);
   const metal = L.brush === 'metal', stone = L.brush === 'stone', clay = L.brush === 'clay', scene = doc.light.shadows;
   gl.uniform1f(u.uSky, P.sky ?? .3); gl.uniform1f(u.uRim, P.rim ?? .85);
-  // clay is lit by the scene's light; the others keep the height their material was tuned for, and turn
-  // with the scene's light once it casts shadows
-  const Ld = clay ? lightOf().dir : lightDir(scene ? doc.light.angle : P.light, metal ? .44 : stone ? .6 : .66);
+  const own = brushLight(P), Ld = own.dir;
+  // stone's fill lifts its shaded side; like clay's, its light is divided by what flat ground gets, so moving it
+  // changes the modelling and not how light the stone is. Both are 1 at stone's defaults.
+  const sky = f => .16 + .92 * f, fill = sky(P.lf ?? .32) / sky(.32), flat = (f, z) => .34 * f + 1.3 * (z + .08) / 1.08;
+  gl.uniform1f(u.uFill, fill); gl.uniform1f(u.uExpo, flat(1, Math.sin(DEF.stone.lh * Math.PI / 180)) / flat(fill, Ld[2]));
   gl.uniform3f(u.uL, Ld[0], Ld[1], Ld[2]);
   gl.uniform1i(u.uBrush, metal ? 1 : stone ? 2 : clay ? 3 : 0);
   gl.uniform1f(u.uPits, stone ? P.pits : 0); gl.uniform1f(u.uFacets, stone ? P.facets : 0);
@@ -82,6 +86,7 @@ function layerUniforms(u, L, tex, tw, th) {
   gl.uniform1f(u.uShadow, scene ? 0 : P.shadow); gl.uniform1f(u.uShadowDist, (P.size * .24 + 3) * P.vol);
   gl.uniform1f(u.uSeed, L.seed || 0); gl.uniform1f(u.uGlow, P.glow ?? 0);
   sceneUniforms(u, L);
+  gl.uniform3f(u.uKeyC, ...own.key); gl.uniform3f(u.uSkyC, ...own.sky); gl.uniform3f(u.uOpenC, ...own.open);
   return Ld;
 }
 /* The screen is composited into SCR.t and copied to the canvas. While a stroke is drawn, every frame after its
@@ -92,8 +97,8 @@ function layerUniforms(u, L, tex, tw, th) {
 const SCR = { t: null, key: '', rest: '' };
 let scrClip = null;
 function screenBox(b, w, h, view) {
-  const x0 = Math.floor((b[0] / doc.w - view[0]) / view[2] * w), x1 = Math.ceil((b[2] / doc.w - view[0]) / view[2] * w);
-  const y0 = Math.floor((1 - b[3] / doc.h - view[1]) / view[3] * h), y1 = Math.ceil((1 - b[1] / doc.h - view[1]) / view[3] * h);
+  const x0 = Math.floor(((b[0] - tile.x) / tile.w - view[0]) / view[2] * w), x1 = Math.ceil(((b[2] - tile.x) / tile.w - view[0]) / view[2] * w);
+  const y0 = Math.floor((1 - (b[3] - tile.y) / tile.h - view[1]) / view[3] * h), y1 = Math.ceil((1 - (b[1] - tile.y) / tile.h - view[1]) / view[3] * h);
   const a = clamp(x0, 0, w), c = clamp(y0, 0, h);
   return [a, c, Math.max(0, clamp(x1, 0, w) - a), Math.max(0, clamp(y1, 0, h) - c)];
 }
@@ -102,7 +107,7 @@ function compositeScreen() {
   const w = canvas.width, h = canvas.height, view = closeup.uv;
   if (!SCR.t || SCR.t.w !== w || SCR.t.h !== h) { freeTarget(SCR.t); SCR.t = makeTarget(w, h, FMT8); SCR.key = SCR.rest = ''; }
   const live = drawing && liveBox && isFinite(liveBox[0]);
-  const lookAt = builds => [SCN.mode, view.join(), doc.bg, imgId(doc.bgImage), JSON.stringify(doc.light), builds, refsSig(),
+  const lookAt = builds => [SCN.mode, view.join(), tile.x, tile.y, tile.w, tile.h, doc.bg, imgId(doc.bgImage), JSON.stringify(doc.light), builds, refsSig(),
     ...doc.layers.map(L => L.visible ? L.id + JSON.stringify(L.params) : '')].join('|');
   const look = lookAt(T.builds);
   const key = live ? liveFrom + '|' + look : '';
@@ -112,14 +117,14 @@ function compositeScreen() {
     // how far a layer reads its field around a pixel: its drop shadow (up to 1.6× its distance) and the normal's
     // one-texel step. The bevel is read at the pixel itself, so Edge doesn't widen it (it used to add Edge and a
     // radius: some 200 doc px of clay redrawn on every side, every frame)
-    const P = drawing.L.params, pad = (P.shadow > 0 ? (P.size * .24 + 3) * P.vol * 1.6 : 0) + 3 * doc.w * view[2] / w + 2;
+    const P = drawing.L.params, pad = (P.shadow > 0 ? (P.size * .24 + 3) * P.vol * 1.6 : 0) + 3 * tile.w * view[2] / w + 2;
     box = [liveBox[0] - pad, liveBox[1] - pad, liveBox[2] + pad, liveBox[3] + pad];
     if (SCN.mode && SC.did === 'part') { const q = SC.part; box = [Math.min(box[0], q[0]), Math.min(box[1], q[1]), Math.max(box[2], q[2]), Math.max(box[3], q[3])]; }
   }
   // an undo that changed only some strokes of one layer, drawn over a screen that was whole and at rest just before
   const ud = !live && undoDamage && SC.did !== 'full' && SCR.rest === undoDamage.gen + '|' + lookAt(undoDamage.builds) && layerById(undoDamage.id);
   if (ud) {
-    const P = ud.params, b = undoDamage.box, pad = (P.shadow > 0 ? (P.size * .24 + 3) * P.vol * 1.6 : 0) + 3 * doc.w * view[2] / w + 2;
+    const P = ud.params, b = undoDamage.box, pad = (P.shadow > 0 ? (P.size * .24 + 3) * P.vol * 1.6 : 0) + 3 * tile.w * view[2] / w + 2;
     box = [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
     if (SCN.mode && SC.did === 'part') { const q = SC.part; box = [Math.min(box[0], q[0]), Math.min(box[1], q[1]), Math.max(box[2], q[2]), Math.max(box[3], q[3])]; }
   }

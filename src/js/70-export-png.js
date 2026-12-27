@@ -2,10 +2,26 @@
    export: rebuild every layer at k× and composite off-screen
    ════════════════════════════════════════════════════════════════════ */
 let exporting = false;
-// render the whole document at scale S into a 2D canvas (also used for session thumbnails)
-function renderCanvas(S, transparent, crop) {
-  const w = Math.max(1, Math.round(doc.w * S)), hgt = Math.max(1, Math.round(doc.h * S));
-  S = w / doc.w;
+// draw with the fields' part of the sheet set to r for a moment (fn makes its own targets, so the screen's stand)
+function onTile(r, fn) { const was = tile; tile = r; try { return fn(); } finally { tile = was; } }
+// how far past its stamps a layer can show: its bevel and drop shadow, and as far as the light can throw it
+function showsPast(L) {
+  const P = L.params, sh = doc.light.shadows ? 1 / Math.tan(doc.light.height * Math.PI / 180) : 0;
+  return (P.size * .24 + 3) * P.vol * 1.6 + 8 + P.size * .9 * P.vol * sh;
+}
+const inkRect = () => { const b = inkBox(showsPast); return b ? rectOf(b) : rectOf(homeBox()); };
+// a session's thumbnail: its home, or, once the drawing has grown past it, the drawing
+function thumbRect() {
+  const b = inkBox();
+  if (!b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return rectOf(homeBox());
+  return rectOf(growBox(doc.bgImage ? boxOr(b, homeBox()) : b, Math.max(b[2] - b[0], b[3] - b[1]) * .05));
+}
+// render part of the sheet (r, doc px: the home unless told otherwise) at scale S into a 2D canvas. crop trims it to the
+// drawing; bare leaves out the ground and its shade altogether
+const renderCanvas = (S, transparent, crop, r = rectOf(homeBox()), bare) => onTile(r, () => renderTile(S, transparent, crop, bare));
+function renderTile(S, transparent, crop, bare) {
+  const w = Math.max(1, Math.round(tile.w * S)), hgt = Math.max(1, Math.round(tile.h * S));
+  S = w / tile.w;
   const ctx = { field: makeTarget(w, hgt, FIELD), scratch: makeTarget(w, hgt, FIELD), erase: makeTarget(w, hgt, FIELD), group: makeTarget(w, hgt, FIELD), minSig: .7 / S };
   const out = makeTarget(w, hgt, FMT8);
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
@@ -23,7 +39,7 @@ function renderCanvas(S, transparent, crop) {
     }
   }
   const sh = SCN.mode === 1 ? 1 / Math.tan(doc.light.height * Math.PI / 180) : 0;   // shadows reach past the strokes
-  drawBg(out, transparent);
+  if (bare) clearTarget(out); else drawBg(out, transparent);
   for (const L of layers) {
     const lb = [Infinity, Infinity, -Infinity, -Infinity];
     buildLayer(L, ctx, lb);
@@ -34,8 +50,8 @@ function renderCanvas(S, transparent, crop) {
   }
   let x0 = 0, y0 = 0, x1 = w, y1 = hgt;
   if (crop && isFinite(bounds[0])) {
-    x0 = clamp(Math.floor(bounds[0] * S), 0, w); y0 = clamp(Math.floor(bounds[1] * S), 0, hgt);
-    x1 = clamp(Math.ceil(bounds[2] * S), 0, w); y1 = clamp(Math.ceil(bounds[3] * S), 0, hgt);
+    x0 = clamp(Math.floor((bounds[0] - tile.x) * S), 0, w); y0 = clamp(Math.floor((bounds[1] - tile.y) * S), 0, hgt);
+    x1 = clamp(Math.ceil((bounds[2] - tile.x) * S), 0, w); y1 = clamp(Math.ceil((bounds[3] - tile.y) * S), 0, hgt);
   }
   const cw = Math.max(1, x1 - x0), ch = Math.max(1, y1 - y0);
   const px = new Uint8Array(cw * ch * 4);
@@ -95,10 +111,11 @@ async function exportPNG() {
   await new Promise(r => setTimeout(r, 30));
   try {
     const lim = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), 8192);
-    let S = Math.min(ui.exp.scale, lim / doc.w, lim / doc.h);
+    const r = ui.exp.crop ? inkRect() : rectOf(winBox());       // the drawing, however far it runs, or just what's in the window
+    let S = Math.min(ui.exp.scale, lim / r.w, lim / r.h);
     const cap = isTouchUI ? 16e6 : 36e6;
-    if (doc.w * doc.h * S * S > cap) S = Math.sqrt(cap / (doc.w * doc.h));
-    const { cv, cw, ch } = renderCanvas(S, ui.exp.transparent, ui.exp.crop);
+    if (r.w * r.h * S * S > cap) S = Math.sqrt(cap / (r.w * r.h));
+    const { cv, cw, ch } = renderCanvas(S, ui.exp.transparent, ui.exp.crop, r);
     const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
     const now = new Date(), pad = n => String(n).padStart(2, '0');
     const name = `slip-metal-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.png`;

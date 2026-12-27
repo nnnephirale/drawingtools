@@ -46,7 +46,7 @@ After two of Illustrator's 3D and Materials Substance stones, *Comet Pit Surface
 - Each record stores `v` (format) and `renderer` (shader generation, 3 = stone). Saved sessions re-render with the current shaders by design; `renderer` is there in case an old look ever needs keeping.
 - **Migration:** the single localStorage drawing from v1 becomes "Session 1". Prefs aren't rewritten until it's safely in IndexedDB. v1 prefs also take the new shared brush defaults once.
 - **Undo history** is per visit and resets when switching sessions.
-- **Brush defaults** are now shared by all three brushes (size 37, pressure .84, speed .15, tilt .33, merge .28, pooling .54, wobble .31, smoothing .92, drop ends). Stone starts at Volume 1.75 / Edge 11.
+- **Brush defaults** are now shared by all three brushes (size 37, pressure .84, speed .15, tilt .33, merge .28, pooling .54, wobble .31, smoothing .92, drop ends). Stone starts at Volume 1.75 / Edge 11 (2.29 / 54 since Round 33).
 - **Panel:** it floats over the artboard instead of pushing it aside, as see-through frosted glass (38% wash, blur 16). Legibility comes from the backdrop filter (contrast .78, brightness 1.1), darker inks inside the panel and a faint light halo, rather than an opaque fill. Slider tracks are faint frost and the filled part is the bright chip.
 - **Adaptive glass:** when what's behind the panel is dark (the board tone, or a photo's average, weighted by how much of the panel the board covers), it switches to smoky dark glass with light text, as in the user's reference.
 - **Touch:** palm rejection after Pencil use now needs a contact wider than 90px (it was 44, and Safari reports fingertips at around 40–60px, which silently ate pinches and two-finger taps). The corner readout shows the last touch size, for checking on the iPad.
@@ -572,3 +572,71 @@ drawable", with a video by ivantsankoo as the reference.
 - Typing is one undo step per visit to the field. On phones the dock was wider than the screen with one more tool, so
   its buttons are tighter there.
 - **Measured:** 6 to 14 ms a keystroke on a 13-letter line; 17 ms frames while pulling a point.
+
+## Round 32: Opens on Stone (27 Dec 2026)
+Marilyn's words: "take current clay settings as default for clay, but open in stone moving forward".
+- **A new browser and every new session start on Stone** (`OPEN_BRUSH`), even when the last board was Clay or the
+  eraser was in hand. A saved drawing still reopens on the material of the layer it was left on: the brush is what
+  that layer is made of, so switching it would turn the drawing to stone.
+- **Clay keeps its own defaults** (size 30, pressure .7, speed .1, tilt .2, wobble .22, merge .18, pooling .8,
+  smoothing .92, drop ends), now confirmed by her. The shared set (Brush defaults, above) stays for Stone, Slip and Metal.
+
+## Round 33: Versions of a letter, fuller stone (27 Dec 2026)
+Marilyn's words: "i'd like to be able to access both the original and edited version(s) of the letters" and "bump
+default vol of stone to 2.29 and edge to 54".
+- **Tap a letter that has been edited anywhere in the drawing** and a small bar shows by it: the original, then each
+  edited version, drawn small. Picking one changes only that letter, in one undo step. It sits by the letter and not
+  in the context bar because it's about that one letter, and it isn't there for letters never edited.
+- **Nothing made is lost.** Typing over a letter, picking another version and Reset all keep what the letter wore
+  (`L.text.shapes`, now a list for each character; the old single one still reads). Pulling the letter further
+  changes the version it wears; to branch, pick a version and pull: the picked one stays as it was. What was drawn on
+  a letter is part of its version; where the letter sits is not.
+- **Delete a version** with the × on its thumbnail (on hover; on touch, on the version in use). It goes from the whole
+  drawing, so letters wearing it return to the original, with Undo in the toast and no question asked first.
+- **A newly typed letter takes the version last picked for it** in those words (`L.text.pref`), or the latest edited
+  one when none was picked. After Reset, that's the original.
+- **Stone starts at Volume 2.29 and Edge 54.** Browsers still holding the old pair (1.75 / 11) take the new one once;
+  a pair set by hand is left alone, and so are layers already drawn.
+
+## Round 34: A canvas with no edges, 3D about the drawing's middle, a turntable (27 Dec 2026)
+Marilyn's words: "instead of setting a canvas size, can we go with an infinite canvas?", "remove canvas setting
+entirely in 3d", "the rotation axis should be the center of the object", "rotate in turntable mode (with no ease and
+easing options)" and "remove folded option for board too".
+- **Draw anywhere.** Pan and zoom go wherever you like and nothing is cut off. The crop marks and the size readout are
+  gone. `doc.w × doc.h` stays in the file as the drawing's *home*: the frame it was started in, which symmetry mirrors
+  about and a backdrop image fills. Past an image the paper takes the image's average colour. Old drawings open as they
+  were, and strokes that ran off the old board now show whole.
+- **How:** strokes were always kept raw, so only where they're drawn had to change. The fields hold one part of the canvas,
+  the `tile`. Over the home it is the home, so nothing there changed (299 of 7.7 million values differ, by 1 in 255);
+  past it, it follows the window. Moving it never touches a stroke, so undo and saved files know nothing about it. The
+  alternative, a board that grows, meant shifting every stroke and every undo step each time.
+- **Fit** shows the home, or the whole drawing once it has grown past it.
+- **Export:** Crop to the drawing takes in all of it, however far it runs. Off, you get what's in the window, since there is
+  no board left to export. STL is 120 mm on its longer side and keeps its base (a print needs one). GLB is now just the
+  drawing, both sides, no base, as 3D shows it.
+- **3D has no canvas.** The toggle and its C key are gone. The fields and mesh cover only the drawing, so small drawings on
+  a big canvas are finer than before. Frame cost is what "canvas off" was.
+- **3D turns about the middle of the drawing**, halfway through its thickness. If an undo or a slider moves that middle, the
+  view shifts with it so nothing jumps.
+- **Turntable** (T in 3D): eight seconds a turn on the drawing's own upright axis, Steady or Ease (slow while it
+  faces you, front or back, quick past its thin sides; her call, after a first version that slowed once a turn). It waits while you're holding the drawing and carries on from there. If the
+  screen can't keep up it drops resolution, never speed.
+- **Folded paper is gone**; drawings that used it open on Paper.
+- Export at a scale other than the screen's used to trim levelling strokes by the screen's pixels. Fixed on the way.
+
+## Round 35: Each brush has its own light, ⇧ to snap (27 Dec 2026)
+Marilyn's words: "lighting for individual brushes should go into the brush pane no?" and "user presses shift to activate
+that, so program is more sensitive to what the drawn shape should be, and the 'hold' needed is much lesser".
+- **Brush → Light** (Direction, Height, Fill) lights the layer's own form. Board → Light is now **Board → Shadows**: the
+  shadows and the paper, nothing else, and its sliders only show while shadows are on, since they did nothing when off.
+  One light for both was tidier on paper, but it changed clay fully, stone by half and the paper a little, from a pane
+  that said Board.
+- **Stone answers Height and Fill** as clay does. At its defaults it looks as it did, and its overall lightness holds as the
+  light moves, so only the modelling changes.
+- **Light brushes to match** (Board → Shadows) sets every layer to the shadows' direction, height and fill in one undoable step,
+  for when the whole scene should turn together.
+- Older drawings give each layer the light it was drawn under, so none changes. Turning a layer to the other material keeps
+  its light.
+- **⇧ snaps.** With it held, a rest of 150 ms (was 500) or simply letting go is enough, and the stroke may be far rougher: the
+  nearest of line, arc and circle wins, and a loop needn't close. A zigzag is still left alone. On a desktop nothing snaps without ⇧, so
+  its off switch is gone there. An iPad has no ⇧, so the longer hold and its switch stay.

@@ -131,7 +131,7 @@ float pnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(phash(i), phash(i+vec2(1,0)), f.x), mix(phash(i+vec2(0,1)), phash(i+vec2(1,1)), f.x), f.y); }
 float pfbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 4; i++){ s += a * pnoise(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
 // paper at doc px p: xy = slope of the sheet (for its normal), z = tone (multiplies the colour)
-vec3 paper(vec2 p, vec2 docSz, int kind, float seed){
+vec3 paper(vec2 p, int kind, float seed){
   if (kind == 0) return vec3(0., 0., 1.);
   vec2 s = vec2(seed * 7.1, seed * 3.3);
   float e = .7;
@@ -145,16 +145,6 @@ vec3 paper(vec2 p, vec2 docSz, int kind, float seed){
   // cockle: a sheet is never quite flat
   float c0 = pfbm(p / 260. + s * .1);
   g += vec2(pfbm((p + vec2(9., 0.)) / 260. + s * .1) - c0, pfbm((p + vec2(0., 9.)) / 260. + s * .1) - c0) * .55;
-  if (kind == 2) {
-    // folded in four and opened out: a valley down the middle, a ridge across it, every panel tilted a little
-    vec2 c = docSz * .5 + vec2(pnoise(vec2(p.y / 90., seed)) - .5, pnoise(vec2(p.x / 90., seed + 4.)) - .5) * 5.;
-    vec2 d = p - c;
-    // tanh of a large number overflows to NaN on Apple GPUs (exp(2x) / exp(2x)): clamp it first
-    g.x += -.045 * tanh(clamp(d.x / 2.2, -8., 8.)) * (1. - .25 * smoothstep(0., docSz.y * .5, abs(d.y)));
-    g.y += .03 * tanh(clamp(d.y / 2.2, -8., 8.)) * (1. - .25 * smoothstep(0., docSz.x * .5, abs(d.x)));
-    float crush = exp(-d.x * d.x / 3.) + .8 * exp(-d.y * d.y / 3.);
-    tone *= 1. - .06 * crush * (.6 + .8 * pnoise(p / 3. + s));
-  }
   return vec3(g, tone);
 }`;
 /* Reading the scene light (see FS_LIGHT), shared by the ground, the layers and the light buffer itself.
@@ -217,7 +207,9 @@ float keyVis(sampler2D lb, vec2 uv, float z){
 }`;
 const FS_BG = `#version 300 es
 precision highp float; in vec2 vUv;
-uniform vec3 uBg; uniform int uImg; uniform sampler2D uTex; uniform vec4 uView; uniform vec2 uDoc;
+uniform vec3 uBg; uniform int uImg; uniform sampler2D uTex; uniform vec4 uView; uniform vec2 uDoc, uOrg;   // uOrg: where the tile starts on the endless sheet, doc px
+uniform vec4 uImgR;                     // where the image lies on it, as parts of the tile, from its top left
+
 uniform int uPaper; uniform float uSeed;
 uniform int uLit;                       // 1: the scene buffers are there to read
 uniform sampler2D uLB, uSA;
@@ -230,10 +222,11 @@ ${SCENE_GLSL}
 void main(){
   vec2 uv = uView.xy + vUv * uView.zw;       // uView: the part of the board on the canvas (all of it, but in close-up)
   if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) { o = vec4(0.); return; }
-  vec3 c = uImg == 1 ? texture(uTex, vec2(uv.x, 1. - uv.y)).rgb : uBg;
+  vec3 c = uBg;
+  if (uImg == 1) { vec2 q = (vec2(uv.x, 1. - uv.y) - uImgR.xy) / uImgR.zw; vec3 t = texture(uTex, q).rgb; if (all(greaterThanEqual(q, vec2(0.))) && all(lessThanEqual(q, vec2(1.)))) c = t; }
   if (uLit == 0 && uPaper == 0) { o = uClear == 1 ? vec4(0.) : vec4(c, 1.); return; }
-  vec2 doc = vec2(uv.x, 1. - uv.y) * uDoc;
-  vec3 pp = paper(doc, uDoc, uPaper, uSeed);
+  vec2 doc = vec2(uv.x, 1. - uv.y) * uDoc + uOrg;
+  vec3 pp = paper(doc, uPaper, uSeed);
   vec3 alb = pow(c, vec3(2.2)) * pp.z;
   vec3 N = normalize(vec3(-pp.xy, 1.));
   float vis = 1., ao = 1.;
@@ -348,10 +341,11 @@ const FS_SCENE = `#version 300 es
 precision highp float; in vec2 vUv;
 ${GL_H}
 uniform int uMode; uniform float uK, uLift, uLod; uniform vec3 uCol; uniform int uImg; uniform sampler2D uTex;
-uniform sampler2D uBase; uniform vec4 uBaseCh;
+uniform sampler2D uBase; uniform vec4 uBaseCh, uImgR;
 out vec4 o;
 void main(){
-  if (uMode == 2) { vec3 c = uImg == 1 ? texture(uTex, vec2(vUv.x, 1. - vUv.y)).rgb : uCol; o = vec4(pow(c, vec3(2.2)), 1.); return; }
+  if (uMode == 2) { vec2 q = (vec2(vUv.x, 1. - vUv.y) - uImgR.xy) / uImgR.zw; vec3 c = uCol;
+    if (uImg == 1 && all(greaterThanEqual(q, vec2(0.))) && all(lessThanEqual(q, vec2(1.)))) c = textureLod(uTex, q, 0.).rgb; o = vec4(pow(c, vec3(2.2)), 1.); return; }
   if (uMode == 3) { o = vec4(textureLod(uTex, vUv, uLod).r); return; }
   lnA = log(uA);
   // a rolled snake of clay is a whole cylinder lying on the board: what we see is its upper half, standing on a
@@ -395,9 +389,9 @@ uniform vec3 uCam; uniform int uPass; uniform mat3 uRot; uniform float uSide, uD
 uniform vec4 uView;   // the part of the board on the canvas: (0,0,1,1) but in close-up
 #endif
 ${GL_H}
-uniform vec2 uRes;
+uniform vec2 uRes, uOrg;      // uOrg: where the tile starts on the endless sheet, doc px
 uniform float uVol;
-uniform vec3 uL;
+uniform vec3 uL; uniform float uFill, uExpo;
 uniform int uBrush;
 uniform vec3 uC0, uC1, uC2;
 uniform float uGloss, uShine, uBreak, uSpeckle, uGrain, uRough, uContrast, uIri, uShadow, uShadowDist, uSeed, uSky, uRim;
@@ -627,7 +621,7 @@ void main(){
   vec2 c = F(uv);
   float R = c.x;
   float fw = max(fwidth(R), 1e-4);
-  vec2 doc = vec2(uv.x, 1. - uv.y) * uDoc;
+  vec2 doc = vec2(uv.x, 1. - uv.y) * uDoc + uOrg;
 #ifdef MESH
   vec3 tx = vP;
 #else
@@ -766,8 +760,8 @@ void main(){
       alb *= 1. - cav * .65;                                         // crater floors sit in shadow and dust
       float ndl = dot(N, L);
       float diff = clamp((ndl + .08) / 1.08, 0., 1.);
-      float amb = .12 + .22 * N.z;
-      col = alb * (amb * (1. - cav * .5) + 1.3 * diff);
+      float amb = (.12 + .22 * N.z) * uFill;
+      col = alb * (amb * (1. - cav * .5) + 1.3 * diff) * uExpo;
       vec3 Rr = reflect(-V, N);
       float fres = .04 + .96 * pow(1. - clamp(N.z, 0., 1.), 5.);
       float spec = stoneEnv(Rr, L, uGloss) * fres * mix(.2, 14., uGloss * uGloss);
@@ -874,6 +868,7 @@ uniform int uHasStack;
 uniform mat4 uMVP;
 uniform float uVol, uDepth, uLift, uSide;
 uniform float uRound;             // off the canvas: round sides (see below)
+uniform vec2 uOrg;                // where the tile starts, doc px
 uniform vec2 uStep;               // the grid's spacing, in uv
 uniform vec2 uUvOff, uUvScale;    // where the grid lies on the board: the whole of it, or a patch over a pile
 out vec2 vUv; out vec3 vP; out float vH;
@@ -930,7 +925,7 @@ void main(){
   float z = h * uVol * uDepth + st;
   if (uRound <= 0. || h > 0. || st > 0.) z += uLift;      // the seam itself isn't lifted: the halves meet there
   z *= uSide;
-  vP = vec3(uv.x * uDoc.x, (1. - uv.y) * uDoc.y, z);
+  vP = vec3(uv.x * uDoc.x + uOrg.x, (1. - uv.y) * uDoc.y + uOrg.y, z);
   gl_Position = uMVP * vec4(vP, 1.);
 }`;
 // one layer's height × uK: raw into a float target (the stack), or packed into 16 bits of RGBA8 for reading back
@@ -944,19 +939,6 @@ void main(){
   if (uEnc > 0.) { float x = floor(clamp(hh / uEnc, 0., 1.) * 65535. + .5), hi = floor(x / 256.); o = vec4(hi / 255., (x - hi * 256.) / 255., 0., 1.); }
   else o = vec4(hh, 0., 0., 0.);
 }`;
-// the artboard as a slab: the top face is the background exactly as in 2D, the sides shade with the light
-const VS_SLAB = `#version 300 es
-layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aUv;
-uniform mat4 uMVP; out vec3 vN; out vec2 vUv;
-void main(){ vN = aN; vUv = aUv; gl_Position = uMVP * vec4(aP, 1.); }`;
-const FS_SLAB = `#version 300 es
-precision highp float; in vec3 vN; in vec2 vUv;
-uniform vec3 uBg, uL; uniform int uImg; uniform sampler2D uTex; out vec4 o;
-void main(){
-  vec3 c = uImg == 1 ? texture(uTex, vUv).rgb : uBg;
-  float s = vN.z > .5 ? 1. : .62 + .3 * max(dot(vN, uL), 0.);
-  o = vec4(c * s, 1.);
-}`;
 
-return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT, VS_SLAB, FS_SLAB };
+return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT };
 })();

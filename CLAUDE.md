@@ -27,7 +27,8 @@ matches the area you're touching.
 - Any change that adds, moves or removes a file updates the map in `ARCHITECTURE.md` in the same commit.
   `node dev/build.mjs --check` fails when a file is missing from the map or `index.html` is stale; run it
   before every commit.
-- Every change Marilyn can see goes in `changelog.html` in the same turn: first in `CHANGES` under its day, and in
+- Don't update `changelog.html` unasked. Once visible work has settled, offer in one line to update it,
+  and on a yes cover everything since the last entry in one pass: first in `CHANGES` under its day, and in
   `FEATURES` / `SHORTCUTS` if they changed. Plain words, no file paths. When seeing it says more than reading it, add
   a figure (`FIGURES`) recorded with `node scripts/changes-clips.mjs <name>`, and look at the recording first.
 - After each round, add a "Round N" section to `DESIGN-NOTES.md`: what changed and why, in plain words.

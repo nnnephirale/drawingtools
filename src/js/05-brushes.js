@@ -32,7 +32,7 @@ const STONE_PRESETS = [
   { name: 'Basalt',    color: '#3C3B3A', pits: .26, facets: .65, grit: .85, scale: 1.1, relief: 1.18, gloss: .05, shine: 1.06 },
   { name: 'Meteorite', color: '#2A2725', pits: .7,  facets: .35, grit: .3,  scale: 1.2, relief: 1,   gloss: .6,  shine: 1 },
 ];
-// modelling clay after the plasticine reliefs: one colour, matte to waxy, lit by the board's light
+// modelling clay after the plasticine reliefs: one colour, matte to waxy, lit by its own light
 const CLAY_PRESETS = [
   { name: 'Coral',      color: '#C9452F', gloss: .35, grain: .3,  glow: .6 },
   { name: 'Bone',       color: '#E6E1D6', gloss: .3,  grain: .25, glow: .35 },
@@ -45,33 +45,35 @@ const CLAY_PRESETS = [
 const DEF = {
   slip: {
     size: 37, pressure: .84, speed: .15, tilt: .33, vary: .31, merge: .28, pool: .54, smooth: .92, end: 'drop', taper: 1.2,
-    color: '#E4E1DA', gloss: .55, shine: 1, brk: .3, speckle: 0, grain: .35, vol: 1, edge: 20, light: 120, shadow: 0, preset: 'Porcelain',
+    color: '#E4E1DA', gloss: .55, shine: 1, brk: .3, speckle: 0, grain: .35, vol: 1, edge: 20, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Porcelain',
   },
   metal: {
     size: 37, pressure: .84, speed: .15, tilt: .33, vary: .31, merge: .28, pool: .54, smooth: .92, end: 'drop', taper: 1.4,
     c0: '#101215', c1: '#6F757B', c2: '#F6F7F8', sky: .39, rim: .86, contrast: 1, brk: .15, rough: .08, grain: .7, shine: 1, iri: 0,
-    vol: 1, edge: 60, light: 300, shadow: 0, preset: 'Chrome',
+    vol: 1, edge: 60, light: 300, lh: 25, lf: .32, shadow: 0, preset: 'Chrome',
   },
   stone: {
     size: 37, pressure: .84, speed: .15, tilt: .33, vary: .31, merge: .28, pool: .54, smooth: .92, end: 'drop', taper: 1.2,
     color: '#8E8B86', pits: .85, facets: 0, grit: .75, scale: 1, relief: 1, gloss: .06, shine: .6,
-    vol: 1.75, edge: 11, light: 120, shadow: 0, preset: 'Comet Pit',
+    vol: 2.29, edge: 54, light: 135, lh: 34, lf: .32, shadow: 0, preset: 'Comet Pit',
   },
   // Edge past any radius keeps every stroke round all the way over: a rolled snake of clay, never a puddle
   clay: {
     size: 30, pressure: .7, speed: .1, tilt: .2, vary: .22, merge: .18, pool: .8, smooth: .92, end: 'drop', taper: 1.2,
-    color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, vol: 1, edge: 160, pipe: 1.2, light: 135, shadow: 0, preset: 'Coral',
+    color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral',
   },
 };
 const GEOM = new Set(['size', 'pressure', 'speed', 'tilt', 'vary', 'merge', 'pool', 'smooth', 'end', 'taper', 'pipe']);
 const BRUSHES = ['slip', 'metal', 'stone', 'clay'];
+const OPEN_BRUSH = 'stone';           // what a new browser and every new board start on
 const TOOLS = ['clay', 'stone'];      // brushes offered in the dock (v2: Slip and Metal are retired from it, but their layers still render and stay editable)
 // shaping tools: a stroke of one reshapes the active layer's material (FS_MOD), like the eraser cuts it
 const MODS = { flatten: 'flat', roll: 'roll' };
 const NAMES = { slip: 'Slip', metal: 'Metal', stone: 'Stone', clay: 'Clay' };
 const PRESETS = { slip: SLIP_PRESETS, metal: METAL_PRESETS, stone: STONE_PRESETS, clay: CLAY_PRESETS };
 const BGS = [['Paper', '#F4F2EE'], ['Stone', '#E2DFD8'], ['Sand', '#CDBFAD'], ['Sage', '#7F9A7E'], ['Slate', '#6F747B'], ['Ink', '#161616'], ['Clear', 'none']];
-/* The board's light (see 32-scene-light.js), kept with the drawing. New drawings get real shadows on paper;
+/* Each layer is lit by its own params: light (direction), lh (height, degrees) and lf (fill), in Brush → Light.
+   The board's light (see 32-scene-light.js), kept with the drawing, casts the shadows and lights the paper. New drawings get real shadows on paper;
    drawings from before scene light keep the look they were made with until it's turned on. */
 const LIGHT_DEF = { shadows: true, angle: 135, height: 38, soft: .45, fill: .32, shade: 1, paper: 'paper' };
 const LIGHT_OLD = { ...LIGHT_DEF, shadows: false, paper: 'plain' };
