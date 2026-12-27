@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 8ebd26925172089b -->
+<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 c3a9f2d22085e653 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -778,13 +778,18 @@ const STONE_PRESETS = [
 ];
 // modelling clay after the plasticine reliefs: one colour, matte to waxy, lit by its own light
 const CLAY_PRESETS = [
-  { name: 'Coral',      color: '#C9452F', gloss: .35, grain: .3,  glow: .6 },
-  { name: 'Bone',       color: '#E6E1D6', gloss: .3,  grain: .25, glow: .35 },
-  { name: 'Ochre',      color: '#D49A3E', gloss: .5,  grain: .25, glow: .55 },
-  { name: 'Periwinkle', color: '#94A8DB', gloss: .25, grain: .2,  glow: .3 },
-  { name: 'Cocoa',      color: '#6B3B27', gloss: .55, grain: .3,  glow: .3 },
-  { name: 'Iris',       color: '#4A4DA6', gloss: .4,  grain: .25, glow: .4 },
-  { name: 'Moss',       color: '#7D8D4B', gloss: .3,  grain: .35, glow: .4 },
+  { name: 'Coral',      color: '#C9452F', gloss: .35, grain: .3,  glow: .6, metal: 0 },
+  { name: 'Bone',       color: '#E6E1D6', gloss: .3,  grain: .25, glow: .35, metal: 0 },
+  { name: 'Ochre',      color: '#D49A3E', gloss: .5,  grain: .25, glow: .55, metal: 0 },
+  { name: 'Periwinkle', color: '#94A8DB', gloss: .25, grain: .2,  glow: .3, metal: 0 },
+  { name: 'Cocoa',      color: '#6B3B27', gloss: .55, grain: .3,  glow: .3, metal: 0 },
+  { name: 'Iris',       color: '#4A4DA6', gloss: .4,  grain: .25, glow: .4, metal: 0 },
+  { name: 'Moss',       color: '#7D8D4B', gloss: .3,  grain: .35, glow: .4, metal: 0 },
+  // the same clay cast and polished: gloss is the polish, glow the rose light round its edges
+  { name: 'Silver',     color: '#D9D8D6', gloss: .6,  grain: .2,  glow: .12, metal: 1 },
+  { name: 'Rose',       color: '#E3C2B8', gloss: .62, grain: .2,  glow: .9,  metal: 1 },
+  { name: 'Gold',       color: '#E2B565', gloss: .66, grain: .18, glow: .25, metal: 1 },
+  { name: 'Chrome',     color: '#ECEEF0', gloss: .95, grain: .08, glow: 0,   metal: 1 },
 ];
 const DEF = {
   slip: {
@@ -804,7 +809,7 @@ const DEF = {
   // Edge past any radius keeps every stroke round all the way over: a rolled snake of clay, never a puddle
   clay: {
     size: 30, pressure: .7, speed: .1, tilt: .2, vary: .22, merge: .18, pool: .8, smooth: .92, end: 'drop', taper: 1.2,
-    color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral',
+    color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, metal: 0, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral',
   },
 };
 const GEOM = new Set(['size', 'pressure', 'speed', 'tilt', 'vary', 'merge', 'pool', 'smooth', 'end', 'taper', 'pipe']);
@@ -862,16 +867,17 @@ gl.getExtension('EXT_color_buffer_half_float');
 gl.getExtension('EXT_float_blend');
 
 // GLSL lives in js/shaders.js
-const { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT } = window.SM_SHADERS;
+const { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_GEO, FS_NONE, VS_MESH, FS_DEPTH, FS_HGT } = window.SM_SHADERS;
 
 function compile(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
   return s;
 }
-function program(vs, fs) {
+function program(vs, fs, keep) {      // keep: outputs of the vertex shader to capture into a buffer
   const p = gl.createProgram();
   gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  if (keep) gl.transformFeedbackVaryings(p, keep, gl.INTERLEAVED_ATTRIBS);
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
@@ -889,11 +895,16 @@ const PR = {
   bg: program(VS_FULL, FS_BG),
   ref: program(VS_FULL, FS_REF),
   comp: program(VS_FULL, fsComp(false)),
-  mesh: program(VS_MESH, fsComp(true)),
+  geo: program(VS_GEO, FS_NONE, ['gV']),
+  depth: program(VS_MESH, FS_DEPTH),
   hgt: program(VS_FULL, FS_HGT),
   scene: program(VS_FULL, FS_SCENE),
   light: program(VS_FULL, FS_LIGHT),
 };
+
+// the 3D material shader for one brush, compiled the first time that brush is seen in 3D
+const meshPR = {};
+const meshFor = b => meshPR[b] || (meshPR[b] = program(VS_MESH, fsComp(true, { slip: 0, metal: 1, stone: 2, clay: 3 }[b])));
 
 // stamp geometry: one quad, instanced per stamp
 const stampVAO = gl.createVertexArray();
@@ -1437,7 +1448,7 @@ function pileInfo(L) {
     for (let i = c.n; i < n; i++) addToPiles(c, L, i);
     c.n = n; c.views = null;
   }
-  if (!c.piles.length) c.piles.push({ k: 0, first: 0, keep: new Set(), b: [0, 0, 0, 0] });
+  if (!c.piles.length) c.piles.push({ k: 0, first: 0, keep: new Set(), b: [0, 0, 0, 0], pts: [] });
   return c;
 }
 // stroke i's stamps where they now sit, thinned to about a third of their radius apart: x, y, r, reach
@@ -1490,7 +1501,7 @@ function addToPiles(c, L, i) {
   p.keep.add(i);
   p.b = [Math.min(p.b[0], b[0]), Math.min(p.b[1], b[1]), Math.max(p.b[2], b[2]), Math.max(p.b[3], b[3])];
   p.tr = null; p.patches = null;
-  if (k) for (const v of pts) p.pts.push(v);
+  for (const v of pts) p.pts.push(v);
   c.of[i] = k; c.touch[i] = top >= 0;
   for (let j = 0; j < pts.length; j += 4) {
     const key = cellKey(Math.floor(pts[j] / PCELL), Math.floor(pts[j + 1] / PCELL));
@@ -2038,7 +2049,8 @@ function layerUniforms(u, L, tex, tw, th) {
   gl.uniform3f(u.uL, Ld[0], Ld[1], Ld[2]);
   gl.uniform1i(u.uBrush, metal ? 1 : stone ? 2 : clay ? 3 : 0);
   gl.uniform1f(u.uPits, stone ? P.pits : 0); gl.uniform1f(u.uFacets, stone ? P.facets : 0);
-  gl.uniform1f(u.uDScale, P.scale ?? 1); gl.uniform1f(u.uRelief, P.relief ?? 1);
+  gl.uniform1f(u.uDScale, clay ? clamp(P.size / 46, .4, 2.5) : P.scale ?? 1); gl.uniform1f(u.uMetal, clay ? P.metal ?? 0 : 0);      // clay's dents grow with the rope
+  gl.uniform1f(u.uRelief, P.relief ?? 1);
   const c0 = lin(hexRgb(metal ? P.c0 : P.color)), c1 = metal ? lin(hexRgb(P.c1)) : [0, 0, 0], c2 = metal ? lin(hexRgb(P.c2)) : [0, 0, 0];
   gl.uniform3f(u.uC0, ...c0); gl.uniform3f(u.uC1, ...c1); gl.uniform3f(u.uC2, ...c2);
   gl.uniform1f(u.uGloss, P.gloss ?? 0); gl.uniform1f(u.uShine, P.shine ?? 1); gl.uniform1f(u.uBreak, P.brk ?? 0);
@@ -2419,7 +2431,7 @@ function sceneUniforms(u, L) {
 // Object space is doc px (x right, y down) with z towards the viewer; the camera sees it through a y flip.
 // At rx = ry = 0 the drawing lands exactly where it sits in 2D, so entering and leaving can glide. It turns about its own
 // middle (px, py): the centre of what's drawn, halfway through its thickness (z = 0, where its two halves meet).
-const three = { px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
+const three = { hand: 'turn', px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
 const POSE = { rx: -.62, ry: .38, zoom: .8, panX: 0, panY: 0 };
 // the pose 3D opens on: the drawing in the middle, filling zoom .8 of the window, but never larger than 2D's Fit shows it
 const pose0 = () => { const b = inkBox() || homeBox(), sw = stage.clientWidth || 1, sh = stage.clientHeight || 1, k = Math.max(1, cssW) / doc.w;
@@ -2440,7 +2452,7 @@ const M4 = {
 function camera3D(w, hgt) {
   const vw = innerWidth, vh = innerHeight, sr = stage.getBoundingClientRect();
   const dist = doc.h * vh / Math.max(1, cssH) / (2 * Math.tan(FOV / 2)) / three.zoom;
-  const ext = Math.hypot(tile.w, tile.h) * .7 + 200;
+  const ext = Math.hypot(tile.w, tile.h) * .7 + 200 + Math.max(0, ...doc.layers.map(L => L.place ? Math.abs(L.place.z) : 0));
   const near = Math.max(dist * .05, dist - ext), far = dist + ext;
   const ox = (sr.left + sr.width / 2 + three.panX - vw / 2) * 2 / vw, oy = -(sr.top + sr.height / 2 + three.panY - vh / 2) * 2 / vh;
   let m = M4.tr(-three.px, -three.py, 0);
@@ -2456,51 +2468,68 @@ function camera3D(w, hgt) {
   return { mvp: m, eye: [e[0] + three.px, -e[1] + three.py, e[2]], toObj, rot, ppd };
 }
 
-/* One grid shared by every layer, about 7 screen px per cell. Finer is wasted: a GPU shades pixels in 2×2
-   blocks per triangle, so pixel-sized triangles cost several times the pixels they cover. Steps keep a
+/* nx × ny cells, each four triangles round a point at its centre. (Cells split along one diagonal gave outlines that ran
+   the other way a saw-toothed edge.) Points go row by row, each row's corners and then its centres, so any run of rows is
+   one run of points; the last row's centres are there only to keep the rows alike. copies: the same cells again, for
+   as many patches drawn at once. */
+function cellMesh(nx, ny, copies) {
+  const row = 2 * nx + 1, nv = row * (ny + 1), uv = new Float32Array(nv * 2), idx = new Uint32Array(nx * ny * 12 * copies);
+  for (let j = 0, k = 0; j <= ny; j++) {
+    for (let i = 0; i <= nx; i++) { uv[k++] = i / nx; uv[k++] = 1 - j / ny; }
+    for (let i = 0; i < nx; i++) { uv[k++] = (i + .5) / nx; uv[k++] = 1 - (Math.min(j, ny - 1) + .5) / ny; }
+  }
+  for (let p = 0, k = 0; p < copies; p++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const a = p * nv + j * row + i, b = a + 1, c = a + row, d = c + 1, m = a + nx + 1;
+    idx[k++] = a; idx[k++] = m; idx[k++] = b; idx[k++] = b; idx[k++] = m; idx[k++] = d;
+    idx[k++] = d; idx[k++] = m; idx[k++] = c; idx[k++] = c; idx[k++] = m; idx[k++] = a;
+  }
+  return { uv, idx, nv, row };
+}
+/* One grid shared by every layer, 3 to 6 screen px per cell: fine enough for a clean outline. (It was 7 while
+   every frame worked its points out again; now they're kept, see buildGeo.) Much finer is wasted, as a GPU shades pixels
+   in 2×2 blocks per triangle. Steps keep a
    zoom from rebuilding it every frame. */
 let grid = null;
-const GRID_STEPS = [96, 128, 192, 256, 384, 512];
-function ensureGrid(ppd, thin) {
+const GRID_STEPS = [96, 128, 192, 256, 384, 512, 768];
+function ensureGrid(ppd, thin, many) {
   // a thin rope (small letters) gets finer cells, down to 4 px, so its round side isn't cut from two or three
-  const want = Math.max(tile.w, tile.h) * ppd / clamp(thin * ppd / 5, 4, 7), cells = GRID_STEPS.find(n => n >= want) || 512;
+  const want = Math.max(tile.w, tile.h) * ppd / clamp(thin * ppd / 7, 3.2, 6), top = many ? 384 : 768, cells = GRID_STEPS.find(n => n >= want && n <= top) || top;
   const cell = Math.max(tile.w, tile.h) / cells, nx = Math.ceil(tile.w / cell), ny = Math.ceil(tile.h / cell);
   if (grid && grid.nx === nx && grid.ny === ny) return grid;
-  if (grid) { gl.deleteVertexArray(grid.vao); gl.deleteBuffer(grid.vb); gl.deleteBuffer(grid.ib); }
-  const uv = new Float32Array((nx + 1) * (ny + 1) * 2), idx = new Uint32Array(nx * ny * 6);
-  for (let j = 0, k = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { uv[k++] = i / nx; uv[k++] = 1 - j / ny; }
-  for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
-    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
-  }
+  if (grid) { gl.deleteVertexArray(grid.vao); gl.deleteBuffer(grid.vb); gl.deleteBuffer(grid.ib); freeGeo(); }
+  const { uv, idx } = cellMesh(nx, ny, 1);
   const vao = gl.createVertexArray(), vb = gl.createBuffer(), ib = gl.createBuffer();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
-  return grid = { nx, ny, vao, vb, ib, n: idx.length };
+  return grid = { nx, ny, row: 2 * nx + 1, vao, vb, ib };
 }
 /* A pile is drawn as patches of PATCH × PATCH cells laid over its own part of the board, on the board's cell
    lattice, so its vertices fall where the whole grid's would: full rows would make every small pile cost the
    whole width of the board. */
 const PATCH = 16;
 let patch = null;
-function ensurePatch() {
-  if (patch) return patch;
-  const n = PATCH, uv = new Float32Array((n + 1) * (n + 1) * 2), idx = new Uint32Array(n * n * 6);
-  for (let j = 0, k = 0; j <= n; j++) for (let i = 0; i <= n; i++) { uv[k++] = i / n; uv[k++] = 1 - j / n; }
-  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1;
-    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
+// n: how many patches one draw may need; the index buffer repeats the same cells once for each
+function ensurePatch(count) {
+  const n = PATCH, nv = (2 * n + 1) * (n + 1);
+  if (!patch) {
+    const { uv } = cellMesh(n, n, 0), vao = gl.createVertexArray(), vb = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    patch = { vao, nv, n: n * n * 12, max: 0, ib: null };
   }
-  const vao = gl.createVertexArray(), vb = gl.createBuffer(), ib = gl.createBuffer();
-  gl.bindVertexArray(vao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-  gl.bindVertexArray(null);
-  return patch = { vao, n: idx.length };
+  if (count > patch.max) {
+    const max = Math.ceil(count * 1.5) + 8, { idx } = cellMesh(n, n, max);
+    if (patch.ib) gl.deleteBuffer(patch.ib);
+    gl.bindVertexArray(null);
+    patch.ib = gl.createBuffer(); patch.max = max;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, patch.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  }
+  return patch;
 }
 // the patches over a pile's part (uv rect fr): [uUvOff x, y] each, on the grid's lattice, leaving out any
 // that none of its stamps reach (the corners round a dab); kept on the pile until it or the grid changes
@@ -2539,7 +2568,7 @@ function layerRows(L, g) {
   }
   const pad = L.params.size * 2.5 + (L.params.edge ?? 40) + 20;   // swelling, pools, drops and the bevel
   const j0 = all ? 0 : clamp(Math.floor((y0 - pad - tile.y) / tile.h * g.ny), 0, g.ny), j1 = all ? g.ny : clamp(Math.ceil((y1 + pad - tile.y) / tile.h * g.ny), j0, g.ny);
-  c = { key, count: (j1 - j0) * g.nx * 6, offset: j0 * g.nx * 6 * 4 };
+  c = { key, j0, j1, count: (j1 - j0) * g.nx * 12, offset: j0 * g.nx * 12 * 4 };
   rowSpan.set(L, c);
   return c;
 }
@@ -2560,16 +2589,17 @@ function ensureMS(w, hgt) {
 }
 function freeMS() {
   if (MS) { gl.deleteFramebuffer(MS.fb); gl.deleteRenderbuffer(MS.c); gl.deleteRenderbuffer(MS.d); freeTarget(MS.lo); MS = null; }
-  stackTs.forEach(freeTarget); stackTs = []; freeTarget(stackAcc); stackAcc = null; stackKey = '';
+  stackTs.forEach(freeTarget); stackTs = []; freeTarget(stackAcc); stackAcc = null; stackKey = ''; freeGeo();
 }
 /* What each visible layer stands on: stacks[k] = the summed heights of layers 0..k-1. All built before the
    3D pass, because switching framebuffers in the middle of it makes a tiled GPU (every Apple device) write
    the whole multisampled colour and depth out and read them back each time. Needs a float field; on
    8-bit-only GPUs layers all start from the board. */
+const standsOn = (layers, k) => k > 0 && layers[k].place === layers[k - 1].place;      // a moved piece stands on nothing but its own piles
 function buildStacks(layers) {
   if (FIELD.scale !== 1 || layers.length < 2) return null;
   // rebuilt only when a field, the depth or a layer's form changed: turning the view reuses them
-  const key = [fieldGen, ui.depth, T.w, T.h, ...layers.map(L => `${L.id}:${L.params.vol}:${L.params.merge}:${L.params.edge}:${L.params.pipe}:${L.brush}`)].join('|');
+  const key = [fieldGen, ui.depth, T.w, T.h, ...layers.map(L => `${L.id}:${L.params.vol}:${L.params.merge}:${L.params.edge}:${L.params.pipe}:${L.brush}:${isPlaced(L) ? 1 : 0}`)].join('|');
   if (key === stackKey && stackTs.length >= layers.length) return stackTs;
   stackKey = key;
   // one running sum of the heights so far (stackAcc); each layer or pile gets a copy of it, a pile only of its
@@ -2586,6 +2616,7 @@ function buildStacks(layers) {
   }
   for (let k = 0; k < layers.length; k++) {
     const L = layers[k], t = fieldOf(L);
+    if (k && !standsOn(layers, k)) clearTarget(stackAcc);
     if (k) {
       let s = stackTs[k];
       if (!s || s.w !== t.w || s.h !== t.h) { freeTarget(s); s = stackTs[k] = makeTarget(t.w, t.h, FIELD); }
@@ -2604,12 +2635,121 @@ function buildStacks(layers) {
   return stackTs;
 }
 
+/* Each view's points, worked out once on the GPU (VS_GEO) and kept until the view, the grid, Depth or what it stands
+   on changes: turning the drawing, moving a piece, the depth pass and the shadows all reuse them. */
+let geo = [];
+function freeGeo() { for (const q of geo) if (q) { gl.deleteBuffer(q.buf); gl.deleteVertexArray(q.vao); } geo = []; }
+function buildGeo(layers, g, stacks) {
+  // only the patches its stamps reach, a pile or not: the empty board around a stroke costs as much to draw and leave out
+  // again as clay does. Moved content can lie past its own stamps, so those layers are drawn by whole rows.
+  const parts = layers.map(L => { const fr = fieldOf(L).tex._fr, p = L.pile || !(L.ops && L.ops.length) && pileInfo(L).piles[0]; return fr ? pilePatches(fr, g, L.pile) : p && p.pts.length ? pilePatches([0, 0, 1, 1], g, p) : null; });
+  const pt = ensurePatch(Math.max(1, ...parts.map(p => p ? p.length : 0)));
+  for (let i = layers.length; i < geo.length; i++) if (geo[i]) { gl.deleteBuffer(geo[i].buf); gl.deleteVertexArray(geo[i].vao); }
+  geo.length = layers.length;
+  let on = false;
+  for (const [i, L] of layers.entries()) {
+    const rows = parts[i] ? null : layerRows(L, g), P = L.params, st = stacks && standsOn(layers, i) ? stacks[i].tex : null;
+    const key = [L.id, fieldGen, ui.depth, g.nx, g.ny, tile.x, tile.y, tile.w, tile.h, P.vol, P.merge, P.edge, P.pipe, L.brush, st ? stackKey : '', rows ? rows.offset + ',' + rows.count : parts[i].length + ':' + (L.pile ? L.pile.k : -1)].join('|');
+    let q = geo[i];
+    if (q && q.key === key && q.ib === (rows ? g.ib : pt.ib)) continue;
+    const bytes = 16 * (rows ? g.row * (g.ny + 1) : pt.nv * Math.max(1, parts[i].length));
+    if (!q) q = geo[i] = { buf: gl.createBuffer(), vao: gl.createVertexArray(), bytes: 0 };
+    if (q.bytes !== bytes) { gl.bindBuffer(gl.ARRAY_BUFFER, q.buf); gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_COPY); q.bytes = bytes; }
+    q.ib = rows ? g.ib : pt.ib;
+    gl.bindVertexArray(q.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, q.buf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, q.ib);
+    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    q.key = key; q.count = rows ? rows.count : pt.n * parts[i].length; q.offset = rows ? rows.offset : 0;
+    if (!q.count) continue;
+    if (!on) { on = true; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(PR.geo.p); gl.enable(gl.RASTERIZER_DISCARD); }
+    const u = PR.geo.u;
+    hUniforms(u, L, fieldOf(L).tex);
+    gl.uniform1f(u.uVol, P.vol); gl.uniform1f(u.uDepth, ui.depth); gl.uniform1f(u.uRound, 1); gl.uniform2f(u.uStep, 1 / g.nx, 1 / g.ny);
+    bindTex(1, st); gl.uniform1i(u.uStack, 1); gl.uniform1i(u.uHasStack, st ? 1 : 0);
+    if (rows) {
+      const first = rows.j0 * g.row, n = (rows.j1 - rows.j0 + 1) * g.row;
+      gl.uniform2f(u.uUvOff, 0, 0); gl.uniform2f(u.uUvScale, 1, 1);
+      gl.bindVertexArray(g.vao); gl.bindBufferRange(gl.TRANSFORM_FEEDBACK_BUFFER, 0, q.buf, first * 16, n * 16);
+      gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, first, n); gl.endTransformFeedback();
+    } else {
+      gl.uniform2f(u.uUvScale, PATCH / g.nx, PATCH / g.ny);
+      gl.bindVertexArray(pt.vao); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, q.buf);
+      gl.beginTransformFeedback(gl.POINTS);
+      for (const o of parts[i]) { gl.uniform2f(u.uUvOff, o[0], o[1]); gl.drawArrays(gl.POINTS, 0, pt.nv); }
+      gl.endTransformFeedback();
+    }
+    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+  }
+  if (on) { gl.disable(gl.RASTERIZER_DISCARD); gl.bindVertexArray(null); }
+}
+// everything a 3D pass needs: the views to draw (pieces that were moved last, each on its own), the camera, their points
+function scene3D(w, hgt) {
+  const vis = doc.layers.filter(L => L.visible && L.strokes.length), views = [...vis.filter(L => !L.place), ...vis.filter(isPlaced)].flatMap(viewsOf);
+  const cam = camera3D(w, hgt), g = ensureGrid(cam.ppd, views.length ? Math.min(...views.map(L => L.params.size)) : 40, vis.length > 6);
+  buildGeo(views, g, buildStacks(views));
+  // which layer each view belongs to: a layer's piles share its lift, plus a hair each so they never z-fight
+  let li = -1;
+  const lift = views.map(L => { if (!L.pile || !L.pile.k) li++; return .03 * (li + 1) + .004 * (L.pile ? L.pile.k : 0); });
+  return { views, cam, g, lift };
+}
+function drawView(u, V, i) {
+  const q = geo[i];
+  if (!q || !q.count) return;
+  gl.uniform1f(u.uLift, V.lift[i]);
+  gl.bindVertexArray(q.vao);
+  for (const side of [1, -1]) { gl.uniform1f(u.uSide, side); gl.drawElements(gl.TRIANGLES, q.count, gl.UNSIGNED_INT, q.offset); }      // each stroke has a mirrored underside
+}
+function drawDepth(V, mvp, pick) {
+  const u = PR.depth.u;
+  gl.useProgram(PR.depth.p);
+  gl.uniform2f(u.uStep, 1 / V.g.nx, 1 / V.g.ny); gl.uniform2f(u.uOrg, tile.x, tile.y);
+  for (const [i, L] of V.views.entries()) {
+    hUniforms(u, L, fieldOf(L).tex);
+    gl.uniformMatrix4fv(u.uMVP, false, L.place ? M4.mul(mvp, placeOf(L.place).M) : mvp);
+    gl.uniform4f(u.uPick, ...(pick ? pick(L) : [0, 0, 0, 0]));
+    drawView(u, V, i);
+  }
+  gl.bindVertexArray(null);
+}
+/* Shadows between pieces: the drawing seen from the board's light, as depths. The light stays put in the room, so the
+   map is drawn again as the drawing turns; the points are kept, so that costs little. */
+const SUN = 2048;
+let sun = null;
+function ensureSun() {
+  if (sun) return sun;
+  const tex = gl.createTexture(), fb = gl.createFramebuffer();
+  bindTex(8, tex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SUN, SUN);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+  gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+  const smp = (f, cmp) => { const s = gl.createSampler(); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, cmp ? gl.COMPARE_REF_TO_TEXTURE : gl.NONE]]) gl.samplerParameteri(s, k, v); return s; };
+  gl.bindSampler(8, smp(gl.NEAREST, false)); gl.bindSampler(9, smp(gl.LINEAR, true));      // the same map twice: read plain, and compared
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return sun = { tex, fb };
+}
+function drawSun(V, li) {
+  const S = ensureSun(), on = V.views.length > 1 && (doc.light.shadows || anyPlaced());
+  if (!on) return null;
+  const w = li.dir, l = Math.hypot(w[0], w[1]) || 1, a = [-w[1] / l, w[0] / l, 0], b = [w[1] * a[2] - w[2] * a[1], w[2] * a[0] - w[0] * a[2], w[0] * a[1] - w[1] * a[0]];
+  const thick = Math.max(0, ...V.views.map(L => L.params.size * L.params.vol * 3)), half = Math.hypot(tile.w, tile.h) / 2;
+  const R = half + Math.max(0, ...V.views.map(L => L.place ? Math.abs(L.place.z) + Math.hypot(L.place.c[0] - three.px, L.place.c[1] - three.py) : 0)) + thick;
+  const m = V.cam.rot, at = [three.px, three.py, 0], o = new Float32Array(16);      // the drawing turned into the room, then seen along the light
+  [a, b, w.map(v => -v)].forEach((ax, r) => { const d = m3T(m, ax); for (let c = 0; c < 3; c++) o[c * 4 + r] = d[c] / R; o[12 + r] = -(d[0] * at[0] + d[1] * at[1] + d[2] * at[2]) / R; });
+  o[15] = 1;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, S.fb); gl.viewport(0, 0, SUN, SUN);
+  gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
+  drawDepth(V, o);
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+  return { m: o, R };
+}
+
 // scale < 1 renders fewer pixels and stretches them onto the canvas: used while the drawing is moving
 function render3D(out, scale = 1) {
   const W = out ? out.w : canvas.width, Hh = out ? out.h : canvas.height;
   const w = Math.round(W * scale), hgt = Math.round(Hh * scale);
-  const layers = doc.layers.filter(L => L.visible && L.strokes.length).flatMap(viewsOf);    // each pile stands on what's under it
-  const ms = ensureMS(W, Hh), cam = camera3D(W, Hh), g = ensureGrid(cam.ppd, layers.length ? Math.min(...layers.map(L => L.params.size)) : 40), stacks = buildStacks(layers);
+  const V = scene3D(W, Hh), { views, cam, g } = V, ms = ensureMS(W, Hh), li = lightOf(), sh = drawSun(V, li);
+  if (anyPlaced()) SCN = { ...SCN, mode: 0 };      // the board's own shade was worked out for a flat drawing
   gl.bindFramebuffer(gl.FRAMEBUFFER, ms.fb); gl.viewport(0, 0, w, hgt);
   gl.colorMask(true, true, true, true); gl.depthMask(true);
   const pc = pageRgb();
@@ -2617,38 +2757,28 @@ function render3D(out, scale = 1) {
   gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND);
   /* Depth for every layer and side first, then colour: only the surface in front gets shaded, which matters
-     because each stroke has two halves overlapping on screen. Depth comes from the solid
-     part only, so soft edges blend over what's behind them without punching holes. */
-  const u = PR.mesh.u, sides = [1, -1];   // there's no canvas under it: each stroke has a mirrored underside
-  gl.useProgram(PR.mesh.p);
-  gl.uniformMatrix3fv(u.uRot, false, cam.rot);
-  gl.uniform3f(u.uCam, ...cam.eye);
-  gl.uniformMatrix4fv(u.uMVP, false, cam.mvp);
-  gl.uniform1f(u.uDepth, ui.depth);
-  gl.uniform1f(u.uRound, 1); gl.uniform2f(u.uStep, 1 / g.nx, 1 / g.ny);
-  // which layer each view belongs to: a layer's piles share its lift, plus a hair each so they never z-fight
-  let li = -1; const lay = layers.map(L => (!L.pile || !L.pile.k ? ++li : li));
-  const pt = ensurePatch(), parts = layers.map(L => { const fr = fieldOf(L).tex._fr; return fr ? pilePatches(fr, g, L.pile) : null; });
-  for (const pass of [0, 1]) {
-    gl.uniform1i(u.uPass, pass);
-    if (pass) { gl.colorMask(true, true, true, true); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
-    else { gl.colorMask(false, false, false, false); gl.depthMask(true); gl.disable(gl.BLEND); }
-    for (const [i, L] of layers.entries()) {
-      layerUniforms(u, L, fieldOf(L).tex, T.w, T.h);      // the light stays put in the room while the drawing turns
-      bindTex(1, stacks && i ? stacks[i].tex : null); gl.uniform1i(u.uStack, 1); gl.uniform1i(u.uHasStack, stacks && i ? 1 : 0);
-      gl.uniform1f(u.uLift, .03 * (lay[i] + 1) + .004 * (L.pile ? L.pile.k : 0));
-      if (parts[i]) {
-        gl.bindVertexArray(pt.vao); gl.uniform2f(u.uUvScale, PATCH / g.nx, PATCH / g.ny);
-        for (const side of sides) {
-          gl.uniform1f(u.uSide, side);
-          for (const o of parts[i]) { gl.uniform2f(u.uUvOff, o[0], o[1]); gl.drawElements(gl.TRIANGLES, pt.n, gl.UNSIGNED_INT, 0); }
-        }
-        continue;
-      }
-      const rows = layerRows(L, g);
-      gl.bindVertexArray(g.vao); gl.uniform2f(u.uUvOff, 0, 0); gl.uniform2f(u.uUvScale, 1, 1);
-      if (rows.count) for (const side of sides) { gl.uniform1f(u.uSide, side); gl.drawElements(gl.TRIANGLES, rows.count, gl.UNSIGNED_INT, rows.offset); }
+     because each stroke has two halves overlapping on screen. */
+  gl.colorMask(false, false, false, false);
+  drawDepth(V, cam.mvp);
+  gl.colorMask(true, true, true, true); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  bindTex(8, sun.tex); bindTex(9, sun.tex);
+  let last = null, u;
+  for (const [i, L] of views.entries()) {
+    const M = meshFor(L.brush);
+    if (M !== last) {
+      last = M; u = M.u;
+      gl.useProgram(M.p);
+      gl.uniform1f(u.uDepth, ui.depth); gl.uniform2f(u.uStep, 1 / g.nx, 1 / g.ny);
+      gl.uniform1i(u.uSunD, 8); gl.uniform1i(u.uSunC, 9);
+      gl.uniform1f(u.uSunOn, sh ? 1 : 0); gl.uniform3f(u.uSunL, ...li.dir); gl.uniform1f(u.uSunR, sh ? sh.R : 1); gl.uniform1f(u.uSunSoft, li.soft);
     }
+    layerUniforms(u, L, fieldOf(L).tex, T.w, T.h);      // the light stays put in the room while the drawing turns
+    const P = L.place && placeOf(L.place);
+    gl.uniformMatrix4fv(u.uMVP, false, P ? M4.mul(cam.mvp, P.M) : cam.mvp);
+    gl.uniformMatrix3fv(u.uRot, false, P ? m3Mul(cam.rot, P.A) : cam.rot);
+    gl.uniform3f(u.uCam, ...(P ? P.from(cam.eye) : cam.eye));
+    if (sh) gl.uniformMatrix4fv(u.uSunM, false, P ? M4.mul(sh.m, P.M) : sh.m);
+    drawView(u, V, i);
   }
   gl.disable(gl.BLEND); gl.colorMask(true, true, true, true); gl.depthMask(true);
   gl.disable(gl.DEPTH_TEST);
@@ -2696,7 +2826,7 @@ function step3D(now) {
     if (t >= 1) { three.anim = null; if (a.done) a.done(); } else moving = true;
   } else if (spinOn()) {
     three.vrx = three.vry = 0;
-    if (!orbit.ptrs.size && doc.layers.some(L => L.visible && L.strokes.length)) {
+    if (!orbit.ptrs.size && !held && doc.layers.some(L => L.visible && L.strokes.length)) {
       if (three.spinning) three.ry = turnBySpin(three.ry, 2 * Math.PI * Math.min(250, gap) / TURN_MS);      // real time, so a slow frame doesn't slow the turn
       // drawn sharp, unless this screen can't keep up: then a step down in resolution, not in smoothness
       if (three.spinning) {
@@ -2773,7 +2903,7 @@ function orbitStart() {
 }
 function orbitDown(e) {
   e.preventDefault();
-  if (three.leaving) return;
+  if (three.leaving || pieceDown(e)) return;
   if (stage.setPointerCapture) try { stage.setPointerCapture(e.pointerId); } catch (_) {}
   orbit.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
   if (e.pointerType === 'touch') tapDown(e, orbit.ptrs.size);
@@ -2783,6 +2913,7 @@ function orbitDown(e) {
   board.classList.add('grabbing');
 }
 function orbitMove(e) {
+  if (pieceMove(e)) return;
   const p = orbit.ptrs.get(e.pointerId);
   if (!p) return;
   three.touched = performance.now();
@@ -2807,6 +2938,7 @@ function orbitMove(e) {
   request();
 }
 function orbitUp(e) {
+  if (pieceUp(e)) return;
   if (!orbit.ptrs.delete(e.pointerId)) return;
   if (orbit.ptrs.size) { orbitStart(); return; }
   board.classList.remove('grabbing');
@@ -2819,6 +2951,118 @@ function orbitUp(e) {
   }
 }
 
+/* ════════════════════════════════════════════════════════════════════
+   pieces: layers moved and tilted in depth, in 3D
+   ════════════════════════════════════════════════════════════════════ */
+/* A layer that has been moved carries L.place: { c: [x, y] the point it turns about (its own middle when it was
+   first taken hold of), z: how far it stands forward of the drawing (doc px, back is negative), q: its turn, a
+   quaternion in doc axes (x right, y down, z to the viewer) }. It stands on its own from then on: it no longer
+   rests on the layers below, and they no longer carry it. In 2D the drawing stays flat; 3D, its PNG and the models
+   show the pieces where they are. */
+const PLACE_MAX = 900;
+const qMul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+const qNorm = q => { const l = Math.hypot(...q) || 1; return q.map(v => v / l); };
+const qTurn = w => { const a = Math.hypot(...w); if (a < 1e-9) return [0, 0, 0, 1]; const s = Math.sin(a / 2) / a; return [w[0] * s, w[1] * s, w[2] * s, Math.cos(a / 2)]; };
+// column-major 3×3, as GL wants it
+const qMat = ([x, y, z, w]) => new Float32Array([1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w),
+  2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)]);
+const m3Mul = (a, b) => { const o = new Float32Array(9); for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o[c * 3 + r] = a[r] * b[c * 3] + a[3 + r] * b[c * 3 + 1] + a[6 + r] * b[c * 3 + 2]; return o; };
+const m3T = (m, v) => [0, 1, 2].map(c => m[c * 3] * v[0] + m[c * 3 + 1] * v[1] + m[c * 3 + 2] * v[2]);      // the inverse of a turn
+const m3V = (m, v) => [0, 1, 2].map(r => m[r] * v[0] + m[3 + r] * v[1] + m[6 + r] * v[2]);
+const isPlaced = L => !!L.place;
+const layerBox = L => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const { b: p } of pileInfo(L).piles) if (p[2] > p[0]) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[2]); b[3] = Math.max(b[3], p[3]); } return isFinite(b[0]) ? b : homeBox(); };
+const newPlace = L => { const b = layerBox(L); return { c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], z: 0, q: [0, 0, 0, 1] }; };
+// where a piece's own points go in the drawing's space, and back
+function placeOf(P) {
+  if (P._m) return P._m;
+  const A = qMat(P.q), [cx, cy] = P.c, t = m3V(A, [cx, cy, 0]);
+  const M = new Float32Array([A[0], A[1], A[2], 0, A[3], A[4], A[5], 0, A[6], A[7], A[8], 0, cx - t[0], cy - t[1], P.z - t[2], 1]);
+  const m = { A, M, to: p => { const v = m3V(A, [p[0] - cx, p[1] - cy, p[2]]); return [v[0] + cx, v[1] + cy, v[2] + P.z]; }, from: p => { const v = m3T(A, [p[0] - cx, p[1] - cy, p[2] - P.z]); return [v[0] + cx, v[1] + cy, v[2]]; } };
+  Object.defineProperty(P, '_m', { value: m });      // hidden from saving and copying; a changed place is always a new object
+  return m;
+}
+const setPlace = (L, p) => { const q = p.q; L.place = Math.abs(p.z) < .5 && Math.abs(q[3]) > .99999 ? undefined : { c: p.c, z: clamp(p.z, -PLACE_MAX, PLACE_MAX), q }; if (!L.place) delete L.place; };
+const anyPlaced = () => doc.layers.some(L => L.visible && L.strokes.length && L.place);
+
+/* Taking hold of a piece: three.hand is what a drag does ('turn' the view, 'move' a piece nearer or further, 'tilt'
+   it). A drag that starts off any piece still turns the view. */
+const HANDS = [['turn', 'Turn', 'Drag to turn the whole drawing'], ['move', 'Move', 'Drag a layer forward or back'], ['tilt', 'Tilt', 'Drag a layer to tilt it']];
+let held = null;
+function pieceDown(e) {
+  if (three.hand === 'turn' || three.leaving || orbit.ptrs.size || spaceDown || (e.pointerType === 'mouse' && e.button !== 0)) return false;
+  const L = pickPiece(e.clientX, e.clientY);
+  if (!L) return false;
+  e.preventDefault();
+  if (stage.setPointerCapture) try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  three.anim = null; three.vrx = three.vry = 0;
+  const cam = camera3D(canvas.width, canvas.height), P = L.place || newPlace(L);
+  // the way the drawing's depth runs across the screen, in px per doc px. Seen face on it runs into the screen, so
+  // there dragging down brings the piece towards you
+  const at = z => { const p = [P.c[0], P.c[1], P.z + z], m = cam.mvp, w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+    return [((m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w * .5 + .5) * innerWidth, (.5 - (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w * .5) * innerHeight]; };
+  const a = at(-20), b = at(20), k = cam.ppd * innerWidth / canvas.width;
+  let d = [(b[0] - a[0]) / 40, (b[1] - a[1]) / 40];
+  if (Math.hypot(...d) < .22 * k) d = [0, k];
+  held = { id: e.pointerId, L, P, d, rot: cam.rot, x: e.clientX, y: e.clientY, moved: false };
+  if (doc.active !== L.id) { doc.active = L.id; adoptBrush(); renderPanel(); }
+  board.classList.add('grabbing');
+  return true;
+}
+function pieceMove(e) {
+  if (!held || held.id !== e.pointerId) return false;
+  const dx = e.clientX - held.x, dy = e.clientY - held.y, { P, d } = held;
+  if (!held.moved) { if (Math.hypot(dx, dy) < 3) return true; held.moved = true; beginEdit(); }
+  if (three.hand === 'move') setPlace(held.L, { ...P, z: P.z + (dx * d[0] + dy * d[1]) / Math.max(d[0] * d[0] + d[1] * d[1], 1e-6) });
+  else setPlace(held.L, { ...P, q: qNorm(qMul(qTurn(m3T(held.rot, [-dy * .008, dx * .008, 0])), P.q)) });
+  three.touched = performance.now();
+  refreshControls(); request();
+  return true;
+}
+function pieceUp(e) {
+  if (!held || held.id !== e.pointerId) return false;
+  const moved = held.moved;
+  held = null; board.classList.remove('grabbing');
+  if (moved) { endEdit(); renderCtx(false); }
+  request();
+  return true;
+}
+// back in the drawing's plane, gliding there
+function layFlat(L) {
+  const P = L.place;
+  if (!P) return;
+  beginEdit();
+  const t0 = performance.now(), end = () => { setPlace(L, { ...P, z: 0, q: [0, 0, 0, 1] }); endEdit(); renderCtx(false); request(); };
+  if (reduceMotion) return end();
+  const q0 = P.q[3] < 0 ? P.q.map(v => -v) : P.q;
+  const step = () => { const t = (performance.now() - t0) / 420; if (t >= 1 || !doc.layers.includes(L)) return end();
+    const k = Math.pow(2, -10 * t); L.place = { c: P.c, z: P.z * k, q: qNorm([q0[0] * k, q0[1] * k, q0[2] * k, 1 + (q0[3] - 1) * k]) }; request(); requestAnimationFrame(step); };
+  step();
+}
+
+/* Which layer is under a point of the window: every piece drawn once more into a few pixels round it, each in its own colour. */
+let pickT = null;
+function pickPiece(cx, cy) {
+  if (!pickT) {
+    pickT = makeTarget(5, 5, FMT8); pickT.d = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, pickT.d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, 5, 5);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, pickT.fb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, pickT.d);
+  }
+  const V = scene3D(canvas.width, canvas.height);
+  if (!V.views.length) return null;
+  // the five CSS px round the point, stretched over the target
+  const sx = innerWidth / 5, sy = innerHeight / 5, nx = cx / innerWidth * 2 - 1, ny = 1 - cy / innerHeight * 2;
+  const zoom = M4.mul(M4.sc(sx, sy, 1), M4.tr(-nx, -ny, 0)), base = doc.layers.filter(L => L.visible && L.strokes.length);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, pickT.fb); gl.viewport(0, 0, 5, 5);
+  gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.colorMask(true, true, true, true);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  drawDepth(V, M4.mul(zoom, V.cam.mvp), v => { const i = base.findIndex(L => v.id === L.id || v.id.startsWith(L.id + '/')) + 1; return [(i % 256) / 255, Math.floor(i / 256) / 255, 0, 1]; });
+  const px = new Uint8Array(100);
+  gl.readPixels(0, 0, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  for (const i of [12, 7, 11, 13, 17, 2, 10, 14, 22, 6, 8, 16, 18]) { const n = px[i * 4] + px[i * 4 + 1] * 256; if (n) return base[n - 1]; }      // the middle first, then round it
+  return null;
+}
 /* ════════════════════════════════════════════════════════════════════
    frame loop
    ════════════════════════════════════════════════════════════════════ */
@@ -3251,7 +3495,7 @@ async function blobCanvas(b) {
   return cv;
 }
 async function docRecord(d, id) {
-  const layers = d.layers.map(L => ({ id: L.id, brush: L.brush, name: L.name, visible: L.visible, seed: L.seed, params: { ...L.params }, alt: cloneAlt(L.alt), ...(L.text ? { text: L.text } : {}),
+  const layers = d.layers.map(L => ({ id: L.id, brush: L.brush, name: L.name, visible: L.visible, seed: L.seed, params: { ...L.params }, alt: cloneAlt(L.alt), ...(L.text ? { text: L.text } : {}), ...(L.place ? { place: L.place } : {}),
     strokes: L.strokes.map(s => ({ ...s, pts: packPts(s.pts, s.of) })),
     ops: (L.ops || []).map(o => ({ ...o, poly: o.poly && o.poly.map(r1), dx: r1(o.dx || 0), dy: r1(o.dy || 0) })) }));
   const refs = await Promise.all((d.refs || []).map(async ({ img, ...r }) => ({ ...r, img: await canvasBlob(img) })));
@@ -3776,7 +4020,7 @@ stage.addEventListener('pointermove', e => {
   if (e.pointerType !== 'touch') moveRing(e);
 });
 function pointerEnd(e) {
-  if (orbit.ptrs.has(e.pointerId)) { orbitUp(e); return; }
+  if (orbit.ptrs.has(e.pointerId) || held && held.id === e.pointerId) { orbitUp(e); return; }
   if (e.pointerType === 'touch') {
     touches.delete(e.pointerId);
     if (touches.size === 0) { tapEnd(e); if (gesture) { if (gesture.turning) endTurn(); endMove(); } gesture = null; }
@@ -4666,6 +4910,7 @@ const ballCss = L => L && L.params ? presetBall(L.brush, L.params) : '';
 function presetBall(brush, pr) {
   if (brush === 'metal') return `radial-gradient(circle at 34% 30%, ${pr.c2} 0 12%, ${pr.c1} 38%, ${pr.c0} 72%, ${pr.c1} 100%)`;
   const c = hexRgb(pr.color), lo = toHex(c.map(v => v * .62)), hi = toHex(mix3(c, [1, 1, 1], .55));
+  if (brush === 'clay' && pr.metal > .5) return `linear-gradient(155deg, #fff 8%, ${pr.color} 30%, ${toHex(c.map(v => v * .42))} 58%, ${toHex(mix3(c, [1, 1, 1], .35))} 74%, ${toHex(c.map(v => v * .6))} 100%)`;
   if (brush === 'clay') return `radial-gradient(circle at 36% 30%, ${toHex(mix3(c, [1, 1, 1], .32))} 0 14%, ${pr.color} 50%, ${toHex(c.map(v => v * .55))} 100%)`;
   if (brush === 'stone') {
     // a few dark pits for craters; a hard white glint for glossy stone
@@ -4914,12 +5159,18 @@ function layerChip(prefix) {
 function renderCtx(anim) {
   const L = activeLayer(), t = ui.tool, items = [];
   if (t === 'view') {
-    items.push(
+    const hands = seg(HANDS, () => three.hand, v => { three.hand = v; board.classList.toggle('pieces', v !== 'turn'); renderCtx(false); });
+    if (three.hand !== 'turn') items.push(hands,
+      L ? slider({ label: 'Forward', min: -PLACE_MAX, max: PLACE_MAX, step: 5, title: 'How far this layer stands in front of the drawing, or behind it', get: () => Math.round(L.place ? L.place.z : 0),
+        set: v => { setPlace(L, { ...(L.place || newPlace(L)), z: v }); request(); } }) : null,
+      L && L.place ? h('button', { type: 'button', class: 'cbtn', title: 'Puts this layer back in the drawing', onclick: () => layFlat(L) }, 'Lay flat') : null,
+      h('span', { class: 'csep' }), layerChip());
+    else items.push(hands, h('span', { class: 'csep' }),
       h('button', { type: 'button', class: 'cbtn ctog', 'aria-pressed': String(ui.spin), title: 'Turn on its own, like on a turntable (T)', onclick: () => setSpin(!ui.spin) }, h('i'), 'Turntable'),
       ui.spin ? seg([['steady', 'Steady', 'The same speed all the way round'], ['ease', 'Ease', 'Slow while it faces you, quick past the sides']], () => ui.spinEase ? 'ease' : 'steady', v => { ui.spinEase = v === 'ease'; request(); save(); }) : null,
       slider({ label: 'Depth', min: .3, max: 1.2, step: .05, suf: '×', hist: false, get: () => ui.depth, set: v => { ui.depth = v; request(); save(); } }),
       h('span', { class: 'csep' }),
-      h('button', { type: 'button', class: 'cbtn', title: 'A closed 120 mm tile for 3D printing', onclick: () => exportModel('stl') }, 'STL'),
+      h('button', { type: 'button', class: 'cbtn', title: 'For 3D printing, 120 mm on its longer side: a closed tile, or the pieces themselves once some have been moved', onclick: () => exportModel('stl') }, 'STL'),
       h('button', { type: 'button', class: 'cbtn', title: 'Keeps the colours, for Blender or any 3D viewer', onclick: () => exportModel('glb') }, 'GLB'));
   } else if (t === 'lasso') {
     const s = seg([['all', 'All layers'], ['layer', 'This layer']], () => ui.selAll ? 'all' : 'layer', v => { ui.selAll = v === 'all'; dropSel(); save(); });
@@ -4983,13 +5234,13 @@ function renderPanel() {
   const brush = L ? L.brush : ui.brush;
   const P = L ? L.params : lastParams[brush];
   const set = (k) => v => { if (L) setParam(L, k, v); else { lastParams[brush][k] = v; } updateBalls(); };
-  const ps = d => slider({ label: d[1], min: d[2], max: d[3], step: d[4], suf: d[5], get: () => (L ? L.params : lastParams[brush])[d[0]], set: set(d[0]) });
+  const ps = d => slider({ label: d[1], min: d[2], max: d[3], step: d[4], suf: d[5], get: () => (L ? L.params : lastParams[brush])[d[0]] ?? DEF[brush][d[0]], set: set(d[0]) });
 
   // Brush: the active layer's material first (what you came to tune), how the stroke behaves folded below
   const bp = pane('brush'); bp.replaceChildren();
   if (ui.tool === 'view') bp.append(group('view', '3D view', [hint(isTouchUI
-    ? 'Drag to turn the drawing, all the way round. Pinch to zoom, two fingers to move it. Fit returns to the starting angle. Turn Canvas off and each stroke becomes a whole object with an underside.'
-    : 'Drag or scroll to turn · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. Turn Canvas off and each stroke becomes a whole object with an underside.')]));
+    ? 'Drag to turn the drawing, all the way round. Pinch to zoom, two fingers to move it. Fit returns to the starting angle. Move and Tilt take hold of one layer at a time.'
+    : 'Drag or scroll to turn · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. <b>Move</b> and <b>Tilt</b> take hold of one layer at a time.')]));
   bp.append(h('div', { class: 'mhead' }, h('span', { class: 'ball', style: `background:${ballCss(L || { brush, params: P })}` }),
     h('div', { class: 't' }, h('b', null, P.preset || NAMES[brush]), h('small', null, `${NAMES[brush]}${L ? ' · ' + L.name : ''}`))));
   let finish;
@@ -5002,7 +5253,7 @@ function renderPanel() {
       ...[['pits', 'Pits', 0, 1, .01], ['facets', 'Facets', 0, 1, .01], ['grit', 'Grit', 0, 1, .01], ['scale', 'Scale', .3, 3, .01], ['relief', 'Relief', 0, 2, .01],
         ['gloss', 'Gloss', 0, 1, .01], ['shine', 'Shine', 0, 2, .01]].map(ps)];
   } else if (brush === 'clay') {
-    finish = [colorRow('Colour', () => P.color, set('color')), ...[['gloss', 'Sheen', 0, 1, .01], ['grain', 'Texture', 0, 1, .01], ['glow', 'Glow', 0, 1, .01]].map(ps)];
+    finish = [colorRow('Colour', () => P.color, set('color')), ...[['gloss', 'Sheen', 0, 1, .01], ['grain', 'Texture', 0, 1, .01], ['glow', 'Glow', 0, 1, .01], ['metal', 'Metal', 0, 1, .01]].map(ps)];
   } else {
     finish = [colorRow('Colour', () => P.color, set('color')),
       ...[['gloss', 'Gloss', 0, 1, .01], ['shine', 'Shine', 0, 2, .01], ['brk', 'Break', 0, 1, .01], ['speckle', 'Speckle', 0, 1, .01], ['grain', 'Grain', 0, 1, .01]].map(ps)];
@@ -5752,9 +6003,10 @@ function heightGrid(cells) {
 /* A mesh in any frame: map() places a doc point (x, y down, z up, in doc px) and dir() turns an outward
    direction the same way, so each face is wound outward whatever the format's axes. solid adds the
    slab's walls and a floor, making a closed tile; otherwise it gets the mirrored underside the 3D view shows, and no base; shade goes to vertex colour (top 1, walls, floor darker). */
-function buildModel({ nx, ny, hgt }, map, dir, solid, base) {
+function buildModel({ nx, ny, hgt }, map, dir, solid, base, trim) {      // trim: leave out the flat sheet round the strokes
   const pos = [], uv = [], shade = [], idx = [];
   const vert = (x, y, z, s) => { pos.push(...map(x, y, z)); uv.push((x - tile.x) / tile.w, (y - tile.y) / tile.h); shade.push(s); return pos.length / 3 - 1; };
+  const flat = i => hgt[i] <= 0;
   const tri = (a, b, c, out) => {
     const o = dir(...out), P = i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
     const A = P(a), B = P(b), C = P(c), u = B.map((v, i) => v - A[i]), v = C.map((w, i) => w - A[i]);
@@ -5766,14 +6018,18 @@ function buildModel({ nx, ny, hgt }, map, dir, solid, base) {
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) top.push(vert(X(i), Y(j), Z(i, j), 1));
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const a = top[j * (nx + 1) + i], b = a + 1, c = a + nx + 1, d = c + 1;
-    tri(a, c, b, [0, 0, 1]); tri(b, c, d, [0, 0, 1]);
+    const k = j * (nx + 1) + i, z0 = trim && flat(k + 1) && flat(k + nx + 1);
+    if (!z0 || !flat(k)) tri(a, c, b, [0, 0, 1]);
+    if (!z0 || !flat(k + nx + 2)) tri(b, c, d, [0, 0, 1]);
   }
   if (!solid) {
     const low = [];
     for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) low.push(vert(X(i), Y(j), -Z(i, j), 1));
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const a = low[j * (nx + 1) + i], b = a + 1, c = a + nx + 1, d = c + 1;
-      tri(a, c, b, [0, 0, -1]); tri(b, c, d, [0, 0, -1]);
+      const k = j * (nx + 1) + i, z0 = trim && flat(k + 1) && flat(k + nx + 1);
+      if (!z0 || !flat(k)) tri(a, c, b, [0, 0, -1]);
+      if (!z0 || !flat(k + nx + 2)) tri(b, c, d, [0, 0, -1]);
     }
   }
   if (solid) {
@@ -5800,12 +6056,13 @@ function triNormal(p, a, b, c) {
   const v = [p[c * 3] - p[a * 3], p[c * 3 + 1] - p[a * 3 + 1], p[c * 3 + 2] - p[a * 3 + 2]];
   return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
 }
-function stlBlob(m) {
-  const nt = m.idx.length / 3, dv = new DataView(new ArrayBuffer(84 + nt * 50));
+function stlBlob(ms) {
+  const nt = ms.reduce((n, m) => n + m.idx.length / 3, 0), dv = new DataView(new ArrayBuffer(84 + nt * 50));
   const head = 'Slip & Metal relief';
   for (let i = 0; i < head.length; i++) dv.setUint8(i, head.charCodeAt(i));
   dv.setUint32(80, nt, true);
-  for (let t = 0, o = 84; t < nt; t++, o += 50) {
+  let o = 84;
+  for (const m of ms) for (let t = 0; t < m.idx.length / 3; t++, o += 50) {
     const a = m.idx[t * 3], b = m.idx[t * 3 + 1], c = m.idx[t * 3 + 2], n = triNormal(m.pos, a, b, c), l = Math.hypot(...n) || 1;
     for (let k = 0; k < 3; k++) dv.setFloat32(o + k * 4, n[k] / l, true);
     [a, b, c].forEach((v, r) => { for (let k = 0; k < 3; k++) dv.setFloat32(o + 12 + r * 12 + k * 4, m.pos[v * 3 + k], true); });
@@ -5813,40 +6070,39 @@ function stlBlob(m) {
   }
   return new Blob([dv.buffer], { type: 'model/stl' });
 }
-// glTF binary: one mesh, the 2D render as an unlit texture (it already carries the material's light)
-async function glbBlob(m, png) {
-  const nv = m.pos.length / 3, nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
-  for (let t = 0; t < m.idx.length; t += 3) {
-    const n = triNormal(m.pos, m.idx[t], m.idx[t + 1], m.idx[t + 2]);
-    for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) nrm[m.idx[t + r] * 3 + k] += n[k];
-  }
-  for (let v = 0; v < nv; v++) {
-    const l = Math.hypot(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]) || 1;
-    for (let k = 0; k < 3; k++) { nrm[v * 3 + k] /= l; col[v * 3 + k] = m.shade[v]; }
-  }
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (let v = 0; v < nv; v++) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], m.pos[v * 3 + k]); hi[k] = Math.max(hi[k], m.pos[v * 3 + k]); }
-  const img = new Uint8Array(await png.arrayBuffer());
-  const parts = [m.pos, nrm, m.uv, col, m.idx, img], views = [];
+// glTF binary: a mesh for the drawing and one for each piece moved off it, each with its 2D render as an unlit texture
+// (it already carries the material's light). list: [{ m, png, name }]
+async function glbBlob(list) {
+  const parts = [], views = [], accessors = [], meshes = [], materials = [], textures = [], images = [];
   let len = 0;
-  for (const p of parts) { views.push({ buffer: 0, byteOffset: len, byteLength: p.byteLength }); len += Math.ceil(p.byteLength / 4) * 4; }
-  views.forEach((v, i) => { if (i < 4) v.target = 34962; else if (i === 4) v.target = 34963; });
+  const add = (p, target) => { views.push({ buffer: 0, byteOffset: len, byteLength: p.byteLength, ...(target ? { target } : {}) }); parts.push(p); len += Math.ceil(p.byteLength / 4) * 4; return views.length - 1; };
+  for (const [i, { m, png, name }] of list.entries()) {
+    const nv = m.pos.length / 3, nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
+    for (let t = 0; t < m.idx.length; t += 3) {
+      const n = triNormal(m.pos, m.idx[t], m.idx[t + 1], m.idx[t + 2]);
+      for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) nrm[m.idx[t + r] * 3 + k] += n[k];
+    }
+    for (let v = 0; v < nv; v++) {
+      const l = Math.hypot(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]);
+      if (l) for (let k = 0; k < 3; k++) nrm[v * 3 + k] /= l; else nrm[v * 3 + 1] = 1;      // a point no triangle uses
+      for (let k = 0; k < 3; k++) col[v * 3 + k] = m.shade[v];
+    }
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let v = 0; v < nv; v++) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], m.pos[v * 3 + k]); hi[k] = Math.max(hi[k], m.pos[v * 3 + k]); }
+    const at = accessors.length, vec = (p, type, more) => accessors.push({ bufferView: add(p, 34962), componentType: 5126, count: nv, type, ...more });
+    vec(m.pos, 'VEC3', { min: lo, max: hi }); vec(nrm, 'VEC3'); vec(m.uv, 'VEC2'); vec(col, 'VEC3');
+    accessors.push({ bufferView: add(m.idx, 34963), componentType: 5125, count: m.idx.length, type: 'SCALAR' });
+    images.push({ bufferView: add(new Uint8Array(await png.arrayBuffer())), mimeType: 'image/png' });
+    textures.push({ source: i, sampler: 0 });
+    materials.push({ name, doubleSided: true, alphaMode: 'MASK', alphaCutoff: .05,
+      pbrMetallicRoughness: { baseColorTexture: { index: i }, metallicFactor: 0, roughnessFactor: 1 }, extensions: { KHR_materials_unlit: {} } });
+    meshes.push({ primitives: [{ attributes: { POSITION: at, NORMAL: at + 1, TEXCOORD_0: at + 2, COLOR_0: at + 3 }, indices: at + 4, material: i }] });
+  }
   const json = {
     asset: { version: '2.0', generator: 'Slip & Metal' },
     extensionsUsed: ['KHR_materials_unlit'],
-    scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: session ? session.name : 'Relief' }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, COLOR_0: 3 }, indices: 4, material: 0 }] }],
-    materials: [{ name: 'Drawing', doubleSided: true, alphaMode: 'MASK', alphaCutoff: .5,
-      pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 1 }, extensions: { KHR_materials_unlit: {} } }],
-    textures: [{ source: 0, sampler: 0 }], samplers: [{ magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 }],
-    images: [{ bufferView: 5, mimeType: 'image/png' }],
-    accessors: [
-      { bufferView: 0, componentType: 5126, count: nv, type: 'VEC3', min: lo, max: hi },
-      { bufferView: 1, componentType: 5126, count: nv, type: 'VEC3' },
-      { bufferView: 2, componentType: 5126, count: nv, type: 'VEC2' },
-      { bufferView: 3, componentType: 5126, count: nv, type: 'VEC3' },
-      { bufferView: 4, componentType: 5125, count: m.idx.length, type: 'SCALAR' },
-    ],
+    scene: 0, scenes: [{ nodes: list.map((_, i) => i) }], nodes: list.map(({ name }, i) => ({ mesh: i, name })),
+    meshes, materials, textures, samplers: [{ magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 }], images, accessors,
     bufferViews: views, buffers: [{ byteLength: len }],
   };
   let js = new TextEncoder().encode(JSON.stringify(json));
@@ -5859,6 +6115,24 @@ async function glbBlob(m, png) {
   const bh = new DataView(new ArrayBuffer(8)); bh.setUint32(0, len, true); bh.setUint32(4, 0x004E4942, true);
   return new Blob([head.buffer, jp, bh.buffer, bin], { type: 'model/gltf-binary' });
 }
+// carry the edge colour px outwards, under the picture: a piece's last triangles reach just past its outline, and would
+// pick up empty pixels there (a dotted seam round its side)
+function bleed(cv, px) {
+  const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height;
+  const c = out.getContext('2d'); c.drawImage(cv, 0, 0); c.globalCompositeOperation = 'destination-over';
+  for (const k of [.25, .5, 1, 1.5]) for (let a = 0; a < 16; a++) c.drawImage(cv, Math.cos(a * Math.PI / 8) * px * k, Math.sin(a * Math.PI / 8) * px * k);
+  return out;
+}
+// the drawing without its moved pieces, then each of those on its own
+function modelGroups() {
+  const vis = doc.layers.filter(L => L.visible && L.strokes.length), flat = vis.filter(L => !L.place);
+  return [...(flat.length ? [{ layers: flat, name: session ? session.name : 'Relief' }] : []), ...vis.filter(isPlaced).map(L => ({ layers: [L], place: L.place, name: L.name }))];
+}
+function withLayers(layers, fn) { const was = doc; doc = { ...doc, layers }; try { return fn(); } finally { doc = was; } }
+/* Each group on a grid of its own, put where it stands. to: a doc point to the file's axes (they have to keep left and
+   right as they are, or mirror them for every group alike), dir the same for a direction. */
+const groupModel = (q, cells, to, dir, trim) => withLayers(q.layers, () => { const r = tile3D(), P = q.place && placeOf(q.place);
+  return onTile(r, () => ({ r, m: buildModel(heightGrid(cells), P ? (x, y, z) => to(...P.to([x, y, z])) : to, P ? (x, y, z) => dir(...m3V(P.A, [x, y, z])) : dir, false, 0, trim) })); });
 async function exportModel(kind) {
   if (exporting) return;
   if (!hasInk()) { toast('Nothing to export yet'); return; }
@@ -5866,16 +6140,28 @@ async function exportModel(kind) {
   toast('Building model…');
   await new Promise(r => setTimeout(r, 30));
   try {
-    const r = tile3D(), long = Math.max(r.w, r.h);       // just the drawing, wherever it lies
+    const r = tile3D(), long = Math.max(r.w, r.h), groups = modelGroups(), moved = groups.some(q => q.place);       // just the drawing, wherever it lies
     let blob;
     if (kind === 'stl') {
-      const s = 120 / long;                        // a tile 120 mm on its longer side, z up, ready for a slicer
-      blob = stlBlob(onTile(r, () => buildModel(heightGrid(480), (x, y, z) => [(x - r.x) * s, (r.y + r.h - y) * s, z * s], (x, y, z) => [x, -y, z], true, long * SLAB)));
+      const s = 120 / long;                        // 120 mm on its longer side, z up, ready for a slicer
+      // a tile, or, once pieces hang in space, the pieces themselves: closed bodies with no slab behind them
+      if (!moved) blob = stlBlob([onTile(r, () => buildModel(heightGrid(480), (x, y, z) => [(x - r.x) * s, (r.y + r.h - y) * s, z * s], (x, y, z) => [x, -y, z], true, long * SLAB))]);
+      else {
+        const ms = groups.map(q => groupModel(q, 400, (x, y, z) => [(x - r.x) * s, (r.y + r.h - y) * s, z * s], (x, y, z) => [x, -y, z], true).m);
+        const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+        for (const m of ms) for (const i of m.idx) for (let k = 0; k < 3; k++) { const v = m.pos[i * 3 + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+        const f = 120 / Math.max(hi[0] - lo[0], hi[1] - lo[1]);
+        for (const m of ms) for (let i = 0; i < m.pos.length; i++) m.pos[i] = (m.pos[i] - lo[i % 3]) * f;      // to size, standing on the plate
+        blob = stlBlob(ms);
+      }
     } else {
-      const s = .32 / long;       // metres, y up, centred: 32 cm on the long side
-      const m = onTile(r, () => buildModel(heightGrid(512), (x, y, z) => [(x - r.x - r.w / 2) * s, z * s, (y - r.y - r.h / 2) * s], (x, y, z) => [x, z, y], false, 0));
-      const { cv } = renderCanvas(Math.min(2, 4096 / long), true, false, r, true);
-      blob = await glbBlob(m, await new Promise(r => cv.toBlob(r, 'image/png')));
+      const s = .32 / long, png = cv => new Promise(res => cv.toBlob(res, 'image/png')), list = [];       // metres, y up, centred: 32 cm on the long side
+      for (const q of groups) {
+        const { r: box, m } = groupModel(q, moved ? 384 : 512, (x, y, z) => [(x - r.x - r.w / 2) * s, z * s, (y - r.y - r.h / 2) * s], (x, y, z) => [x, z, y], moved);
+        const { cv } = withLayers(q.layers, () => renderCanvas(Math.min(2, 4096 / Math.max(box.w, box.h)), true, false, box, true));
+        list.push({ m, name: q.name, png: await png(moved ? bleed(cv, 2 * Math.max(box.w, box.h) / 384) : cv) });
+      }
+      blob = await glbBlob(list);
     }
     const mb = (blob.size / 1048576).toFixed(1);
     await deliverFile(blob, `slip-metal-${stamp()}.${kind}`, blob.type, `Saved ${kind.toUpperCase()} · ${mb} MB`);
@@ -5962,11 +6248,13 @@ async function boot() {
   if (document.fonts) document.fonts.ready.then(refreshSegs);
 }
 boot();
+// the 3D shaders take a moment to compile: do it once things are quiet, so the first turn into 3D doesn't wait for them
+setTimeout(() => { for (const b of TOOLS) meshFor(b); }, 1500);
 // leaving the app (home button, app switcher): write now rather than after the debounce
 addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 addEventListener('pagehide', () => saveNow());
 window.__sm = { doc: () => doc, ui, request, setTool, exportPNG, export3DPNG, exportModel, T, tile: () => tile, view, applyView, eased, fitView, inkBox, step3D, zoomToPct, dirty, renderPanel, three, animate3D, heightGrid, render3D,
-  closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, screenToDoc, SC, lightOf, ownLight, fitShape, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
+  pickPiece, setPlace, newPlace, qTurn, layFlat, closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, screenToDoc, SC, lightOf, ownLight, fitShape, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
   stamps(st, P) { const b = new FBuf(); strokeStamps(st, P, b, doc.w, doc.h, .5); return Array.from(b.a.subarray(0, b.n)); },
   glyphOf, GLYPHS, setText, versionsOf, wearVersion, letterNodes, textLayer, joinSnap, joinR, joinLen, beadUnder, newLayer, liveDone, undo, redo, hist, refsOf, loadRefFile, selectRef, stackItems, moveItem, docRecord, docFromRecord,
   setDoc(d) { doc = withLight(d); gcTargets(); for (const L of doc.layers) dirty.add(L.id); frameHome(); afterChange(); },

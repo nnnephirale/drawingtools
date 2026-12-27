@@ -14,16 +14,17 @@ gl.getExtension('EXT_color_buffer_half_float');
 gl.getExtension('EXT_float_blend');
 
 // GLSL lives in js/shaders.js
-const { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_MESH, FS_HGT } = window.SM_SHADERS;
+const { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_GEO, FS_NONE, VS_MESH, FS_DEPTH, FS_HGT } = window.SM_SHADERS;
 
 function compile(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
   return s;
 }
-function program(vs, fs) {
+function program(vs, fs, keep) {      // keep: outputs of the vertex shader to capture into a buffer
   const p = gl.createProgram();
   gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  if (keep) gl.transformFeedbackVaryings(p, keep, gl.INTERLEAVED_ATTRIBS);
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
@@ -41,11 +42,16 @@ const PR = {
   bg: program(VS_FULL, FS_BG),
   ref: program(VS_FULL, FS_REF),
   comp: program(VS_FULL, fsComp(false)),
-  mesh: program(VS_MESH, fsComp(true)),
+  geo: program(VS_GEO, FS_NONE, ['gV']),
+  depth: program(VS_MESH, FS_DEPTH),
   hgt: program(VS_FULL, FS_HGT),
   scene: program(VS_FULL, FS_SCENE),
   light: program(VS_FULL, FS_LIGHT),
 };
+
+// the 3D material shader for one brush, compiled the first time that brush is seen in 3D
+const meshPR = {};
+const meshFor = b => meshPR[b] || (meshPR[b] = program(VS_MESH, fsComp(true, { slip: 0, metal: 1, stone: 2, clay: 3 }[b])));
 
 // stamp geometry: one quad, instanced per stamp
 const stampVAO = gl.createVertexArray();

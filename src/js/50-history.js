@@ -113,7 +113,7 @@ async function blobCanvas(b) {
   return cv;
 }
 async function docRecord(d, id) {
-  const layers = d.layers.map(L => ({ id: L.id, brush: L.brush, name: L.name, visible: L.visible, seed: L.seed, params: { ...L.params }, alt: cloneAlt(L.alt), ...(L.text ? { text: L.text } : {}),
+  const layers = d.layers.map(L => ({ id: L.id, brush: L.brush, name: L.name, visible: L.visible, seed: L.seed, params: { ...L.params }, alt: cloneAlt(L.alt), ...(L.text ? { text: L.text } : {}), ...(L.place ? { place: L.place } : {}),
     strokes: L.strokes.map(s => ({ ...s, pts: packPts(s.pts, s.of) })),
     ops: (L.ops || []).map(o => ({ ...o, poly: o.poly && o.poly.map(r1), dx: r1(o.dx || 0), dy: r1(o.dy || 0) })) }));
   const refs = await Promise.all((d.refs || []).map(async ({ img, ...r }) => ({ ...r, img: await canvasBlob(img) })));

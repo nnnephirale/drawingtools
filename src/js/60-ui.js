@@ -52,6 +52,7 @@ const ballCss = L => L && L.params ? presetBall(L.brush, L.params) : '';
 function presetBall(brush, pr) {
   if (brush === 'metal') return `radial-gradient(circle at 34% 30%, ${pr.c2} 0 12%, ${pr.c1} 38%, ${pr.c0} 72%, ${pr.c1} 100%)`;
   const c = hexRgb(pr.color), lo = toHex(c.map(v => v * .62)), hi = toHex(mix3(c, [1, 1, 1], .55));
+  if (brush === 'clay' && pr.metal > .5) return `linear-gradient(155deg, #fff 8%, ${pr.color} 30%, ${toHex(c.map(v => v * .42))} 58%, ${toHex(mix3(c, [1, 1, 1], .35))} 74%, ${toHex(c.map(v => v * .6))} 100%)`;
   if (brush === 'clay') return `radial-gradient(circle at 36% 30%, ${toHex(mix3(c, [1, 1, 1], .32))} 0 14%, ${pr.color} 50%, ${toHex(c.map(v => v * .55))} 100%)`;
   if (brush === 'stone') {
     // a few dark pits for craters; a hard white glint for glossy stone
@@ -300,12 +301,18 @@ function layerChip(prefix) {
 function renderCtx(anim) {
   const L = activeLayer(), t = ui.tool, items = [];
   if (t === 'view') {
-    items.push(
+    const hands = seg(HANDS, () => three.hand, v => { three.hand = v; board.classList.toggle('pieces', v !== 'turn'); renderCtx(false); });
+    if (three.hand !== 'turn') items.push(hands,
+      L ? slider({ label: 'Forward', min: -PLACE_MAX, max: PLACE_MAX, step: 5, title: 'How far this layer stands in front of the drawing, or behind it', get: () => Math.round(L.place ? L.place.z : 0),
+        set: v => { setPlace(L, { ...(L.place || newPlace(L)), z: v }); request(); } }) : null,
+      L && L.place ? h('button', { type: 'button', class: 'cbtn', title: 'Puts this layer back in the drawing', onclick: () => layFlat(L) }, 'Lay flat') : null,
+      h('span', { class: 'csep' }), layerChip());
+    else items.push(hands, h('span', { class: 'csep' }),
       h('button', { type: 'button', class: 'cbtn ctog', 'aria-pressed': String(ui.spin), title: 'Turn on its own, like on a turntable (T)', onclick: () => setSpin(!ui.spin) }, h('i'), 'Turntable'),
       ui.spin ? seg([['steady', 'Steady', 'The same speed all the way round'], ['ease', 'Ease', 'Slow while it faces you, quick past the sides']], () => ui.spinEase ? 'ease' : 'steady', v => { ui.spinEase = v === 'ease'; request(); save(); }) : null,
       slider({ label: 'Depth', min: .3, max: 1.2, step: .05, suf: '×', hist: false, get: () => ui.depth, set: v => { ui.depth = v; request(); save(); } }),
       h('span', { class: 'csep' }),
-      h('button', { type: 'button', class: 'cbtn', title: 'A closed 120 mm tile for 3D printing', onclick: () => exportModel('stl') }, 'STL'),
+      h('button', { type: 'button', class: 'cbtn', title: 'For 3D printing, 120 mm on its longer side: a closed tile, or the pieces themselves once some have been moved', onclick: () => exportModel('stl') }, 'STL'),
       h('button', { type: 'button', class: 'cbtn', title: 'Keeps the colours, for Blender or any 3D viewer', onclick: () => exportModel('glb') }, 'GLB'));
   } else if (t === 'lasso') {
     const s = seg([['all', 'All layers'], ['layer', 'This layer']], () => ui.selAll ? 'all' : 'layer', v => { ui.selAll = v === 'all'; dropSel(); save(); });
@@ -369,13 +376,13 @@ function renderPanel() {
   const brush = L ? L.brush : ui.brush;
   const P = L ? L.params : lastParams[brush];
   const set = (k) => v => { if (L) setParam(L, k, v); else { lastParams[brush][k] = v; } updateBalls(); };
-  const ps = d => slider({ label: d[1], min: d[2], max: d[3], step: d[4], suf: d[5], get: () => (L ? L.params : lastParams[brush])[d[0]], set: set(d[0]) });
+  const ps = d => slider({ label: d[1], min: d[2], max: d[3], step: d[4], suf: d[5], get: () => (L ? L.params : lastParams[brush])[d[0]] ?? DEF[brush][d[0]], set: set(d[0]) });
 
   // Brush: the active layer's material first (what you came to tune), how the stroke behaves folded below
   const bp = pane('brush'); bp.replaceChildren();
   if (ui.tool === 'view') bp.append(group('view', '3D view', [hint(isTouchUI
-    ? 'Drag to turn the drawing, all the way round. Pinch to zoom, two fingers to move it. Fit returns to the starting angle. Turn Canvas off and each stroke becomes a whole object with an underside.'
-    : 'Drag or scroll to turn · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. Turn Canvas off and each stroke becomes a whole object with an underside.')]));
+    ? 'Drag to turn the drawing, all the way round. Pinch to zoom, two fingers to move it. Fit returns to the starting angle. Move and Tilt take hold of one layer at a time.'
+    : 'Drag or scroll to turn · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. <b>Move</b> and <b>Tilt</b> take hold of one layer at a time.')]));
   bp.append(h('div', { class: 'mhead' }, h('span', { class: 'ball', style: `background:${ballCss(L || { brush, params: P })}` }),
     h('div', { class: 't' }, h('b', null, P.preset || NAMES[brush]), h('small', null, `${NAMES[brush]}${L ? ' · ' + L.name : ''}`))));
   let finish;
@@ -388,7 +395,7 @@ function renderPanel() {
       ...[['pits', 'Pits', 0, 1, .01], ['facets', 'Facets', 0, 1, .01], ['grit', 'Grit', 0, 1, .01], ['scale', 'Scale', .3, 3, .01], ['relief', 'Relief', 0, 2, .01],
         ['gloss', 'Gloss', 0, 1, .01], ['shine', 'Shine', 0, 2, .01]].map(ps)];
   } else if (brush === 'clay') {
-    finish = [colorRow('Colour', () => P.color, set('color')), ...[['gloss', 'Sheen', 0, 1, .01], ['grain', 'Texture', 0, 1, .01], ['glow', 'Glow', 0, 1, .01]].map(ps)];
+    finish = [colorRow('Colour', () => P.color, set('color')), ...[['gloss', 'Sheen', 0, 1, .01], ['grain', 'Texture', 0, 1, .01], ['glow', 'Glow', 0, 1, .01], ['metal', 'Metal', 0, 1, .01]].map(ps)];
   } else {
     finish = [colorRow('Colour', () => P.color, set('color')),
       ...[['gloss', 'Gloss', 0, 1, .01], ['shine', 'Shine', 0, 2, .01], ['brk', 'Break', 0, 1, .01], ['speckle', 'Speckle', 0, 1, .01], ['grain', 'Grain', 0, 1, .01]].map(ps)];

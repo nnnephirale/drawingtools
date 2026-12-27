@@ -77,7 +77,8 @@ function layerUniforms(u, L, tex, tw, th) {
   gl.uniform3f(u.uL, Ld[0], Ld[1], Ld[2]);
   gl.uniform1i(u.uBrush, metal ? 1 : stone ? 2 : clay ? 3 : 0);
   gl.uniform1f(u.uPits, stone ? P.pits : 0); gl.uniform1f(u.uFacets, stone ? P.facets : 0);
-  gl.uniform1f(u.uDScale, P.scale ?? 1); gl.uniform1f(u.uRelief, P.relief ?? 1);
+  gl.uniform1f(u.uDScale, clay ? clamp(P.size / 46, .4, 2.5) : P.scale ?? 1); gl.uniform1f(u.uMetal, clay ? P.metal ?? 0 : 0);      // clay's dents grow with the rope
+  gl.uniform1f(u.uRelief, P.relief ?? 1);
   const c0 = lin(hexRgb(metal ? P.c0 : P.color)), c1 = metal ? lin(hexRgb(P.c1)) : [0, 0, 0], c2 = metal ? lin(hexRgb(P.c2)) : [0, 0, 0];
   gl.uniform3f(u.uC0, ...c0); gl.uniform3f(u.uC1, ...c1); gl.uniform3f(u.uC2, ...c2);
   gl.uniform1f(u.uGloss, P.gloss ?? 0); gl.uniform1f(u.uShine, P.shine ?? 1); gl.uniform1f(u.uBreak, P.brk ?? 0);

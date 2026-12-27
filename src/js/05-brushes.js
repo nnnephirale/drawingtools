@@ -34,13 +34,18 @@ const STONE_PRESETS = [
 ];
 // modelling clay after the plasticine reliefs: one colour, matte to waxy, lit by its own light
 const CLAY_PRESETS = [
-  { name: 'Coral',      color: '#C9452F', gloss: .35, grain: .3,  glow: .6 },
-  { name: 'Bone',       color: '#E6E1D6', gloss: .3,  grain: .25, glow: .35 },
-  { name: 'Ochre',      color: '#D49A3E', gloss: .5,  grain: .25, glow: .55 },
-  { name: 'Periwinkle', color: '#94A8DB', gloss: .25, grain: .2,  glow: .3 },
-  { name: 'Cocoa',      color: '#6B3B27', gloss: .55, grain: .3,  glow: .3 },
-  { name: 'Iris',       color: '#4A4DA6', gloss: .4,  grain: .25, glow: .4 },
-  { name: 'Moss',       color: '#7D8D4B', gloss: .3,  grain: .35, glow: .4 },
+  { name: 'Coral',      color: '#C9452F', gloss: .35, grain: .3,  glow: .6, metal: 0 },
+  { name: 'Bone',       color: '#E6E1D6', gloss: .3,  grain: .25, glow: .35, metal: 0 },
+  { name: 'Ochre',      color: '#D49A3E', gloss: .5,  grain: .25, glow: .55, metal: 0 },
+  { name: 'Periwinkle', color: '#94A8DB', gloss: .25, grain: .2,  glow: .3, metal: 0 },
+  { name: 'Cocoa',      color: '#6B3B27', gloss: .55, grain: .3,  glow: .3, metal: 0 },
+  { name: 'Iris',       color: '#4A4DA6', gloss: .4,  grain: .25, glow: .4, metal: 0 },
+  { name: 'Moss',       color: '#7D8D4B', gloss: .3,  grain: .35, glow: .4, metal: 0 },
+  // the same clay cast and polished: gloss is the polish, glow the rose light round its edges
+  { name: 'Silver',     color: '#D9D8D6', gloss: .6,  grain: .2,  glow: .12, metal: 1 },
+  { name: 'Rose',       color: '#E3C2B8', gloss: .62, grain: .2,  glow: .9,  metal: 1 },
+  { name: 'Gold',       color: '#E2B565', gloss: .66, grain: .18, glow: .25, metal: 1 },
+  { name: 'Chrome',     color: '#ECEEF0', gloss: .95, grain: .08, glow: 0,   metal: 1 },
 ];
 const DEF = {
   slip: {
@@ -60,7 +65,7 @@ const DEF = {
   // Edge past any radius keeps every stroke round all the way over: a rolled snake of clay, never a puddle
   clay: {
     size: 30, pressure: .7, speed: .1, tilt: .2, vary: .22, merge: .18, pool: .8, smooth: .92, end: 'drop', taper: 1.2,
-    color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral',
+    color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, metal: 0, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral',
   },
 };
 const GEOM = new Set(['size', 'pressure', 'speed', 'tilt', 'vary', 'merge', 'pool', 'smooth', 'end', 'taper', 'pipe']);

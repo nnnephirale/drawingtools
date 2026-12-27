@@ -29,7 +29,7 @@ function pileInfo(L) {
     for (let i = c.n; i < n; i++) addToPiles(c, L, i);
     c.n = n; c.views = null;
   }
-  if (!c.piles.length) c.piles.push({ k: 0, first: 0, keep: new Set(), b: [0, 0, 0, 0] });
+  if (!c.piles.length) c.piles.push({ k: 0, first: 0, keep: new Set(), b: [0, 0, 0, 0], pts: [] });
   return c;
 }
 // stroke i's stamps where they now sit, thinned to about a third of their radius apart: x, y, r, reach
@@ -82,7 +82,7 @@ function addToPiles(c, L, i) {
   p.keep.add(i);
   p.b = [Math.min(p.b[0], b[0]), Math.min(p.b[1], b[1]), Math.max(p.b[2], b[2]), Math.max(p.b[3], b[3])];
   p.tr = null; p.patches = null;
-  if (k) for (const v of pts) p.pts.push(v);
+  for (const v of pts) p.pts.push(v);
   c.of[i] = k; c.touch[i] = top >= 0;
   for (let j = 0; j < pts.length; j += 4) {
     const key = cellKey(Math.floor(pts[j] / PCELL), Math.floor(pts[j + 1] / PCELL));

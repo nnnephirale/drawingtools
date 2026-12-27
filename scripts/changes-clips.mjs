@@ -121,14 +121,15 @@ const PAPER = '#F4F2EE', SAND = '#CDBFAD';
 
 /* an empty board (or one with strokes on it), the panel away. o: { bg, paper, brush, params, tool, strokes, tab } */
 const board = o => {
+  const PAPER = '#F4F2EE';                       // runs in the page, so it can't see the one above
   const sm = window.__sm, L = { ...sm.doc().layers[0], id: 'a', name: o.brush === 'stone' ? 'Stone' : 'Clay', brush: o.brush || 'clay', visible: true, strokes: o.strokes || [], ops: undefined };
-  const CLAY = { size: 52, pressure: .7, speed: .1, tilt: .2, vary: .22, merge: .18, pool: .8, smooth: .92, end: 'drop', taper: 1.2, color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, vol: 1, edge: 160, pipe: 1.2, light: 135, shadow: 0, preset: 'Coral' };
-  const STONE = { size: 52, pressure: .84, speed: .15, tilt: .33, vary: .31, merge: .28, pool: .54, smooth: .92, end: 'drop', taper: 1.2, color: '#8E8B86', pits: .85, facets: 0, grit: .75, scale: 1, relief: 1, gloss: .06, shine: .6, vol: 1.75, edge: 11, light: 120, shadow: 0, preset: 'Comet Pit' };
+  const CLAY = { size: 52, pressure: .7, speed: .1, tilt: .2, vary: .22, merge: .18, pool: .8, smooth: .92, end: 'drop', taper: 1.2, color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral' };
+  const STONE = { size: 52, pressure: .84, speed: .15, tilt: .33, vary: .31, merge: .28, pool: .54, smooth: .92, end: 'drop', taper: 1.2, color: '#8E8B86', pits: .85, facets: 0, grit: .75, scale: 1, relief: 1, gloss: .06, shine: .6, vol: 1.75, edge: 11, light: 120, lh: 34, lf: .32, shadow: 0, preset: 'Comet Pit' };
   L.params = { ...(o.brush === 'stone' ? STONE : CLAY), ...o.params };
   sm.ui.brush = L.brush; sm.ui.tool = o.tool || L.brush;
   const p = document.querySelector('#panel'); if (o.tab ? p.hasAttribute('hidden-state') : !p.hasAttribute('hidden-state')) document.querySelector('#btnPanel').click();
   if (o.tab) document.querySelector('.tab[data-tab=' + o.tab + ']').click();
-  sm.setDoc({ w: 1600, h: 1000, bg: o.bg || '#7F9A7E', bgImage: null, light: { shadows: true, angle: 135, height: 38, soft: .45, fill: .32, shade: 1, paper: o.paper || 'paper', ...o.light }, layers: [L], active: 'a', refs: [] });
+  sm.setDoc({ w: 1600, h: 1000, bg: o.bg || PAPER, bgImage: null, light: { shadows: true, angle: 135, height: 38, soft: .45, fill: .32, shade: 1, paper: o.paper || 'paper', ...o.light }, layers: [L], active: 'a', refs: [] });
   document.head.insertAdjacentHTML('beforeend', '<style>#stat{visibility:hidden}</style>');   // its timings mean nothing on a clock moved by hand
   if (o.mods) for (const k in o.mods) Object.assign(sm.ui.mods[k], o.mods[k]);
   if (o.bare) document.head.insertAdjacentHTML('beforeend', '<style>.chrome,.toast,.ring,#empty{display:none!important}</style>');
@@ -159,6 +160,9 @@ const past = rev => { const d = path.join(TMP, 'was-' + rev); if (!fs.existsSync
   for (const f of ['index.html', 'js/shaders.js']) fs.writeFileSync(path.join(d, f), execFileSync('git', ['-C', ROOT, 'show', rev + ':' + f], { maxBuffer: 1e8 })); }
   return pathToFileURL(path.join(d, 'index.html')).href + '?test'; };
 const still = (url, o, crop, w = 640) => [url, [board, { bare: true, ...o }], crop, w];
+
+/* eases the 3D view back, so a turning drawing stays clear of the toolbar */
+const out3D = async (f, k, n = 15) => { for (let i = 0; i < n; i++) { await f.page.evaluate(z => { __sm.three.zoom *= z; __sm.request(); }, k ** (1 / n)); await f.wait(1 / FPS); } };
 
 const CLIPS = {
   clay: b => film('clay', b, { ...APP, setup: [board, {}], cursor: [130, 170] }, async f => {
@@ -212,8 +216,24 @@ const CLIPS = {
   }),
   three: b => film('three', b, { ...APP, setup: [board, { bg: SAND, strokes: [line('s', WAVE, { dur: 2200, hold: 1.6 })], params: { size: 70 } }], cursor: [420, 310] }, async f => {
     const turn = async (a, b, s) => { await f.move(a, .5); await f.down(); await f.move(b, s); await f.wait(.15); await f.up(); };
-    await f.wait(.4); await f.click('[data-tool=view]', .8); await f.wait(1.2); await turn([330, 180], [250, 160], 1.2); await f.wait(.5);
-    await f.click('.ctx .ctog', .7); await f.wait(.6); await turn([110, 200], [640, 190], 2.4); await f.wait(1.4);
+    await f.wait(.4); await f.click('[data-tool=view]', .8); await f.wait(1.2); await out3D(f, .8); await turn([330, 180], [250, 160], 1.2); await f.wait(.5);
+    await turn([110, 200], [640, 190], 2.4); await f.wait(1.4);
+  }),
+  turntable: b => film('turntable', b, { ...APP, setup: [board, { bg: SAND, strokes: [line('s', WAVE, { dur: 2200, hold: 1.6 })], params: { size: 70 } }], cursor: [420, 310] }, async f => {
+    await f.page.evaluate(() => { __sm.ui.spin = false; __sm.ui.spinEase = false; });
+    await f.wait(.2); await f.click('[data-tool=view]', .6); await f.wait(.9); await out3D(f, .7); await f.click('.ctx .ctog', .6); await f.wait(3.2); await f.click('.ctx .seg [data-v=ease]', .6); await f.wait(5);
+  }),
+  endless: b => film('endless', b, { ...APP, view: [1100, 688], setup: [board, { strokes: [line('s', [[200, 420], [480, 260], [800, 520], [1120, 330]], { dur: 2200 })], params: { size: 60 } }], cursor: [420, 330] }, async f => {
+    const end = () => f.page.evaluate(() => { const [a, b] = __sm.screenToDoc(0, 0), [c] = __sm.screenToDoc(100, 0), k = 100 / (c - a); return [(1120 - a) * k, (330 - b) * k]; });
+    await f.wait(.3); await f.move([900, 160], .5); await f.page.keyboard.down(' '); await f.down(); await f.move([280, 180], 1); await f.up(); await f.page.keyboard.up(' '); await f.wait(.2);
+    const [x, y] = await end(); await f.move([x, y], .5); await f.down(); await trace(f, wavy(x, 930, y, -80, 1.5), 1.8); await f.up(); await f.wait(.3);
+    await f.click('#zoombar [data-z=fit]', .8); await f.wait(1.8);
+  }),
+  lamp: b => film('lamp', b, { ...PANEL, setup: [board, { tab: 'brush', strokes: [line('s', [[620, 430], [760, 270], [900, 480], [1060, 290]], { dur: 2200, hold: 1.6 })], params: { size: 42 } }], cursor: [760, 420], start: [420, 0, 760] }, async f => {
+    await f.page.evaluate(() => { for (const b of document.querySelectorAll('.pane[data-pane=brush] .ghead')) if (/Colour|Form/.test(b.textContent)) b.click(); });
+    const d = '.pane[data-pane=brush] [aria-label=Direction]', h = '.pane[data-pane=brush] [aria-label=Height]';
+    await f.wait(.5); await f.move(d, .8, [.375, .5]); await f.down(); await f.move(d, 1.8, [.85, .5]); await f.up(); await f.wait(.4);
+    await f.move(h, .5, [.42, .5]); await f.down(); await f.move(h, 1, [.14, .5]); await f.move(h, 1.2, [.6, .5]); await f.up(); await f.wait(1);
   }),
   reference: async b => { const p = await b.newPage(), pic = Buffer.from((await p.evaluate(PICTURE)).split(',')[1], 'base64'); await p.close();
     return film('reference', b, { ...PANEL, setup: [board, { bg: PAPER, tab: 'layers', params: { size: 30 } }], cursor: [760, 420] }, async f => {

@@ -640,3 +640,24 @@ that, so program is more sensitive to what the drawn shape should be, and the 'h
 - **⇧ snaps.** With it held, a rest of 150 ms (was 500) or simply letting go is enough, and the stroke may be far rougher: the
   nearest of line, arc and circle wins, and a loop needn't close. A zigzag is still left alone. On a desktop nothing snaps without ⇧, so
   its off switch is gone there. An iPad has no ⇧, so the longer hold and its switch stay.
+
+## Round 36: Clay and metal closer to the videos, pieces in depth (27 Dec 2026)
+Marilyn's words: "look closely at the existing texture in the videos, and improve the performance and look of how slip & metal
+shows up", then "in 3D, drag a layer forward or back and tilt it, with real shadows where pieces overlap". The reference is
+the three @jimmysimpson_ videos.
+- **Clay** has broad dents that grow with the rope, a few short creases, darker grooves and a lower sheen, and its highlights
+  roll off instead of clipping to white. It had an even grain all over, which read as plastic. Saved clay drawings show the
+  new surface too. Stone, slip and liquid metal are byte for byte what they were in 2D.
+- **Metal is a finish of clay**, not another brush: a Metal slider and four colours (Silver, Rose, Gold, Chrome). It reflects a
+  small made-up room (lamp, strip, dark band), with the board darkened in it: a true mirror of the paper lost its own edge.
+- **Turn / Move / Tilt** in the 3D bar. Move and Tilt take hold of the layer under the pointer; Forward sets its distance, Lay
+  flat puts it back. One undo step each, saved with the drawing. 2D stays flat: place is a 3D thing only.
+- **Shadows between pieces** come from a light map, soft where a piece hangs far off and crisp where it is near. Moved
+  pieces always cast them; flat drawings follow Board → Shadows as before.
+- **Exports keep the pieces where they are.** GLB has a mesh per moved piece. STL drops its base once anything has moved and
+  holds closed bodies, 120 mm on the longer side; pieces that don't touch print as separate parts.
+- **Speed.** Points are worked out once and kept, not on every pass; only patches a stroke reaches are drawn; each material has
+  its own 3D shader, since one shader for all four ran at the pace of the heaviest. A 3D frame at rest, before and after: one clay
+  layer 36 to 12 ms, three layers 87 to 39, two with stone 49 to 31; close up 47 to 14, 100 to 48, 64 to 48. One layer
+  is inside the 16 ms target, several are not. What is left is shading several layers per pixel.
+- The mesh splits each cell round a centre point. One diagonal per cell left a saw edge on outlines running the other way.

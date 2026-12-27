@@ -331,7 +331,7 @@ stage.addEventListener('pointermove', e => {
   if (e.pointerType !== 'touch') moveRing(e);
 });
 function pointerEnd(e) {
-  if (orbit.ptrs.has(e.pointerId)) { orbitUp(e); return; }
+  if (orbit.ptrs.has(e.pointerId) || held && held.id === e.pointerId) { orbitUp(e); return; }
   if (e.pointerType === 'touch') {
     touches.delete(e.pointerId);
     if (touches.size === 0) { tapEnd(e); if (gesture) { if (gesture.turning) endTurn(); endMove(); } gesture = null; }
