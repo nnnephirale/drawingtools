@@ -124,7 +124,7 @@ const board = o => {
   const PAPER = '#F4F2EE';                       // runs in the page, so it can't see the one above
   window.__sm.ui.spin = false;                   // the turntable holds still but in its own clip
   const sm = window.__sm, L = { ...sm.doc().layers[0], id: 'a', name: o.brush === 'stone' ? 'Stone' : 'Clay', brush: o.brush || 'clay', visible: true, strokes: o.strokes || [], ops: undefined };
-  const CLAY = { size: 52, pressure: .7, speed: .1, tilt: .2, vary: .22, merge: .18, pool: .8, smooth: .92, end: 'drop', taper: 1.2, color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral' };
+  const CLAY = { size: 52, pressure: .7, speed: .1, tilt: .2, vary: .22, merge: .18, pool: .8, smooth: .92, end: 'drop', taper: 1.2, color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, metal: 0, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral' };
   const STONE = { size: 52, pressure: .84, speed: .15, tilt: .33, vary: .31, merge: .28, pool: .54, smooth: .92, end: 'drop', taper: 1.2, color: '#8E8B86', pits: .85, facets: 0, grit: .75, scale: 1, relief: 1, gloss: .06, shine: .6, vol: 1.75, edge: 11, light: 120, lh: 34, lf: .32, shadow: 0, preset: 'Comet Pit' };
   L.params = { ...(o.brush === 'stone' ? STONE : CLAY), ...o.params };
   sm.ui.brush = L.brush; sm.ui.tool = o.tool || L.brush;
@@ -166,6 +166,24 @@ const still = (url, o, crop, w = 640) => [url, [board, { bare: true, ...o }], cr
 const out3D = async (f, k, n = 15) => { for (let i = 0; i < n; i++) { await f.page.evaluate(z => { __sm.three.zoom *= z; __sm.request(); }, k ** (1 / n)); await f.wait(1 / FPS); } };
 
 const CLIPS = {
+  pieces: b => film('pieces', b, { ...APP, setup: [board, { bg: SAND }], cursor: [420, 330] }, async f => {
+    const pad = [0, 1, 2, 3, 4, 5].map(i => line('p' + i, [[500, 280 + i * 64], [800, 280 + i * 64], [1100, 280 + i * 64]], { dur: 700, press: .9 })), ring = line('r', loop(800, 440, 190).slice(1, -3), { dur: 2000, press: .7 });
+    await f.page.evaluate(([pad, ring]) => { const sm = __sm, d = sm.doc(), mk = (o, s) => { const L = sm.newLayer('clay'); Object.assign(L.params, o); L.strokes = s; return L; };
+      const A = mk({ size: 90, color: '#E6E1D6' }, pad), B = mk({ size: 40, color: '#C9452F' }, [ring]); sm.setDoc({ ...d, layers: [A, B], active: B.id }); }, [pad, ring]);
+    const mid = () => f.page.evaluate(() => { const g = __sm.arrows(); return { a: g.a, z: g.ends.find(q => q.k === 'z').b }; });
+    const on = () => f.page.evaluate(() => { for (let x = 200; x < 600; x += 6) for (let y = 380; y > 40; y -= 6) { const L = __sm.pickPiece(x, y); if (L && L.id === __sm.doc().active) return [x, y]; } });
+    await f.wait(.3); await f.click('[data-tool=view]', .7); await f.wait(1); await out3D(f, .75);
+    await f.click('.ctx .seg [data-v=move]', .6); await f.wait(.3); const { a, z } = await mid(), d = [z[0] - a[0], z[1] - a[1]];
+    await f.move([a[0] + d[0] * .7, a[1] + d[1] * .7], .7); await f.down(); await f.move([a[0] + d[0] * 2, a[1] + d[1] * 2], 1.3); await f.up(); await f.wait(.4);
+    await f.click('.ctx .seg [data-v=tilt]', .6); await f.wait(.2); const [x, y] = await on(); await f.move([x, y], .6); await f.down(); await f.move([x + 70, y - 30], 1.1); await f.up(); await f.wait(.5);
+    await f.click('[data-tool=clay]', .7); await f.wait(2.4);
+  }),
+  metal: b => film('metal', b, { ...APP, setup: [board, { bg: SAND, params: { preset: 'Silver', color: '#D9D8D6', gloss: .6, grain: .2, glow: .12, metal: 1 } }], cursor: [130, 170] }, async f => {
+    await f.wait(.3); await f.down(); await trace(f, wavy(130, 600, 170, 66, 1.25), 2.2); await f.wait(.8); await f.up(); await f.wait(.5);
+    for (const n of ['Rose', 'Gold', 'Chrome']) { await f.click(`.pb[data-name=${n}]`, .5); await f.wait(1); }
+  }),
+  metallook: b => stills(b, 'metallook', [past('fc5038f'), APP.url].map(u => still(u, { bg: SAND, params: { size: 76, preset: 'Chrome', color: '#ECEEF0', gloss: .95, grain: .08, glow: 0, metal: 1 }, strokes: [line('s', [[400, 640], [620, 360], [840, 580], [1140, 360]], { dur: 1900, hold: .8 }), line('t', [[840, 580], [930, 700], [1090, 690]], { dur: 900 })] }, [230, 130, 740, 555], 720))),
+  claylook: b => stills(b, 'claylook', [past('d38addf'), APP.url].map(u => still(u, { bg: SAND, params: { size: 110 }, strokes: [line('s', [[440, 620], [640, 380], [860, 620], [1120, 400]], { dur: 1800, hold: .6 })] }, [230, 130, 740, 555], 720))),
   clay: b => film('clay', b, { ...APP, setup: [board, {}], cursor: [130, 170] }, async f => {
     await f.wait(.3); await f.down(); await trace(f, wavy(130, 560, 170, 62, 1.25), 2.2); await f.wait(2.6); await f.up(); await f.wait(.4);
     await f.click('.pb[data-name=Ochre]', .7); await f.wait(.6); await f.click('.pb[data-name=Iris]', .4); await f.wait(1.2);
@@ -198,6 +216,34 @@ const CLIPS = {
     await f.wait(.4); await f.click('[data-tool=lasso]', .7); await f.wait(.2); const c = loop(190, 180, 64); await f.move(c[0], .7); await f.down(); await trace(f, c, 1.4); await f.up(); await f.wait(.6);
     await f.move([190, 182], .5); await f.down(); await f.move([520, 130], 1.5); await f.up(); await f.wait(1.4);
   }),
+  polygon: b => film('polygon', b, { ...APP, setup: [board, { bg: PAPER, strokes: [line('s', [[560, 640], [760, 400], [980, 600], [1260, 300]], { dur: 1700 }), line('t', loop(400, 420, 110).slice(1, -3), { dur: 1200 })] }], cursor: [420, 330] }, async f => {
+    await f.wait(.4); await f.click('[data-tool=lasso]', .7); await f.wait(.2); await f.click('.ctx .seg [data-v=poly]', .6); await f.wait(.2);
+    for (const q of [[105, 110], [285, 120], [265, 262], [180, 292], [95, 260], [105, 110]]) { await f.click(q, .55); await f.wait(.3); }
+    await f.wait(.4); await f.move([190, 148], .5); await f.down(); await f.move([615, 205], 1.3); await f.up(); await f.wait(1.4);
+  }),
+  stamp: b => film('stamp', b, { ...APP, setup: [board, { bg: PAPER, params: { size: 40 } }], cursor: [240, 300] }, async f => {
+    const s = line('x', [[130, 236], [128, 200], [132, 160]]).pts, Q = []; for (let i = 0; i < s.length; i += 5) Q.push([s[i], s[i + 1]]);
+    await f.move(Q[0], .4); await f.down(); await trace(f, Q, .6); await f.up(); await f.wait(.1);
+    await f.click('[data-tool=lasso]', .5); const c = loop(131, 198, 78); await f.move(c[0], .4); await f.down(); await trace(f, c, .7); await f.up(); await f.wait(.1);
+    await f.click('.ctx .cbtn.act:text-is("Stamp")', .5);
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3, q = [440 + 82 * Math.sin(a), 188 - 82 * Math.cos(a)];
+      await f.move(q, i ? .3 : .6); if (i) for (let k = 0; k < 4; k++) { await f.key('e'); await f.wait(.04); } await f.wait(.2); await f.down(); await f.up(); await f.wait(.08); }
+    await f.move([640, 330], .4); await f.wait(1.1);
+  }),
+  character: b => film('character', b, { ...APP, setup: [board, { bg: PAPER, params: { size: 44 } }], cursor: [420, 330] }, async f => {
+    const P = [[352, 152], [330, 146], [334, 118], [366, 92], [394, 78], [392, 160], [384, 236], [366, 300], [430, 302], [462, 292], [460, 268], [440, 270]];
+    await f.wait(.2); await f.move(P[0], .5); await f.down(); const s = line('x', P).pts, Q = []; for (let i = 0; i < s.length; i += 5) Q.push([s[i], s[i + 1]]); await trace(f, Q, 2.2); await f.up(); await f.wait(.4);
+    await f.click('[data-tool=lasso]', .7); await f.click([560, 150], .5); await f.wait(.4); await f.click('.chfield', .7); await f.wait(.2); await f.type('1', 8); await f.wait(.6);
+    await f.click([560, 150], .5); await f.key('Backspace'); await f.wait(.2); await f.click('[data-tool=letters]', .6); await f.wait(.2); await f.type('2011', 7); await f.wait(2);
+  }),
+  addto: b => film('addto', b, { ...APP, setup: [board, { bg: PAPER, params: { size: 36 } }], cursor: [420, 330] }, async f => {
+    await f.page.evaluate(() => { const sm = __sm, L = sm.newLayer('clay'); L.params.color = '#C9452F'; sm.doc().layers.unshift(L); const a = sm.doc().active; sm.doc().active = L.id; sm.setText(L, 'A', { s: 300 }); sm.doc().active = a; sm.renderPanel(); sm.request(); });
+    const e = await f.page.evaluate(() => { const [x, y] = __sm.letterNodes(__sm.doc().layers[0].strokes.find(s => s.lt).lt).reduce((m, q) => q[1] > m[1] - 1 && q[0] > m[0] ? q : m, [0, 0]), [a, b] = __sm.screenToDoc(0, 0), [c] = __sm.screenToDoc(100, 0), k = 100 / (c - a); return [(x - a) * k, (y - b) * k]; });
+    const s = line('x', [[0, 0], [40, 6], [84, -10], [96, -48], [68, -62], [56, -38]].map(q => [q[0] + e[0], q[1] + e[1]])).pts, Q = []; for (let i = 0; i < s.length; i += 5) Q.push([s[i], s[i + 1]]);
+    await f.wait(.3); await f.move(Q[0], .6); await f.down(); await trace(f, Q, 1.4); await f.up(); await f.wait(.4);
+    await f.click('[data-tool=lasso]', .7); await f.wait(.2); const c = loop(e[0] + 55, e[1] - 24, 68); await f.move(c[0], .6); await f.down(); await trace(f, c, 1.3); await f.up(); await f.wait(.4);
+    await f.click('.ctx .cbtn.act:has-text("Add to")', .7); await f.wait(.6); await f.click('[data-tool=letters]', .7); await f.page.keyboard.press('ControlOrMeta+a'); await f.type('HA', 7); await f.wait(2);
+  }),
   letters: b => film('letters', b, { ...APP, setup: [board, { bg: PAPER }], cursor: [420, 330] }, async f => {
     const pt = n => f.page.evaluate(n => { const [x, y] = __sm.letterNodes(__sm.textLayer().strokes.find(s => s.lt).lt)[n], [a, b] = __sm.screenToDoc(0, 0), [c] = __sm.screenToDoc(100, 0), k = 100 / (c - a); return [(x - a) * k, (y - b) * k]; }, n);
     const pull = async (n, dx, dy) => { const [x, y] = await pt(n); await f.move([x, y], .5); await f.down(); await f.move([x + dx, y + dy], .8); await f.up(); };
@@ -217,12 +263,12 @@ const CLIPS = {
   }),
   three: b => film('three', b, { ...APP, setup: [board, { bg: SAND, strokes: [line('s', WAVE, { dur: 2200, hold: 1.6 })], params: { size: 70 } }], cursor: [420, 310] }, async f => {
     const turn = async (a, b, s) => { await f.move(a, .5); await f.down(); await f.move(b, s); await f.wait(.15); await f.up(); };
-    await f.wait(.4); await f.click('[data-tool=view]', .8); await f.wait(1.2); await out3D(f, .8); await turn([330, 180], [250, 160], 1.2); await f.wait(.5);
-    await turn([110, 200], [640, 190], 2.4); await f.wait(1.4);
+    await f.wait(.4); await f.click('[data-tool=view]', .8); await f.wait(1.2); await out3D(f, .8); await turn([330, 60], [250, 40], 1.2); await f.wait(.5);      // beside the clay, which would tilt it
+    await turn([110, 60], [640, 50], 2.4); await f.wait(1.4);
   }),
   turntable: b => film('turntable', b, { ...APP, setup: [board, { bg: SAND, strokes: [line('s', WAVE, { dur: 2200, hold: 1.6 })], params: { size: 70 } }], cursor: [420, 310] }, async f => {
     await f.page.evaluate(() => { __sm.ui.spin = true; __sm.ui.spinEase = false; });
-    await f.wait(.2); await f.click('[data-tool=view]', .6); await f.wait(.9); await out3D(f, .7); await f.wait(3.2); await f.click('.ctx .seg [data-v=ease]', .6); await f.wait(5);
+    await f.wait(.2); await f.click('[data-tool=view]', .6); await f.wait(.9); await out3D(f, .7); await f.click('.ctx .seg [data-v=turn]', .6); await f.wait(3.2); await f.click('.ctx .seg [data-v=ease]', .6); await f.wait(5);
   }),
   endless: b => film('endless', b, { ...APP, view: [1100, 688], setup: [board, { strokes: [line('s', [[200, 420], [480, 260], [800, 520], [1120, 330]], { dur: 2200 })], params: { size: 60 } }], cursor: [420, 330] }, async f => {
     const end = () => f.page.evaluate(() => { const [a, b] = __sm.screenToDoc(0, 0), [c] = __sm.screenToDoc(100, 0), k = 100 / (c - a); return [(1120 - a) * k, (330 - b) * k]; });
@@ -239,7 +285,7 @@ const CLIPS = {
   reference: async b => { const p = await b.newPage(), pic = Buffer.from((await p.evaluate(PICTURE)).split(',')[1], 'base64'); await p.close();
     return film('reference', b, { ...PANEL, setup: [board, { bg: PAPER, tab: 'layers', params: { size: 30 } }], cursor: [760, 420] }, async f => {
       f.page.on('filechooser', c => c.setFiles({ name: 'vase.png', mimeType: 'image/png', buffer: pic }));
-      await f.wait(.3); await f.click('text=Add reference', .7); await f.wait(1);
+      await f.wait(.3); await f.click('.panel .btn:text-is("Reference")', .7); await f.wait(1);
       const at = () => f.page.evaluate(() => { const r = __sm.refsOf()[0], [a, b] = __sm.screenToDoc(0, 0), [c] = __sm.screenToDoc(100, 0), k = 100 / (c - a); return [(r.x - a) * k, (r.y - b) * k, r.w * k, r.h * k]; });
       let [x, y, w, h] = await at(); await f.move([x, y], .8); await f.down(); await f.move([x + w * .3, y + h * .3], .9); await f.up();
       [x, y, w, h] = await at(); await f.move([x + w * .5, y + h * .6], .5); await f.down(); await f.move([x + w * .5 + 60, y + h * .6 - y + 75], .9); await f.up(); f.zoom(330, 30, 840, .9);

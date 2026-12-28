@@ -1,23 +1,8 @@
 /* ════════════════════════════════════════════════════════════════════
    images in
    ════════════════════════════════════════════════════════════════════ */
-function loadImageFile(file) {
-  if (!file || !file.type.startsWith('image/')) return;
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    const k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.max(200, Math.round(img.naturalWidth * k)), hgt = Math.max(200, Math.round(img.naturalHeight * k));
-    const cv = document.createElement('canvas'); cv.width = w; cv.height = hgt;
-    cv.getContext('2d').drawImage(img, 0, 0, w, hgt);
-    URL.revokeObjectURL(url);
-    mutate(() => { resizeDoc(w, hgt); doc.bgImage = cv; });
-    afterChange();
-    toast(`${w}×${hgt}`);
-  };
-  img.onerror = () => { URL.revokeObjectURL(url); toast("That image couldn't be read"); };
-  img.src = url;
-}
+// picked, dropped or pasted, an image comes in as a layer of its own (62-references)
+const loadImageFile = file => loadRefFile(file, true);
 $('#btnImage').onclick = () => $('#file').click();
 $('#file').onchange = e => { loadImageFile(e.target.files[0]); e.target.value = ''; };
 {

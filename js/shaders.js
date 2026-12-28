@@ -208,7 +208,7 @@ float keyVis(sampler2D lb, vec2 uv, float z){
 const FS_BG = `#version 300 es
 precision highp float; in vec2 vUv;
 uniform vec3 uBg; uniform int uImg; uniform sampler2D uTex; uniform vec4 uView; uniform vec2 uDoc, uOrg;   // uOrg: where the tile starts on the endless sheet, doc px
-uniform vec4 uImgR;                     // where the image lies on it, as parts of the tile, from its top left
+uniform vec4 uImgR; uniform float uOp;  // uImg 1: an image layer instead of the paper, where it lies as parts of the tile, from its top left, and its opacity
 
 uniform int uPaper; uniform float uSeed;
 uniform int uLit;                       // 1: the scene buffers are there to read
@@ -222,9 +222,13 @@ ${SCENE_GLSL}
 void main(){
   vec2 uv = uView.xy + vUv * uView.zw;       // uView: the part of the board on the canvas (all of it, but in close-up)
   if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) { o = vec4(0.); return; }
-  vec3 c = uBg;
-  if (uImg == 1) { vec2 q = (vec2(uv.x, 1. - uv.y) - uImgR.xy) / uImgR.zw; vec3 t = texture(uTex, q).rgb; if (all(greaterThanEqual(q, vec2(0.))) && all(lessThanEqual(q, vec2(1.)))) c = t; }
-  if (uLit == 0 && uPaper == 0) { o = uClear == 1 ? vec4(0.) : vec4(c, 1.); return; }
+  vec3 c = uBg; float a = 1.;
+  if (uImg == 1) {
+    vec2 q = (vec2(uv.x, 1. - uv.y) - uImgR.xy) / uImgR.zw; vec4 t = texture(uTex, q);
+    if (any(lessThan(q, vec2(0.))) || any(greaterThan(q, vec2(1.)))) { o = vec4(0.); return; }
+    c = t.rgb; a = t.a * uOp;
+  }
+  if (uLit == 0 && uPaper == 0) { o = uClear == 1 ? vec4(0.) : vec4(c, 1.) * a; return; }
   vec2 doc = vec2(uv.x, 1. - uv.y) * uDoc + uOrg;
   vec3 pp = paper(doc, uPaper, uSeed);
   vec3 alb = pow(c, vec3(2.2)) * pp.z;
@@ -242,11 +246,11 @@ void main(){
   if (uClear == 1) { o = vec4(0., 0., 0., 1. - clamp(dot(E / uOpenC, vec3(.2126, .7152, .0722)), 0., 1.)); return; }
   vec3 col = alb * E / uOpenC;
   col = col / (1. + max(col - 1., 0.));
-  o = vec4(pow(max(col, 0.), vec3(1. / 2.2)), 1.);
+  o = vec4(pow(max(col, 0.), vec3(1. / 2.2)), 1.) * a;
 }`;
 
 /* A reference image: a picture laid over the board at its own place and size (uRect: x, y, w, h as parts of the
-   board, from the top left), at uOp opacity. Screen only: never lit, never exported. */
+   board, from the top left), at uOp opacity, never lit. An image layer lying over strokes is drawn with it too. */
 const FS_REF = `#version 300 es
 precision highp float; in vec2 vUv;
 uniform sampler2D uTex; uniform vec4 uView, uRect; uniform float uOp;
@@ -344,8 +348,10 @@ uniform int uMode; uniform float uK, uLift, uLod; uniform vec3 uCol; uniform int
 uniform sampler2D uBase; uniform vec4 uBaseCh, uImgR;
 out vec4 o;
 void main(){
-  if (uMode == 2) { vec2 q = (vec2(vUv.x, 1. - vUv.y) - uImgR.xy) / uImgR.zw; vec3 c = uCol;
-    if (uImg == 1 && all(greaterThanEqual(q, vec2(0.))) && all(lessThanEqual(q, vec2(1.)))) c = textureLod(uTex, q, 0.).rgb; o = vec4(pow(c, vec3(2.2)), 1.); return; }
+  if (uMode == 2) {      // the paper, or (uImg) an image layer over it at uK opacity, straight alpha
+    if (uImg == 0) { o = vec4(pow(uCol, vec3(2.2)), 1.); return; }
+    vec2 q = (vec2(vUv.x, 1. - vUv.y) - uImgR.xy) / uImgR.zw; vec4 t = textureLod(uTex, q, 0.);
+    o = any(lessThan(q, vec2(0.))) || any(greaterThan(q, vec2(1.))) ? vec4(0.) : vec4(pow(t.rgb, vec3(2.2)), t.a * uK); return; }
   if (uMode == 3) { o = vec4(textureLod(uTex, vUv, uLod).r); return; }
   lnA = log(uA);
   // a rolled snake of clay is a whole cylinder lying on the board: what we see is its upper half, standing on a
@@ -659,19 +665,49 @@ vec2 nicks(vec2 p, int s){
   }
   return acc;
 }
-/* What polished metal mirrors: a grey room, brighter towards the light, with a big soft lamp and a long strip
-   along it, a dark band where walls meet floor, and below that the board itself, in its own colour. g = polish */
-vec3 metalRoom(vec3 Rr, vec3 L, float g, vec3 ground, float vis){
+/* Metal's own normal. The bevel comes to a point on a pool and creases a little where strokes meet; clay hides that and
+   a mirror doesn't. A stroke's density is a gaussian, so its slope alone says where a point sits on a round body:
+   sin(tilt) = |grad ln R| s / sqrt(2 ln Rmax), with ln Rmax = ln R + |grad ln R|^2 s^2 / 2 and s the gaussian's width. A
+   rope comes out a cylinder, a pool a dome, a join a smooth saddle, and all of them stand upright at the outline */
+vec2 lnF(vec2 uv){ vec2 f = F(uv); return vec2(log(max(f.x, .02)), f.y); }
+vec3 roundN(vec2 uv, vec2 c, float k, float sd){
+  float w = 12. * uDScale, e = max(c.y * .12, 1.4 * uDoc.x / uRes.x);
+  vec2 d = vec2(e) / uDoc, D = vec2(w) / uDoc;
+  vec2 g = vec2(lnF(uv + vec2(d.x, 0.)).x - lnF(uv - vec2(d.x, 0.)).x, lnF(uv - vec2(0., d.y)).x - lnF(uv + vec2(0., d.y)).x) / (2. * e);
+  // a branch's thin tip buried in another stroke spikes the density there and would leave a nick: well inside a body,
+  // the slope is read across that spike and at the wider stroke's scale. ln R of a gaussian falls away as a parabola, so
+  // a wide reading gives a plain rope the same slope as a narrow one
+  float lr = log(max(c.x, 1.)), mn = 9., av = 0., ar = 0.; vec2 G = vec2(0.);
+  for (int i = 0; i < 12; i++) {      // two rings, so a spike touches one reading in twelve and leaves no echo of itself
+    float a = i > 7 ? float(i) * 1.5708 + .39 : float(i) * .7854, r = i > 7 ? .55 : 1.;
+    vec2 dir = vec2(cos(a), sin(a)), f = lnF(uv + vec2(dir.x, -dir.y) * D * r);
+    G += dir * f.x * r; av += f.x + .5 * lnA * w * w * r * r / (c.y * c.y); ar += f.y; if (i < 8) mn = min(mn, f.x);
+  }
+  float rad = max(c.y, ar / 12.), t = smoothstep(-.1, .35, mn);
+  g = mix(g, G / (4.605 * w), t);      // sum of (dir . dir) r^2 over the rings, one axis
+  lr = mix(lr, av / 12., t);
+  g *= mix(c.y, rad, t) / sqrt(2. * max(lnA, .05));
+  float q = dot(g, g), sn = sqrt(q / max(q + 2. * max(lr, 0.), 1e-6));
+  return normalize(vec3(-g / max(sqrt(q), 1e-6) * sn * k, sd * max(sqrt(1. - sn * sn), .02)));
+}
+/* What polished metal mirrors: a studio with its horizon tipped towards the light, so it runs along the middle of a
+   stroke. Above it a white wall falls to grey, then a black flag and a lamp; below it black, rising to a grey floor
+   with one long tube light. Hard edges between them are what reads as metal. g = polish: how hard those edges are */
+vec3 metalRoom(vec3 Rr, vec3 L, float g, float vis){
   vec2 Lxy = normalize(L.xy + 1e-5);
-  float to = dot(Rr.xy, Lxy);
-  float e = mix(.2, .5, smoothstep(-.75, .8, to));
-  e *= mix(.3, 1., smoothstep(0., mix(.75, .4, g), abs(Rr.z - .06)));
-  float key = smoothstep(mix(.4, .86, g), mix(1.02, .965, g), dot(Rr, L)) * mix(.75, 2.2, g);
-  float strip = (1. - smoothstep(0., mix(.5, .16, g), abs(Rr.z - L.z))) * smoothstep(.25, 1., dot(normalize(Rr.xy + 1e-5), Lxy)) * mix(.4, .9, g);
-  float back = (1. - smoothstep(0., .22, abs(Rr.z - .3))) * smoothstep(.45, .95, -to) * .4;      // a dim card opposite the lamp
-  vec3 room = vec3(e * mix(.7, 1., vis) + (key + strip) * vis + back);
-  // the board right beside it lies in its own shade, so its reflection is darker than the board: the outline stays
-  return mix(ground * mix(.12, .34, vis) + .03, room, smoothstep(-.55, .05, Rr.z));
+  float side = dot(Rr.xy, vec2(-Lxy.y, Lxy.x)), h = dot(Rr, normalize(vec3(Lxy, .3))) + .1 * side;
+  float w = mix(.55, .035, sqrt(g)) + min(fwidth(h), .4), w2 = w + .05;
+  float sky = mix(1.25, .3, smoothstep(.0, .72, h));
+  sky = mix(sky, .05, smoothstep(.62 - w2, .62 + w2, h + .16 * side) * mix(.55, 1., g));      // the flag
+  sky = mix(sky, 1.7, smoothstep(.86 - w, .86 + w, h));      // the lamp
+  float flr = mix(.02, .42, smoothstep(-.1, -.5, h)) * mix(1., .12, smoothstep(-.62, -.95, h));
+  flr += 1.1 * (1. - smoothstep(.05, .05 + w2, abs(h + .52 - .14 * side))) * mix(.45, 1., g) * smoothstep(-.6, -.1, Rr.z);      // the tube light
+  float e = mix(flr, sky * mix(.6, 1., vis), smoothstep(-w, w, h));
+  // a card to one side and a dark doorway to the other, for strokes that run straight at the light
+  e = mix(e, 1.15, smoothstep(.74 - w, .74 + w, side) * .85);
+  e = mix(e, .04, smoothstep(.66 - w, .66 + w, -side) * (1. - smoothstep(.9 - w, .9 + w, -side)) * .85);
+  e = mix(e, e * smoothstep(-.05, .62, e), g);      // polish deepens the darks
+  return e * vec3(.975, .99, 1.03);
 }
 
 void main(){
@@ -736,7 +772,9 @@ void main(){
     // of a stroke shade as one rounded body instead of meeting at a crease
     float k3 = uVol * uDepth;
     float cl = Hc(uv - vec2(t.x, 0.)), cr = Hc(uv + vec2(t.x, 0.)), cu = Hc(uv + vec2(0., t.y)), cd = Hc(uv - vec2(0., t.y));
-    N0 = OW(normalize(vec3(-(cr - cl) / tDoc * k3, -(cd - cu) / tDoc * k3, uSide)));
+    N0 = normalize(vec3(-(cr - cl) / tDoc * k3, -(cd - cu) / tDoc * k3, uSide));
+    if (uBrush == 3 && uMetal > 0.) N0 = normalize(mix(N0, roundN(uv, c, k3, uSide), uMetal * min(bev(c.y, F3(uv).z) / c.y, 1.)));
+    N0 = OW(N0);
     // off the canvas, the last cells before the seam are flat triangles standing in for a steep curve: there the
     // slope is read from the height the surface really has, which is the same on both sides of every triangle.
     // (Read from the field instead, each triangle turned at its own rate and the seam showed as a zigzag.)
@@ -753,6 +791,7 @@ void main(){
     }
 #endif
 #ifndef MESH
+    if (uBrush == 3 && uMetal > 0.) N0 = normalize(mix(N0, roundN(uv, c, uVol, 1.), uMetal * min(bev(c.y, F3(uv).z) / c.y, 1.)));
     // laid over other layers, it drapes (see FS_SCENE): tilt it by the slope of what it stands on, so it turns
     // from the light as it climbs down rather than staying flat and meeting a hard shadow there
     if (uLit > 0 && dot(uBaseCh, uBaseCh) > 0.) {
@@ -838,11 +877,13 @@ void main(){
       // ── modelling clay ── lit like a photograph: a soft key, the sky, and bounce from what's around.
       // Divided by what flat open ground receives, so a lit top shows the chosen colour as it is.
       float inner = smoothstep(0., .3, e0), face = ${mesh ? 'abs(dot(N0, OW(vec3(0., 0., 1.))))' : '1.'};
-      vec3 dent = slope(tx / (58. * uDScale) + uSeed * 5.) * (.03 + .42 * uGrain) + slope(tx / (21. * uDScale) + uSeed * 2.3) * (.015 + .17 * uGrain);
+      vec3 dent = slope(tx / (58. * uDScale) + uSeed * 5.) * (.03 + .42 * uGrain) + slope(tx / (21. * uDScale) + uSeed * 2.3) * (.015 + .17 * uGrain) * (1. - uMetal);
       // the nicks lie in the drawing's plane, so they fade where a side turns away from it
-      if (uGrain > 0.) dent += vec3(nicks(doc / uDScale, int(uSeed * 97.) ${mesh ? '+ (uSide < 0. ? 509 : 0)' : ''}), 0.) * min(1.6 * uGrain, 1.) * .8 * face * face;
+      if (uGrain > 0.) dent += vec3(nicks(doc / uDScale, int(uSeed * 97.) ${mesh ? '+ (uSide < 0. ? 509 : 0)' : ''}), 0.) * min(1.6 * uGrain, 1.) * .8 * face * face * (1. - uMetal);
       N = normalize(N + tang(OW(dent), N) * inner);
       if (uMetal < 1.) N = normalize(N + tang(OW(slope(tx / 1.9 + uSeed)), N) * .012 * uGrain * (1. - uMetal));      // the clay's own fine tooth
+      // metal swells and dips slowly along its length, so what it mirrors slides and pinches instead of running in rails
+      if (uMetal > 0.) N = normalize(N + tang(OW(slope(tx / (120. * uDScale) + uSeed * 3.7)), N) * .24 * uMetal * inner);
       vec3 alb = uC0 * (1. + gn * .018 * uGrain);
       // hollows (the groove between two ropes, a dip in a pad) lie below what's around them: less sky gets in
       vec2 cw = vec2(clamp(rad * .5, 3., 40.)) / uDoc;
@@ -891,12 +932,15 @@ void main(){
       if (pk > .6) col *= (.6 + .4 * (1. - exp((.6 - pk) / .45))) / pk;
       if (uMetal > 0.) {
         vec3 F0 = mix(alb, vec3(1.), pow(edge, 5.) * .7);
-        vec3 mt = metalRoom(Rr, L, uGloss, uBgC, sVis) * F0 * mix(.45, 1., sAo) * (.8 + .6 * uSkyC.g);
+        vec3 mt = metalRoom(Rr, L, uGloss, sVis) * F0 * mix(.45, 1., sAo) * (.8 + .6 * uSkyC.g);
+        // the last sliver mirrors what's behind it, crushed too thin to read: it sinks into shade rather than drawing a line
+        mt *= mix(mix(.3, .07, smoothstep(.05, .5, dot(uBgC, vec3(.3, .6, .1)))), 1., smoothstep(.06, .42, dot(N0, V)));
         // the rose light that rims the far side (Glow)
         mt += vec3(1., .3, .19) * uGlow * pow(edge, 1.6) * smoothstep(.35, -.5, dot(N.xy, Lxy)) * .75;
         mt *= 1. + gn * .05 * uGrain;
         pk = max(mt.r, max(mt.g, mt.b));
         if (pk > .7) mt *= (.7 + .3 * (1. - exp((.7 - pk) / .5))) / pk;
+        mt = mix(mt, vec3(1.), smoothstep(.75, 1.7, pk) * .75);      // the lamp itself burns out to white, on gold too
         col = mix(col, mt, uMetal);
       }
     } else {

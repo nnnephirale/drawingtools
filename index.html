@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 ea19195440ffb703 -->
+<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 ddaeabe92d996466 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -77,25 +77,24 @@ body:not(:has(.board.three)) .gizmo{display:none}
 .gizmo .off{opacity:.3}
 .board.nocursor{cursor:none}
 .board.lasso{cursor:default}
+.board.lasso.poly{cursor:crosshair}
 .board.lasso.selmove{cursor:move}
 /* the lasso: marching ants over a white halo, so it reads on any background */
 .selg path{fill:none;vector-effect:non-scaling-stroke}
 .selg .halo{stroke:rgba(255,255,255,.9);stroke-width:2.5}
 .selg .ants{stroke:rgba(23,23,23,.8);stroke-width:1;stroke-dasharray:4 4;animation:ants .9s linear infinite}
 .selg .tint{fill:rgba(23,23,23,.04);stroke:none}
-/* Join: the stroke under the pointer, and what a click does to it */
-.selg .join{fill:rgba(255,255,255,.32);stroke:none;animation:joinIn .22s var(--ease)}
+/* the polygon's corners, and the letter a selection would be added to */
+.selg .corner{fill:#fff;stroke:rgba(23,23,23,.8);transition:r .16s var(--ease)}
+.selg .goal{fill:rgba(255,255,255,.4);stroke:none;opacity:0;transition:opacity .18s var(--ease)}
+.board.goal .selg .goal{opacity:1}
+@media (hover:none){.selg .goal{opacity:1}}
 /* Letters: a letter's points, and where new words will start */
 .selg .node{fill:#fff;stroke:rgba(23,23,23,.65)}
 .selg .ltcaret{stroke:rgba(23,23,23,.8);stroke-dasharray:none;stroke-linecap:round;vector-effect:none;animation:ltblink 1.1s steps(1) infinite}
 @keyframes ltblink{50%{opacity:0}}
 .board.ltpull{cursor:grab}
 .board.ltmove{cursor:move}
-@keyframes joinIn{from{opacity:0}}
-.jtip{position:fixed;left:0;top:0;z-index:5;pointer-events:none;padding:5px 11px;border-radius:999px;background:rgba(23,23,23,.82);
-  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:#fff;font-size:12px;font-weight:500;letter-spacing:-.011em;white-space:nowrap;
-  opacity:0;transition:opacity .16s var(--ease)}
-.jtip.on{opacity:1}
 @keyframes ants{to{stroke-dashoffset:-8}}
 /* a reference picture's frame (62-references): a hairline over a white halo, four soft corner handles */
 .refg rect{vector-effect:non-scaling-stroke}
@@ -125,6 +124,12 @@ body:not(:has(.board.three)) .gizmo{display:none}
 .ring.erase{border-style:dashed}
 .ring.flatten{background:rgba(255,255,255,.16)}
 .ring.roll{border-style:dotted;border-width:1.5px}
+/* Stamp: what's in hand follows the pointer as it will land; it lets go as it's pressed down */
+.ghost{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:4;opacity:0;transition:rotate .16s var(--ease),opacity .14s ease}
+.ghost.on{opacity:.86}
+.ghost canvas{position:absolute;left:0;top:0;transform:translate(-50%,-50%) scale(.97);transition:transform .22s var(--ease)}
+.ghost.on canvas{transform:translate(-50%,-50%)}
+@media (prefers-reduced-motion:reduce){ .ghost,.ghost canvas{transition:opacity .14s ease} }
 /* ── chrome: the top bar (files and the drawing's name on the left; zoom, image, Export, inspector on the right) */
 .chrome{position:fixed;inset:0;pointer-events:none;z-index:5}
 .chrome > *,.topbar > *{pointer-events:auto}
@@ -266,7 +271,7 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
 }
 .ltfield::placeholder{color:var(--ink-3)}
 .ltfield:focus{background:var(--white);box-shadow:var(--float)}
-@media (pointer:coarse){ .ltfield{font-size:16px;width:180px} }
+@media (pointer:coarse){ .ltfield{font-size:16px;width:180px} .ctx .chfield{font-size:16px} }
 /* the versions of a letter, by the letter: the original, then the edited ones */
 .ltver{
   position:fixed;z-index:5;display:flex;align-items:center;gap:2px;padding:4px;border-radius:18px;max-width:min(420px,calc(100vw - 24px));overflow-x:auto;scrollbar-width:none;
@@ -291,6 +296,23 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
 @media (hover:none){ .ltver .v button[aria-pressed="true"] + .x{opacity:1;pointer-events:auto;width:18px;height:18px;padding:5px} .ltver .v .x::after{inset:-5px} }
 .ltver svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
 @media (prefers-reduced-motion:reduce){ .ltver{transform:none;transition:opacity .16s ease} }
+/* the stickerbook: stamps, then letters, in a row that scrolls sideways */
+.stbook{display:flex;align-items:center;gap:2px;max-width:min(300px,40vw);overflow-x:auto;scrollbar-width:none;border-radius:14px}
+.stbook::-webkit-scrollbar{display:none}
+.stbook .csep{flex:none}
+.stbook .v{position:relative;flex:none;display:flex}
+.stbook button{appearance:none;border:0;background:transparent;cursor:pointer;color:var(--ink-3);transition:color .2s ease,background .2s ease,box-shadow .2s ease,transform .16s var(--ease-out)}
+.stbook .st{width:40px;height:40px;padding:5px;border-radius:12px}
+.stbook .st img{display:block;width:100%;height:100%;object-fit:contain;transition:transform .25s var(--ease)}
+.stbook button:active{transform:scale(.96)}
+.stbook .st[aria-pressed="true"]{color:var(--ink);background:var(--white);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.1)}
+.stbook svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.stbook .x{position:absolute;right:0;top:0;width:16px;height:16px;padding:4px;border-radius:50%;background:var(--btn);color:var(--ink-2);opacity:0;pointer-events:none}
+.stbook .x::after{content:'';position:absolute;inset:-2px}
+.stbook .x:focus-visible{opacity:1}
+@media (hover:hover){ .stbook .st:hover{color:var(--ink)} .stbook .st:hover img{transform:translateY(-1px)} .stbook .v:hover .x{opacity:1;pointer-events:auto} .stbook .x:hover{background:var(--btn-h);color:var(--ink)} }
+@media (hover:none){ .stbook .st[aria-pressed="true"] + .x{opacity:1;pointer-events:auto;width:18px;height:18px;padding:5px} }
+@media (max-width:1120px){ .chint.keys{display:none} }
 /* preset colours: each one a small ball of the material; the one in use is ringed */
 .pballs{display:flex;align-items:center;gap:1px}
 .pb{
@@ -309,6 +331,12 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
 }
 .cbtn:hover{background:rgba(0,0,0,.045);color:var(--ink)}
 .cbtn:active{transform:scale(.97)}
+.chfield{width:34px;height:26px;margin:0 -6px 0 2px;border:0;outline:0;border-radius:999px;background:var(--chip);color:var(--ink);text-align:center;
+  font:500 13px/1 var(--font);transition:background .2s ease,box-shadow .2s ease}
+.chfield::placeholder{color:var(--ink-3)}
+.chfield:focus{background:#fff;box-shadow:var(--float)}
+.chfield:focus::placeholder{color:transparent}
+.cbtn:has(.chfield):active{transform:none}
 .cbtn.fill{background:var(--btn);color:var(--ink)}
 .cbtn.fill:hover{background:var(--btn-h)}
 .cbtn .ball{width:14px;height:14px}
@@ -317,12 +345,14 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
 .cbtn .nm{max-width:120px;overflow:hidden;text-overflow:ellipsis}
 
 /* narrow windows: the shaping and view tools drop their words (titles keep them) */
-@media (max-width:1120px){ body:has(.panel:not([hidden-state])) .tools button:not([data-tool="clay"]):not([data-tool="stone"]) .lbl{display:none} }
-@media (max-width:860px){ .tools button:not([data-tool="clay"]):not([data-tool="stone"]) .lbl{display:none} .tools button{padding:0 11px} }
+@media (max-width:1270px){ body:has(.panel:not([hidden-state])) .tools button:not([data-tool="clay"]):not([data-tool="stone"]) .lbl{display:none} }
+@media (max-width:930px){ .tools button:not([data-tool="clay"]):not([data-tool="stone"]) .lbl{display:none} .tools button{padding:0 11px} }
+@media (min-width:780px) and (max-width:930px){ body:has(.panel:not([hidden-state])) .tools .lbl{display:none} body:has(.panel:not([hidden-state])) .tools button{padding:0 8px} body:has(.panel:not([hidden-state])) :is(.dsep,.psep){margin:0 1px} }
 @media (max-width:779px){
   body:has(.panel:not([hidden-state])) .dockwrap{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(12px)}
   .ctx{overflow-x:auto;scrollbar-width:none}
   .ctx .ctrl{width:150px}
+  .ctx .act{order:-1}      /* what to do next comes first, not past the edge */
 }
 @media (max-width:480px){
   .tools .lbl{display:none} .dsep,.psep{margin:0 1px}
@@ -451,7 +481,7 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
 .sec{font:600 12px/1 var(--font);color:var(--ink-3);padding:14px 4px 4px}
 .pane > .sec:first-child{padding-top:6px}
 .hint{color:var(--ink-3);padding:2px 4px;line-height:1.5;font-size:12px}
-.hint kbd{font:500 11px/1 var(--font);color:var(--ink-2);padding:2px 5px;border-radius:5px;background:var(--chip)}
+.hint kbd,.chint kbd{font:500 11px/1 var(--font);color:var(--ink-2);padding:2px 5px;border-radius:5px;background:var(--chip)}
 
 /* segmented control with a gliding thumb */
 .seg{position:relative;display:flex;background:var(--chip);border-radius:999px;padding:2px;height:34px;flex:none}
@@ -606,8 +636,8 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
   <div class="empty" id="empty">Draw anywhere. Slow down to swell, pause to pool.</div>
 </div>
 <div class="ring" id="ring"></div>
+<div class="ghost" id="ghost" aria-hidden="true"></div>
 <svg class="gizmo" id="gizmo" aria-hidden="true"></svg>
-<div class="jtip" id="jtip"></div>
 <div class="ltver" id="ltver" role="group" aria-label="Versions of this letter" inert></div>
 
 <div class="chrome">
@@ -631,7 +661,7 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
         <button class="zfit" data-z="fit" title="Fit (0)">Fit</button>
         <div class="zmenu" data-z="menu"></div>
       </div>
-      <button class="iconbtn" id="btnImage" title="Draw on an image">
+      <button class="iconbtn" id="btnImage" title="Add an image">
         <svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17.5l4.5-4.5 3 3 2.5-2.5 4 4"/></svg>
       </button>
       <div class="expwrap">
@@ -670,10 +700,10 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
         <button data-tool="lasso" title="Select and move (L)">
           <svg class="i" viewBox="0 0 24 24"><path d="M8.6 15.2C6 14.3 4.5 12.5 4.5 10.5c0-3.3 3.4-6 7.5-6s7.5 2.7 7.5 6-3.4 6-7.5 6c-.8 0-1.6-.1-2.3-.3"/><path d="M9.7 16.2c-.9.8-1.4 1.7-1.2 2.6.2 1 1.3 1.7 2.6 1.7"/></svg><span class="lbl">Select</span>
         </button>
-        <button data-tool="join" title="Merge or unmerge a stroke (J)">
-          <svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="13.5" r="5"/><circle cx="15" cy="10.5" r="5"/></svg><span class="lbl">Join</span>
+        <button data-tool="stamp" title="Stamp: press down what you've kept (P)">
+          <svg class="i" viewBox="0 0 24 24"><path d="M10 13.5v-2.6a3.7 3.7 0 114 0v2.6h3.2a2 2 0 012 2v1.6H4.8v-1.6a2 2 0 012-2z"/><path d="M6 20.2h12"/></svg><span class="lbl">Stamp</span>
         </button>
-        <button data-tool="view" title="3D view (3)">
+        <button data-tool="view" title="3D view, and back (3)">
           <svg class="i" viewBox="0 0 24 24"><path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/></svg><span class="lbl">3D</span>
         </button>
       </div>
@@ -703,7 +733,7 @@ body.ondark .stat,body.ondark .empty{color:rgba(255,255,255,.5)}
   </aside>
 </div>
 
-<div class="veil" id="veil">Drop an image to draw on it</div>
+<div class="veil" id="veil">Drop an image to add it as a layer</div>
 <div class="toast" id="toast"></div>
 <input type="file" id="file" accept="image/*" hidden>
 <input type="file" id="sessFile" accept=".json,application/json" hidden>
@@ -838,18 +868,18 @@ const ERASE_A = 2.2;
 /* ════════════════════════════════════════════════════════════════════
    state
    ════════════════════════════════════════════════════════════════════ */
-let doc = { w: 1600, h: 1200, bg: '#E2DFD8', bgImage: null, light: { ...LIGHT_OLD }, layers: [], refs: [], active: null };
+let doc = { w: 1600, h: 1200, bg: '#E2DFD8', light: { ...LIGHT_OLD }, layers: [], refs: [], active: null };
 /* The canvas has no edges. doc.w × doc.h is only the drawing's home: the frame it was started in, which Fit goes back
-   to, symmetry mirrors about, and a backdrop image fills. Strokes are kept in its px and may lie anywhere, on any
+   to, and symmetry mirrors about. Strokes are kept in its px and may lie anywhere, on any
    side of it. tile is the part of the endless sheet the height fields hold right now (doc px), and follows the
    window (45-view.js); it's never saved, and moving it touches no stroke. */
 let tile = { x: 0, y: 0, w: 1600, h: 1200 };
-const ui = { tool: OPEN_BRUSH, brush: OPEN_BRUSH, sym: 'off', eraser: 44, mods: { flatten: { size: 70, k: .6 }, roll: { size: 56, k: .6 } }, open: {}, depth: 1, spin: true, spinEase: false, selAll: true, stack: false, snap: true, previewShadows: true, ref: null, tab: 'brush', exp: { scale: 2, transparent: true, crop: true } };
-let refDrag = null;      // a reference being moved or resized on the board (62-references)
+const ui = { tool: OPEN_BRUSH, brush: OPEN_BRUSH, sym: 'off', eraser: 44, mods: { flatten: { size: 70, k: .6 }, roll: { size: 56, k: .6 } }, open: {}, depth: 1, spin: true, spinEase: false, selAll: true, selPoly: false, stack: false, snap: true, previewShadows: true, ref: null, tab: 'brush', exp: { scale: 2, transparent: true, crop: true } };
+let refDrag = null;      // a picture being moved or resized on the board (62-references)
 const lastParams = { slip: { ...DEF.slip }, metal: { ...DEF.metal }, stone: { ...DEF.stone }, clay: { ...DEF.clay } };
 const activeLayer = () => doc.layers.find(L => L.id === doc.active) || null;
 const layerById = id => doc.layers.find(L => L.id === id);
-const brushTool = () => ui.tool !== 'erase' && ui.tool !== 'view' && ui.tool !== 'lasso' && ui.tool !== 'join' && ui.tool !== 'letters' && !MODS[ui.tool];
+const brushTool = () => ui.tool !== 'erase' && ui.tool !== 'view' && ui.tool !== 'lasso' && ui.tool !== 'letters' && ui.tool !== 'stamp' && !MODS[ui.tool];
 
 function newLayer(brush, params) {
   const n = doc.layers.filter(L => L.brush === brush).length + 1;
@@ -1011,6 +1041,7 @@ function strokeStamps(st, P, out, W, H, minSig, beads) {
   const pts = st.pts, n = pts.length / 5;
   if (!n) return;
   if (st.lt) { letterStamps(st, P, out, W, H, minSig); return; }      // a typed letter (57-letters)
+  if (st.shape === 'piece') { pieceStamps(st, P, out, minSig); return; }      // clay added to a letter (58-letter-pieces)
   const erase = isMask(st), mouse = !!st.m && !erase;
   const A = erase ? ERASE_A : mergeA(P.merge);
   const base = (erase ? st.size : P.size) * .5;
@@ -1282,7 +1313,7 @@ function addInto(src, dst) {
 }
 // ctx = { field, scratch, erase, group, minSig } (group only needed once the layer has moves). L may be one
 // pile of a layer (27-piles.js): then only that pile's strokes are drawn, and the masks that came after it began.
-const skipIn = (P, st, i) => !!P && (isMask(st) ? i < P.first : !P.keep.has(i));
+const skipIn = (P, st, i) => !!P && (isMask(st) ? i < P.first || !inGroup(P.grp, st.grp) : !P.keep.has(i));
 function buildLayer(L, ctx, bounds) {
   T.builds++;           // a field was rebuilt: what was kept from it (the stroke in progress, the scene) is stale
   if (L.ops && L.ops.length) { buildMoved(L, ctx, bounds); return; }
@@ -1307,14 +1338,17 @@ function buildLayer(L, ctx, bounds) {
   }
   drawStamps(ctx.field, BUF, ctx.minSig); BUF.reset();
 }
-/* Moves. A lasso move is an op on the layer, not an edit of its strokes: { at, poly, dx, dy, del }, where at
+/* Moves. A lasso move is an op on the layer, not an edit of its strokes: { at, poly, dx, dy, del, only }, where at
    is how many strokes existed when it was made, and it applies to their stamps only. A stamp inside poly
    (in that moment's coordinates, i.e. after the earlier ops) shifts by (dx, dy), or goes, with del. So every
    raw sample survives (off the board too: nothing is ever clipped), the sliders still retune moved strokes,
    and undo is just the op list. A stamp goes wholly to one side of the lasso, so a cut closes round, like
-   the liquid it is.
-   What a move took is rebuilt on its own (ctx.group) and laid on top at the moment of the move: erasures it
-   carried only cut it, older erasures where it lands don't touch it, and anything drawn later sits above. */
+   the liquid it is. With only (stroke ids), it leaves every other stroke alone.
+   What a move took is rebuilt on its own (ctx.group) and laid on top at the moment of the move: older erasures
+   where it lands don't touch it, and anything drawn later sits above.
+   Masks (erase, Flatten, Roll) are never split by a lasso. One worked on everything under it when it was made, so
+   it goes on doing so, whole, to what moved and to what stayed: a trimmed edge keeps its trim though the eraser
+   ran outside the lasso, and taking a piece away doesn't uncut its neighbour. */
 const PIECE = new FBuf();
 const polyBox = new WeakMap();
 function inPoly(poly, x, y) {
@@ -1333,56 +1367,96 @@ function inPoly(poly, x, y) {
   return c;
 }
 // moves stroke i's stamps (buf from `from`) to where the layer's ops put them; per stamp, the last op that
-// moved it (-1: never moved, -2: deleted)
-function placeStamps(L, i, buf, from) {
-  const a = buf.a, lab = new Int16Array((buf.n - from) / 5).fill(-1);
+// moved it (-1: never moved, -2: deleted). tree (opTree): also which run of moves each one took, as lab.way
+function opTree() { return { to: new Map(), ways: [[]] }; }
+function placeStamps(L, i, buf, from, tree) {
+  const a = buf.a, lab = new Int16Array((buf.n - from) / 5).fill(-1), way = tree && (lab.way = new Int32Array(lab.length));
   L.ops.forEach((op, j) => {
-    if (op.at <= i) return;
+    if (op.at <= i || (op.only && !op.only.includes(L.strokes[i].id))) return;
     for (let k = from, q = 0; k < buf.n; k += 5, q++) {
       if (lab[q] === -2 || (op.poly && !inPoly(op.poly, a[k], a[k + 1]))) continue;
       if (op.del) lab[q] = -2;
-      else { a[k] += op.dx; a[k + 1] += op.dy; lab[q] = j; }
+      else {
+        a[k] += op.dx; a[k + 1] += op.dy; lab[q] = j;
+        if (way) {
+          const key = way[q] + ':' + j; let w = tree.to.get(key);
+          if (w === undefined) { w = tree.ways.length; tree.ways.push([...tree.ways[way[q]], j]); tree.to.set(key, w); }
+          way[q] = w;
+        }
+      }
     }
   });
   return lab;
 }
+// how far a mask made as stroke i has since been carried by clay that took these moves
+function carriedBy(ops, way, i) { let x = 0, y = 0; for (const j of way) if (ops[j].at > i) { x += ops[j].dx; y += ops[j].dy; } return [x, y]; }
 function buildMoved(L, ctx, bounds) {
-  const ops = L.ops, groups = ops.map(() => []);
+  // one group for each run of moves some clay took: only clay that has moved together can share its masks
+  const ops = L.ops, tree = opTree(), groups = new Map(), reach = (b, buf, from = 0) => {
+    const a = buf.a;
+    for (let k = from; k < buf.n; k += 5) {
+      const e = Math.max(a[k + 2], ctx.minSig) * 3.2 + 2;
+      if (a[k] - e < b[0]) b[0] = a[k] - e; if (a[k + 1] - e < b[1]) b[1] = a[k + 1] - e; if (a[k] + e > b[2]) b[2] = a[k] + e; if (a[k + 1] + e > b[3]) b[3] = a[k + 1] + e;
+    }
+    return b;
+  }, none = () => [Infinity, Infinity, -Infinity, -Infinity];
   clearTarget(ctx.field); BUF.reset();
   const flush = () => { drawStamps(ctx.field, BUF, ctx.minSig); BUF.reset(); };
   const eraseWith = (t, stamps) => {
     clearTarget(ctx.erase); drawStamps(ctx.erase, stamps, ctx.minSig);
-    maskInto(t, ctx.erase, ctx.scratch, stamps.st, L.params, stamps.st && stamps.st.lv && stampBox(stamps, ctx.minSig, [Infinity, Infinity, -Infinity, -Infinity])); swapTarget(t, ctx.scratch);
+    maskInto(t, ctx.erase, ctx.scratch, stamps.st, L.params, stamps.st && stamps.st.lv && stampBox(stamps, ctx.minSig, none())); swapTarget(t, ctx.scratch);
   };
   const place = j => {
-    const g = groups[j];
-    if (!g.length) return;
-    flush(); clearTarget(ctx.group);
-    for (const p of g) p.erase ? eraseWith(ctx.group, p) : drawStamps(ctx.group, p, ctx.minSig);
-    addInto(ctx.group, ctx.field);
+    for (const g of groups.values()) if (g.last === j) {
+      flush(); clearTarget(ctx.group);
+      for (const p of g.list) p.erase ? eraseWith(ctx.group, p) : drawStamps(ctx.group, p, ctx.minSig);
+      addInto(ctx.group, ctx.field);
+    }
   };
   let oi = 0;
   for (let i = 0; i <= L.strokes.length; i++) {
     while (oi < ops.length && ops[oi].at <= i) place(oi++);
     if (i === L.strokes.length) break;
-    const st = L.strokes[i], erase = isMask(st) || !!st.lv;     // (a levelling stroke is laid over like a mask)
+    const st = L.strokes[i], erase = !!st.lv;     // (a levelling stroke is clay, laid over like a mask)
     if (skipIn(L.pile, st, i)) continue;
     PIECE.reset(); strokeStamps(st, L.params, PIECE, doc.w, doc.h, ctx.minSig);
-    const lab = placeStamps(L, i, PIECE, 0), a = PIECE.a;
+    const a = PIECE.a;
+    if (isMask(st)) {
+      if (!PIECE.n) continue;
+      const mb = reach(none(), PIECE);
+      for (const g of groups.values()) {
+        if (g.last < oi) continue;                // already back in the field
+        const [dx, dy] = carriedBy(ops, tree.ways[g.way], i), b = g.b;
+        if (mb[0] + dx > b[2] || mb[2] + dx < b[0] || mb[1] + dy > b[3] || mb[3] + dy < b[1]) continue;
+        const m = new FBuf(PIECE.n + 5); m.erase = true; m.st = st;
+        for (let k = 0; k < PIECE.n; k += 5) m.p(a[k] + dx, a[k + 1] + dy, a[k + 2], a[k + 3], a[k + 4]);
+        g.list.push(m);
+      }
+      flush(); PIECE.st = st; eraseWith(ctx.field, PIECE);
+      continue;
+    }
+    const lab = placeStamps(L, i, PIECE, 0, tree);
     if (erase) { flush(); EBUF.reset(); EBUF.st = st; }
-    const stay = erase ? EBUF : BUF, n0 = stay.n;
+    const stay = erase ? EBUF : BUF, n0 = stay.n, mine = new Map();
     for (let k = 0, q = 0; k < PIECE.n; k += 5, q++) {
       const j = lab[q];
       if (j === -2) continue;
       let out = stay;
       if (j >= 0) {
-        const g = groups[j];
-        out = g[g.length - 1];
-        if (!out || erase || out.erase) { out = new FBuf(1024); out.erase = erase; out.st = st; g.push(out); }   // draws pool; erasures keep their place
+        const w = lab.way[q];
+        out = mine.get(w);
+        if (!out) {
+          let g = groups.get(w);
+          if (!g) groups.set(w, g = { way: w, last: j, list: [], b: none() });
+          out = g.list[g.list.length - 1];
+          if (!out || erase || out.erase) { out = new FBuf(1024); out.erase = erase; out.st = st; g.list.push(out); }   // draws pool; masks keep their place
+          out.from = out.n; mine.set(w, out);
+        }
       }
       out.p(a[k], a[k + 1], a[k + 2], a[k + 3], a[k + 4]);
       if (bounds && !erase && j >= 0) growBounds(bounds, out, out.n - 5);
     }
+    for (const [w, out] of mine) reach(groups.get(w).b, out, out.from);
     if (erase) { if (EBUF.n) eraseWith(ctx.field, EBUF); }
     else if (bounds) growBounds(bounds, BUF, n0);
   }
@@ -1431,8 +1505,10 @@ function gcTargets() {
    drawn before this was) it fuses into one body with whatever it touches; stacked (st.stack) it lies on top
    as a body of its own, a pile, the way a coil of clay laid over another stays two coils. A merged stroke
    joins the topmost pile it touches, so what's drawn onto a stacked coil afterwards fuses with that coil.
-   Masks (erase, Flatten, Roll) reach every pile begun before them. The flag is all that changes, so the Join
-   tool can turn it back and forth on any stroke at any time, and undo has it.
+   Masks (erase, Flatten, Roll) reach every pile begun before them. A pressed stamp (59-stickerbook) keeps to itself: its
+   strokes share a group (st.grp), which starts a pile of its own, and among them they pile and mask as they would alone
+   on a layer. A stamp made of stamps nests them: 'a/b' is group b inside a. The switch by the brush sets the flag as a stroke
+   is drawn.
    A layer with no stacked stroke is drawn exactly as before, one field. With some, each pile is a view of
    the layer (Object.create(L), with its own id and .pile) drawn over the ones before it like a layer of its
    own: in 2D, in the scene light, in 3D (standing on the summed heights below) and in export. Pile 0 is the
@@ -1440,7 +1516,8 @@ function gcTargets() {
    stamping, uFRect when reading), so many small stacks cost what their area does. */
 const PCELL = 48;
 const pileMemo = new WeakMap();
-const hasStack = L => { for (const st of L.strokes) if (st.stack) return true; return false; };
+const hasStack = L => { for (const st of L.strokes) if (st.stack || st.grp) return true; return false; };
+const inGroup = (g, of) => !of || g === of || (!!g && g.startsWith(of + '/'));      // g is group of, or somewhere inside it
 const cellKey = (cx, cy) => (cx + 4096) * 8192 + cy + 4096;
 
 /* Which pile each stroke went to, worked out in drawing order: a stacked stroke starts a pile, a merged one
@@ -1479,7 +1556,7 @@ function thinStamps(L, i, buf, b) {
   return pts;
 }
 // the highest pile any of these stamps touches (-1: none), and whose stamps they are
-function touchedBy(c, pts, upTo = Infinity) {
+function touchedBy(c, pts, upTo = Infinity, grp) {
   let top = -1;
   for (let j = 0; j < pts.length; j += 4) {
     const x = pts[j], y = pts[j + 1], r = pts[j + 2], R = r + c.rmax;
@@ -1487,7 +1564,7 @@ function touchedBy(c, pts, upTo = Infinity) {
       for (let cy = Math.floor((y - R) / PCELL); cy <= Math.floor((y + R) / PCELL); cy++) {
         const e = c.cells.get(cellKey(cx, cy));
         if (e) for (let m = 0; m < e.length; m += 5) {
-          if (e[m + 3] <= top || e[m + 4] >= upTo) continue;
+          if (e[m + 3] <= top || e[m + 4] >= upTo || (grp && !inGroup(c.piles[e[m + 3]].grp, grp))) continue;
           const d = (r + e[m + 2]) * .9, dx = x - e[m], dy = y - e[m + 1];
           if (dx * dx + dy * dy < d * d) top = e[m + 3];
         }
@@ -1500,10 +1577,10 @@ function addToPiles(c, L, i) {
   c.sts[i] = st;
   if (isMask(st)) { c.of[i] = -1; c.touch[i] = false; return; }
   const b = [Infinity, Infinity, -Infinity, -Infinity], pts = thinStamps(L, i, PIECE, b);
-  const top = touchedBy(c, pts);
+  const top = touchedBy(c, pts, Infinity, st.grp), low = st.grp ? c.piles.findIndex(p => inGroup(p.grp, st.grp)) : 0;
   let k;
-  if (!c.piles.length || st.stack) { k = c.piles.length; c.piles.push({ k, first: i, keep: new Set(), b: [Infinity, Infinity, -Infinity, -Infinity], pts: [] }); }
-  else k = Math.max(top, 0);
+  if (!c.piles.length || st.stack || low < 0) { k = c.piles.length; c.piles.push({ k, grp: st.grp, first: i, keep: new Set(), b: [Infinity, Infinity, -Infinity, -Infinity], pts: [] }); }
+  else k = Math.max(top, low);
   const p = c.piles[k];
   p.keep.add(i);
   p.b = [Math.min(p.b[0], b[0]), Math.min(p.b[1], b[1]), Math.max(p.b[2], b[2]), Math.max(p.b[3], b[3])];
@@ -1518,21 +1595,21 @@ function addToPiles(c, L, i) {
     if (pts[j + 2] > c.rmax) c.rmax = pts[j + 2];
   }
 }
-// the newest stroke of the layer under a doc point (-1: none)
-function strokeAt(L, x, y) {
-  const c = pileInfo(L);
+// the newest stroke of the layer under a doc point, or within pad of it (-1: none)
+function strokeAt(L, x, y, pad = 0) {
+  const c = pileInfo(L), R = c.rmax + pad;
   let best = -1;
-  for (let cx = Math.floor((x - c.rmax) / PCELL); cx <= Math.floor((x + c.rmax) / PCELL); cx++)
-    for (let cy = Math.floor((y - c.rmax) / PCELL); cy <= Math.floor((y + c.rmax) / PCELL); cy++) {
+  for (let cx = Math.floor((x - R) / PCELL); cx <= Math.floor((x + R) / PCELL); cx++)
+    for (let cy = Math.floor((y - R) / PCELL); cy <= Math.floor((y + R) / PCELL); cy++) {
       const e = c.cells.get(cellKey(cx, cy));
       if (e) for (let m = 0; m < e.length; m += 5) {
-        const dx = x - e[m], dy = y - e[m + 1], r = e[m + 2];
+        const dx = x - e[m], dy = y - e[m + 1], r = e[m + 2] + pad;
         if (e[m + 4] > best && dx * dx + dy * dy < r * r) best = e[m + 4];
       }
     }
   return best;
 }
-// a stroke's footprint as one SVG path of circles (doc px), for the Join tool's highlight
+// a stroke's footprint as one SVG path of circles (doc px), to mark a letter
 function strokeShape(L, i) {
   const pts = thinStamps(L, i, PIECE);
   let d = '';
@@ -1775,7 +1852,7 @@ function beadUnder(L, st, J, fromEnd, base, A, minSig) {
   const dist = (x, y) => { let m = Infinity; for (let i = 0; i < near.length; i += 2) m = Math.min(m, Math.hypot(near[i] - x, near[i + 1] - y)); return m; };
   let best = null, bd = base * 1.2;
   for (const o of L.strokes) {
-    if (o === st || isMask(o) || o.lt || o.shape === 'circle' || (o.sym && o.sym !== 'off') || o.pts.length < 10) continue;
+    if (o === st || isMask(o) || o.lt || o.shape === 'circle' || o.shape === 'piece' || (o.sym && o.sym !== 'off') || o.pts.length < 10) continue;
     const m = o.pts.length / 5;
     for (const e of [0, 1]) {
       if (o[e ? 'j1' : 'j0'] || o[e ? 'jg1' : 'jg0']) continue;  // that end joined something itself: no bead
@@ -1980,42 +2057,47 @@ function commitStroke(L, st) {
 /* ════════════════════════════════════════════════════════════════════
    compositing
    ════════════════════════════════════════════════════════════════════ */
-let imgTex = null, imgTexSrc = null;
-function ensureImgTex() {
-  if (doc.bgImage === imgTexSrc) return;
-  if (imgTex) { gl.deleteTexture(imgTex); imgTex = null; }
-  imgTexSrc = doc.bgImage;
-  if (!doc.bgImage) return;
-  imgTex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, imgTex);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, doc.bgImage);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-}
-// the ground: the backdrop (colour or image) on its paper, lit by the scene. A transparent or clear board
+// the ground: the board's colour on its paper, lit by the scene. A transparent or clear board
 // keeps only the shade, as darkness, so shadows still fall on whatever it's placed over.
 function drawBg(target, transparent, view = target ? WHOLE : closeup.uv) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
   gl.viewport(0, 0, target ? target.w : canvas.width, target ? target.h : canvas.height);
   gl.disable(gl.BLEND);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-  const lit = SCN.mode === 1, clear = transparent || (!doc.bgImage && doc.bg === 'none');
+  const lit = SCN.mode === 1, clear = transparent || doc.bg === 'none';
   if (clear && !lit) return;
-  ensureImgTex();
   fullscreen(PR.bg, target, u => {
     gl.uniform4f(u.uView, ...view);
-    gl.uniform3f(u.uBg, ...(doc.bgImage ? pageRgb() : bgSrgb()));      // past an image's edges the paper takes its average colour
-    gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0);
-    bindTex(0, imgTex); gl.uniform1i(u.uTex, 0);
-    gl.uniform2f(u.uDoc, tile.w, tile.h); gl.uniform2f(u.uOrg, tile.x, tile.y); gl.uniform4f(u.uImgR, ...homeUv()); gl.uniform1f(u.uSeed, 1);
+    gl.uniform3f(u.uBg, ...bgSrgb());
+    gl.uniform1i(u.uImg, 0); bindTex(0, null); gl.uniform1i(u.uTex, 0);
+    gl.uniform2f(u.uDoc, tile.w, tile.h); gl.uniform2f(u.uOrg, tile.x, tile.y); gl.uniform1f(u.uSeed, 1);
     gl.uniform1i(u.uPaper, clear ? 0 : PAPER[doc.light.paper] || 0); gl.uniform1i(u.uClear, clear ? 1 : 0);
     sceneUniforms(u);
   });
 }
-// where the home (and so a backdrop image) lies on the tile, as parts of it, from its top left: x, y, w, h
-const homeUv = () => [-tile.x / tile.w, -tile.y / tile.h, doc.w / tile.w, doc.h / tile.h];
+// where a picture lies on the tile, as parts of it, from its top left: x, y, w, h
+const onTileUv = r => [(r.x - tile.x) / tile.w, (r.y - tile.y) / tile.h, r.w / tile.w, r.h / tile.h];
+/* An image layer. At the bottom it is part of the ground: the same paper, light and shadows as the board round it.
+   With strokes under it, it's laid over them flat, since the shadows there belong to what it hides. */
+function drawPic(r, target, view) {
+  if (r.z > 0) { drawRef(r, target, view); return; }
+  const tex = texOfRef(r);
+  if (scrClip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...scrClip); }
+  gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  fullscreen(PR.bg, target, u => {
+    gl.uniform4f(u.uView, ...view);
+    gl.uniform1i(u.uImg, 1); bindTex(0, tex); gl.uniform1i(u.uTex, 0);
+    gl.uniform2f(u.uDoc, tile.w, tile.h); gl.uniform2f(u.uOrg, tile.x, tile.y); gl.uniform4f(u.uImgR, ...onTileUv(r)); gl.uniform1f(u.uOp, r.opacity); gl.uniform1f(u.uSeed, 1);
+    gl.uniform1i(u.uPaper, PAPER[doc.light.paper] || 0); gl.uniform1i(u.uClear, 0);
+    sceneUniforms(u);
+  });
+  gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+}
+// the pictures with k layers under them: image layers, and on screen the references too
+function picsAt(k, target, view, screen) {
+  const N = doc.layers.length;
+  for (const r of refsOf()) if (r.visible && Math.min(r.z, N) === k) { if (r.pic) drawPic(r, target, view); else if (screen) drawRef(r, target, view); }
+}
 function lightDir(deg, el = .66) {
   const a = deg * Math.PI / 180;
   return [Math.cos(a) * Math.cos(el), -Math.sin(a) * Math.cos(el), Math.sin(el)];
@@ -2089,7 +2171,7 @@ function compositeScreen() {
   const w = canvas.width, h = canvas.height, view = closeup.uv;
   if (!SCR.t || SCR.t.w !== w || SCR.t.h !== h) { freeTarget(SCR.t); SCR.t = makeTarget(w, h, FMT8); SCR.key = SCR.rest = ''; }
   const live = drawing && liveBox && isFinite(liveBox[0]);
-  const lookAt = builds => [SCN.mode, view.join(), tile.x, tile.y, tile.w, tile.h, doc.bg, imgId(doc.bgImage), JSON.stringify(doc.light), builds, refsSig(),
+  const lookAt = builds => [SCN.mode, view.join(), tile.x, tile.y, tile.w, tile.h, doc.bg, JSON.stringify(doc.light), builds, refsSig(),
     ...doc.layers.map(L => L.visible ? L.id + JSON.stringify(L.params) : '')].join('|');
   const look = lookAt(T.builds);
   const key = live ? liveFrom + '|' + look : '';
@@ -2120,10 +2202,9 @@ function compositeScreen() {
   if (!scrClip || (scrClip[2] && scrClip[3])) {
     if (scrClip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...scrClip); }
     drawBg(SCR.t, false, view);
-    // reference pictures (62-references) between the layers they sit between
-    const N = doc.layers.length, refsAt = k => { for (const r of refsOf()) if (r.visible && Math.min(r.z, N) === k) drawRef(r, SCR.t, view); };
-    doc.layers.forEach((L, k) => { refsAt(k); if (L.visible) for (const [V, tex] of texViews(L)) drawLayer(V, tex, SCR.t, T.w, T.h, view); });
-    refsAt(N);
+    // pictures (62-references) between the layers they sit between
+    doc.layers.forEach((L, k) => { picsAt(k, SCR.t, view, true); if (L.visible) for (const [V, tex] of texViews(L)) drawLayer(V, tex, SCR.t, T.w, T.h, view); });
+    picsAt(doc.layers.length, SCR.t, view, true);
   }
   scrClip = null; gl.disable(gl.SCISSOR_TEST);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, SCR.t.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
@@ -2248,12 +2329,21 @@ function sceneBegin(S, n) {
   gl.disable(gl.BLEND);
   gl.bindFramebuffer(gl.FRAMEBUFFER, S.hT.fb); gl.viewport(0, 0, S.w, S.h);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-  ensureImgTex();
   fullscreen(PR.scene, S.aT, u => {
-    bindTex(0, null); bindTex(1, doc.bgImage ? imgTex : null); bindTex(2, null);
+    bindTex(0, null); bindTex(1, null); bindTex(2, null);
     gl.uniform1i(u.uField, 0); gl.uniform1i(u.uTex, 1); gl.uniform1i(u.uBase, 2); gl.uniform1i(u.uMode, 2);
-    gl.uniform3f(u.uCol, ...(doc.bgImage ? pageRgb() : bgSrgb())); gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0); gl.uniform4f(u.uImgR, ...homeUv());
+    gl.uniform3f(u.uCol, ...bgSrgb()); gl.uniform1i(u.uImg, 0);
   });
+  for (const r of groundPics()) {      // image layers at the bottom throw their colours back too
+    const tex = texOfRef(r);
+    gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    fullscreen(PR.scene, S.aT, u => {
+      bindTex(0, null); bindTex(1, tex); bindTex(2, null);
+      gl.uniform1i(u.uField, 0); gl.uniform1i(u.uTex, 1); gl.uniform1i(u.uBase, 2); gl.uniform1i(u.uMode, 2);
+      gl.uniform1i(u.uImg, 1); gl.uniform1f(u.uK, r.opacity); gl.uniform4f(u.uImgR, ...onTileUv(r));
+    });
+    gl.disable(gl.BLEND); bindTex(1, null);
+  }
 }
 function sceneAdd(S, L, tex, k) {
   // what it stands on: the heights so far, blurred over about its radius, into its channel of a base target
@@ -2379,7 +2469,7 @@ function updateScene() {
   if (!SC.ok) { freeScene(SC); SC.ok = false; return false; }
   const Lt = doc.light, steps = ui.previewShadows ? SHADOW_STEPS : 0;
   const vs = doc.layers.filter(L => L.visible).flatMap(texViews);     // a layer's piles each stand on what's under them
-  const lookOf = (id, builds = T.builds) => [SC.w, SC.h, tile.x, tile.y, tile.w, tile.h, doc.bg, imgId(doc.bgImage), Lt.angle, Lt.height, Lt.soft, steps, builds, id,
+  const lookOf = (id, builds = T.builds) => [SC.w, SC.h, tile.x, tile.y, tile.w, tile.h, doc.bg, picSig(groundPics()), Lt.angle, Lt.height, Lt.soft, steps, builds, id,
     ...vs.map(([L]) => `${L.id}:${L.params.vol}:${L.params.merge}:${L.params.edge}:${L.params.size}:${L.params.color || L.params.c1}`)].join('|');
   const look = lookOf(drawing ? drawing.L.id : '');
   const sig = fieldGen + '|' + look, was = SC.sig;
@@ -2440,7 +2530,7 @@ function sceneUniforms(u, L) {
 // Object space is doc px (x right, y down) with z towards the viewer; the camera sees it through a y flip.
 // At rx = ry = 0 the drawing lands exactly where it sits in 2D, so entering and leaving can glide. It turns about its own
 // middle (px, py): the centre of what's drawn, halfway through its thickness (z = 0, where its two halves meet).
-const three = { hand: 'turn', px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, dk: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
+const three = { hand: 'tilt', px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, dk: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
 const POSE = { rx: -.62, ry: .38, zoom: .8, panX: 0, panY: 0 };
 // the pose 3D opens on: the drawing in the middle, filling zoom .8 of the window, but never larger than 2D's Fit shows it
 const pose0 = () => { const b = inkBox() || homeBox(), sw = stage.clientWidth || 1, sh = stage.clientHeight || 1, k = Math.max(1, cssW) / doc.w;
@@ -2744,7 +2834,7 @@ function ensureSun() {
   return sun = { tex, fb };
 }
 function drawSun(V, li) {
-  const S = ensureSun(), on = V.views.length && (V.cam.at || V.views.length > 1 && (doc.light.shadows || anyPlaced())), [cx, cy] = V.cam.at || [three.px, three.py];
+  const S = ensureSun(), on = doc.light.shadows && V.views.length && (V.cam.at || V.views.length > 1), [cx, cy] = V.cam.at || [three.px, three.py];
   if (!on) return null;
   const w = li.dir, l = Math.hypot(w[0], w[1]) || 1, a = [-w[1] / l, w[0] / l, 0], b = [w[1] * a[2] - w[2] * a[1], w[2] * a[0] - w[0] * a[2], w[0] * a[1] - w[1] * a[0]];
   const thick = Math.max(0, ...V.views.map(L => L.params.size * L.params.vol * 3)), half = Math.hypot(tile.w, tile.h) / 2;
@@ -2889,9 +2979,10 @@ function keepTile3D() {
   three.panX += k * cy * dx; three.panY += k * (cx * dy + sx * -sy * dx);
 }
 // the 2D view as a 3D pose, about the drawing's middle (or, with pieces in depth, about the point 2D sees them from)
-const flatPose = () => { const k = cssW / doc.w * view.z, p = anyPlaced(), px = p ? doc.w / 2 : three.px, py = p ? doc.h / 2 : three.py;
+const flatPose = () => { const k = cssW / doc.w * view.z, p = doc.layers.some(L => inked(L) && L.place && placeReach(L) > .5), px = p ? doc.w / 2 : three.px, py = p ? doc.h / 2 : three.py;
   return { rx: 0, ry: 0, zoom: view.z, panX: view.x + (px - doc.w / 2) * k, panY: view.y + (py - doc.h / 2) * k, px, py, dk: p ? 1 : 0 }; };
 function enter3D() {
+  if (three.leaving) { three.leaving = false; animate3D(pose0()); return; }      // changed your mind on the way out
   if (three.on) return;
   if (closeup.on) { closeup.on = false; closeup.uv = WHOLE; canvas.removeAttribute('style'); }
   if (view.r) { view.r = 0; applyView(); }      // the 3D camera starts from the upright board
@@ -2905,9 +2996,11 @@ function enter3D() {
 }
 function exit3D() {
   if (!three.on || three.leaving) return;
+  dropTilts();
   three.leaving = true;
   orbit.ptrs.clear();
   animate3D(flatPose(), () => {
+    endGlide();
     three.on = three.leaving = false;
     board.classList.remove('three', 'grabbing');
     if (anyPlaced()) groundT = performance.now(); else freeMS();      // pieces in depth: 2D draws them with the same points, and their shadow on the paper fades in
@@ -3016,10 +3109,10 @@ const anyPlaced = () => doc.layers.some(L => L.place && inked(L));
 // how far a layer's place reaches past where it was drawn: what the camera and the light must take in
 const placeReach = L => L.place ? Math.hypot(L.place.x || 0, L.place.y || 0) + Math.abs(L.place.z) : 0;
 
-/* Taking hold of a piece: three.hand is what a drag does ('turn' the view, which also turns on its own: Turntable; 'move' a piece, 'tilt' it). Move slides a
+/* Taking hold of a piece: three.hand is what a drag does ('tilt' a piece, which 3D opens in; 'move' it; 'turn' the view, which also turns on its own: Turntable). Move slides a
    piece across the drawing's plane, or along one of the three arrows at its middle: X across, Y up, Z towards you.
    A drag that starts off any piece still turns the view. */
-const HANDS = [['turn', 'Turntable', 'Turns on its own · drag to turn it yourself'], ['move', 'Move', 'Drag a layer to slide it, or pull an arrow to move it one way'], ['tilt', 'Tilt', 'Drag a layer to tilt it']];
+const HANDS = [['tilt', 'Tilt', 'Drag a layer to tilt it and see. Leaving 3D levels it again'], ['move', 'Move', 'Drag a layer to slide it, or pull an arrow to move it one way'], ['turn', 'Turntable', 'Turns on its own · drag to turn it yourself']];
 const AXES = { x: [1, 0, 0], y: [0, -1, 0], z: [0, 0, 1] }, ARROW = 78;      // an arrow's length face on, CSS px
 let held = null, axisHot = null;
 // a point of the drawing's space in the window, CSS px
@@ -3085,6 +3178,7 @@ function pieceDown(e) {
   if (three.hand === 'turn' || three.leaving || orbit.ptrs.size || spaceDown || (e.pointerType === 'mouse' && e.button !== 0)) return false;
   const arrow = arrowAt(e), L = arrow ? arrow.L : pickPiece(e.clientX, e.clientY);
   if (!L) return false;
+  endGlide();
   e.preventDefault();
   if (stage.setPointerCapture) try { stage.setPointerCapture(e.pointerId); } catch (_) {}
   three.anim = null; three.vrx = three.vry = 0;
@@ -3113,21 +3207,55 @@ function pieceUp(e) {
   if (!held || held.id !== e.pointerId) return false;
   const moved = held.moved;
   held = null; board.classList.remove('grabbing');
-  if (moved) { endEdit(); renderCtx(false); }
+  if (moved) { endEdit(three.hand === 'tilt'); renderCtx(false); }
   request();
   return true;
 }
-// back where it was drawn, gliding there
-function layFlat(L) {
-  const P = L.place;
-  if (!P) return;
-  beginEdit();
-  const t0 = performance.now(), end = () => { setPlace(L, { c: P.c, z: 0, q: [0, 0, 0, 1] }); endEdit(); renderCtx(false); request(); };
-  if (reduceMotion) return end();
-  const q0 = P.q[3] < 0 ? P.q.map(v => -v) : P.q;
-  const step = () => { const t = (performance.now() - t0) / 420; if (t >= 1 || !doc.layers.includes(L)) return end();
-    const k = Math.pow(2, -10 * t); L.place = { c: P.c, x: (P.x || 0) * k, y: (P.y || 0) * k, z: P.z * k, q: qNorm([q0[0] * k, q0[1] * k, q0[2] * k, 1 + (q0[3] - 1) * k]) }; request(); requestAnimationFrame(step); };
+/* Tilting is for trying things out: it belongs to the 3D view, not to the drawing. It undoes step by step while you're
+   there, and leaving 3D levels every piece again: 2D, the saved drawing and the undo steps never hold a tilt. */
+const LEVEL = [0, 0, 0, 1], TILTED = .99999;
+const isTilted = L => !!L.place && Math.abs(L.place.q[3]) <= TILTED;
+const leveled = L => { if (!isTilted(L)) return L; const o = { ...L }; setPlace(o, { ...L.place, q: LEVEL }); return o; };
+// glides layers back: level where they stand, or (home) all the way to where they were drawn
+let glide = null;
+const endGlide = () => { if (glide) glide.end(); };
+function glideBack(list, home, done) {
+  endGlide();
+  const from = list.map(L => [L, L.place]), t0 = performance.now(), g = glide = { end() {
+    if (glide !== g) return;
+    glide = null;
+    for (const [L, P] of from) setPlace(L, home ? { c: P.c, z: 0, q: LEVEL } : { ...P, q: LEVEL });
+    if (done) done();
+    request();
+  } };
+  if (reduceMotion || !list.length) return g.end();
+  const step = () => {
+    if (glide !== g) return;
+    const t = (performance.now() - t0) / 420, k = Math.pow(2, -10 * t), h = home ? k : 1;
+    if (t >= 1) return g.end();
+    for (const [L, P] of from) { const q = P.q[3] < 0 ? P.q.map(v => -v) : P.q; L.place = { c: P.c, x: (P.x || 0) * h, y: (P.y || 0) * h, z: P.z * h, q: qNorm([q[0] * k, q[1] * k, q[2] * k, 1 + (q[3] - 1) * k]) }; }
+    request(); requestAnimationFrame(step);
+  };
   step();
+}
+// back where it was drawn
+function layFlat(L) {
+  if (!L.place) return;
+  beginEdit(); glideBack([L], true, () => { endEdit(); renderCtx(false); });
+}
+function levelAll() {
+  const list = doc.layers.filter(isTilted);
+  if (!list.length) return;
+  beginEdit(); glideBack(list, false, () => { endEdit(true); renderCtx(false); });
+}
+// 3D is being left: whatever was in hand is let go, and the tilts come off the pieces and out of the undo steps
+function dropTilts() {
+  endGlide();
+  if (held) { const moved = held.moved; held = null; if (moved) endEdit(three.hand === 'tilt'); }
+  for (const k of ['undo', 'redo']) { hist[k] = hist[k].filter(s => !s.tilt); for (const s of hist[k]) s.layers = s.layers.map(leveled); }
+  updUndo();
+  const list = doc.layers.filter(isTilted);
+  if (list.length) glideBack(list, false, save);
 }
 
 /* Which layer is under a point of the window: every piece drawn once more into a few pixels round it, each in its own colour. */
@@ -3190,7 +3318,7 @@ function drawPieces(target, uv, amt = 1, fine = 1) {
     if (!V.views.length) return;
     const mw = Math.round(w * fine), mh = Math.round(bh * fine), ms = ensureMS(mw, mh), live = fine < 1;
     // the light map, every other frame of a stroke: its shadow a frame behind can't be seen, and the map costs as much as the pieces
-    const sh = live && liveSun && liveFrame % 2 ? liveSun : drawSun(V, li);
+    const sh = target === SCR.t && !ui.previewShadows ? (ensureSun(), null) : live && liveSun && liveFrame % 2 ? liveSun : drawSun(V, li);
     liveSun = live ? sh : null;
     drawMesh(V, ms, mw, mh, null, li, sh);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, ms.lo.fb);
@@ -3210,6 +3338,11 @@ function drawPieces(target, uv, amt = 1, fine = 1) {
     gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
   }
 }
+// pieces are drawn together, so a picture is either under all of them or over all of them
+function piecePics(top, target, view, screen) {
+  const N = doc.layers.length;
+  for (let k = top ? N : 0; k <= (top ? N : N - 1); k++) picsAt(k, target, view, screen);
+}
 // the screen, whole every time: compositeScreen's part redraws know only a flat picture
 function compositePieces() {
   const w = canvas.width, h = canvas.height, uv = closeup.uv;
@@ -3222,11 +3355,10 @@ function compositePieces() {
     for (const [V, tex, live] of liveViews) if (live) liveMesh.set(V, [T.live, ...T.liveP.values()].find(t => t.tex === tex));
   }
   drawBg(SCR.t, false, uv);
-  const N = doc.layers.length, refs = top => { for (const r of refsOf()) if (r.visible && (r.z >= N) === top) drawRef(r, SCR.t, uv); };
-  refs(false);
+  piecePics(false, SCR.t, uv, true);
   const age = reduceMotion ? 1 : (performance.now() - groundT) / 320;
   try { drawPieces(SCR.t, uv, clamp(1 - Math.pow(1 - clamp(age, 0, 1), 3), 0, 1), drawing || selDrag || ltDrag ? Math.min(1, Math.sqrt(LIVE_PX / (w * h))) : 1); } finally { liveMesh = null; }
-  refs(true);
+  piecePics(true, SCR.t, uv, true);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, SCR.t.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
   gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -3319,8 +3451,9 @@ function renderPieces(S, transparent, r) {
     const uv = [(r.x - tile.x) / tile.w, 1 - (r.y + r.h - tile.y) / tile.h, r.w / tile.w, r.h / tile.h];
     SCN = { S: SC, mode: 0, li: lightOf() };
     // the ground is laid over exactly this part of the sheet; the pieces are drawn from wherever their fields lie
-    onTile(r, () => drawBg(out, transparent));
+    onTile(r, () => { drawBg(out, transparent); piecePics(false, out, WHOLE); });
     drawPieces(out, uv);
+    onTile(r, () => piecePics(true, out, WHOLE));
     const px = new Uint8Array(w * hh * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.readPixels(0, 0, w, hh, gl.RGBA, gl.UNSIGNED_BYTE, px);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -3407,9 +3540,9 @@ const rectOf = b => { const x = Math.floor(b[0]), y = Math.floor(b[1]); return {
 const boxOf = r => [r.x, r.y, r.x + r.w, r.y + r.h];
 // Fit: the home filling the window, or, once the drawing has grown past it, the whole drawing with some air round it
 function fitPose() {
-  const b = shownBox();
+  const b = boxOr(shownBox(), picsBox());
   if (!cssW || !b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return { z: 1, x: 0, y: 0 };
-  const a = doc.bgImage ? boxOr(b, homeBox()) : b, kx = cssW / doc.w, ky = cssH / doc.h;
+  const a = b, kx = cssW / doc.w, ky = cssH / doc.h;
   const z = Math.min(1, stage.clientWidth * .86 / ((a[2] - a[0]) * kx), stage.clientHeight * .76 / ((a[3] - a[1]) * ky));
   return { z, x: -((a[0] + a[2]) / 2 - doc.w / 2) * kx * z, y: -((a[1] + a[3]) / 2 - doc.h / 2) * ky * z };
 }
@@ -3459,7 +3592,7 @@ function clampView() {
   view.x = clamp(view.x, -f, f); view.y = clamp(view.y, -f, f);
 }
 function applyView() {
-  clampView(); drawRefFrame(); drawNodes();
+  clampView(); drawRefFrame(); drawNodes(); if (corners) drawSel(); if (ui.tool === 'stamp') ghostAt();
   board.style.transform = `translate(${view.x}px, ${view.y}px) rotate(${view.r}rad) scale(${view.z})`;
   zq('pct').textContent = Math.round(pctOf(three.on ? three.zoom : view.z)) + '%';
   zq('fit').setAttribute('aria-pressed', String(!three.on && atFit() && Math.cos(view.r) > 1 - 1e-9));     // upright, too
@@ -3656,15 +3789,16 @@ const hist = { undo: [], redo: [] };
 const cloneAlt = a => a && Object.fromEntries(Object.entries(a).map(([k, v]) => [k, { ...v }]));
 const cloneLayers = ls => ls.map(L => ({ ...L, params: { ...L.params }, alt: cloneAlt(L.alt), strokes: L.strokes.slice(), ops: (L.ops || []).map(o => ({ ...o })) }));
 const cloneRefs = rs => (rs || []).map(r => ({ ...r }));
-const snapshot = () => ({ w: doc.w, h: doc.h, bg: doc.bg, bgImage: doc.bgImage, light: { ...doc.light }, active: doc.active, layers: cloneLayers(doc.layers), refs: cloneRefs(doc.refs) });
+const snapshot = () => ({ w: doc.w, h: doc.h, bg: doc.bg, light: { ...doc.light }, active: doc.active, layers: cloneLayers(doc.layers), refs: cloneRefs(doc.refs), chars, bin: binned });
 function commit(snap) {
   hist.undo.push(snap); if (hist.undo.length > 150) hist.undo.shift();
   hist.redo.length = 0; updUndo(); docDirty = true; save();
 }
-function mutate(fn) { const s = snapshot(); fn(); commit(s); }
+function mutate(fn) { endGlide(); const s = snapshot(); fn(); commit(s); }
 let editSnap = null;
-const beginEdit = () => { if (!editSnap) editSnap = snapshot(); };
-const endEdit = () => { if (editSnap) { commit(editSnap); editSnap = null; } };
+const beginEdit = () => { endGlide(); if (!editSnap) editSnap = snapshot(); };
+// tilt: the step only tilted a piece, so it's dropped when 3D is left (dropTilts)
+const endEdit = tilt => { if (editSnap) { if (tilt === true) editSnap.tilt = true; commit(editSnap); editSnap = null; } };
 const beginEditDoc = beginEdit, endEditDoc = endEdit;
 /* What a layer's field is built from: its strokes (as objects: an edit always makes a new one, so snapshots
    share the old), moves, brush and the geometry settings. A layer whose key is the same before and after an
@@ -3683,9 +3817,9 @@ function strokesBox(a, b, P) {
   return box;
 }
 function restore(s) {
-  dropSel();
+  dropSel(); setChars(s.chars); setBin(s.bin);
   const sized = s.w !== doc.w || s.h !== doc.h, was = new Map(doc.layers.map(L => [L.id, L]));
-  doc = withLight({ w: s.w, h: s.h, bg: s.bg, bgImage: s.bgImage, light: s.light, active: s.active, layers: cloneLayers(s.layers), refs: cloneRefs(s.refs) });
+  doc = withLight({ w: s.w, h: s.h, bg: s.bg, light: s.light, active: s.active, layers: cloneLayers(s.layers), refs: cloneRefs(s.refs) });
   if (ui.ref && !refById(ui.ref)) ui.ref = null;
   refDrag = null; ltDrag = null; ltNew = null;
   const changed = [];
@@ -3707,8 +3841,9 @@ function restore(s) {
   if (L) { ui.brush = L.brush; if (brushTool()) ui.tool = L.brush; }
   afterChange();
 }
-function undo() { if (drawing) return; const s = hist.undo.pop(); if (!s) return; hist.redo.push(snapshot()); restore(s); updUndo(); docDirty = true; save(); }
-function redo() { if (drawing) return; const s = hist.redo.pop(); if (!s) return; hist.undo.push(snapshot()); restore(s); updUndo(); docDirty = true; save(); }
+const stepBack = s => { const n = snapshot(); if (s.tilt) n.tilt = true; return n; };
+function undo() { if (drawing || held) return; if (corners) { cornerBack(); return; } endGlide(); const s = hist.undo.pop(); if (!s) return; hist.redo.push(stepBack(s)); restore(s); updUndo(); docDirty = true; save(); }
+function redo() { if (drawing || held) return; endGlide(); const s = hist.redo.pop(); if (!s) return; hist.undo.push(stepBack(s)); restore(s); updUndo(); docDirty = true; save(); }
 function updUndo() { $('#undo').disabled = !hist.undo.length; $('#redo').disabled = !hist.redo.length; }
 
 /* Sessions. Every drawing is a session in IndexedDB: 'meta' holds the list (name, dates, thumbnail),
@@ -3765,16 +3900,18 @@ async function blobCanvas(b) {
 }
 async function docRecord(d, id) {
   const layers = d.layers.map(L => ({ id: L.id, brush: L.brush, name: L.name, visible: L.visible, seed: L.seed, params: { ...L.params }, alt: cloneAlt(L.alt), ...(L.text ? { text: L.text } : {}), ...(L.place ? { place: L.place } : {}),
-    strokes: L.strokes.map(s => ({ ...s, pts: packPts(s.pts, s.of) })),
+    strokes: L.strokes.map(s => ({ ...s, pts: packPts(s.pts, s.of || s.shape === 'piece') })),
     ops: (L.ops || []).map(o => ({ ...o, poly: o.poly && o.poly.map(r1), dx: r1(o.dx || 0), dy: r1(o.dy || 0) })) }));
   const refs = await Promise.all((d.refs || []).map(async ({ img, ...r }) => ({ ...r, img: await canvasBlob(img) })));
-  return { id, v: SESSION_V, renderer: RENDERER, w: d.w, h: d.h, bg: d.bg, light: d.light, active: d.active, layers, refs,
-    bgImage: d.bgImage ? await canvasBlob(d.bgImage) : null };
+  return { id, v: SESSION_V, renderer: RENDERER, w: d.w, h: d.h, bg: d.bg, light: d.light, active: d.active, layers, refs };
 }
 async function docFromRecord(r) {
-  const d = withLight({ w: r.w, h: r.h, bg: r.bg, light: r.light, active: r.active, bgImage: r.bgImage ? await blobCanvas(r.bgImage).catch(() => null) : null,
-    layers: (r.layers || []).map(L => ({ ...L, params: { ...DEF[L.brush], ...ownLight(L, r.light) } })),
+  const d = withLight({ w: r.w, h: r.h, bg: r.bg, light: r.light, active: r.active,
+    layers: (r.layers || []).map(L => leveled(evenLayer({ ...L, params: { ...DEF[L.brush], ...ownLight(L, r.light) } }))),      // tilts used to be kept
     refs: (await Promise.all((r.refs || []).map(async x => ({ ...x, img: x.img ? await blobCanvas(x.img).catch(() => null) : null })))).filter(x => x.img) });
+  // an image used to be the board itself, filling the drawing's home with its average colour past the edges: now it's a layer
+  const was = r.bgImage && await blobCanvas(r.bgImage).catch(() => null);
+  if (was) { d.refs.unshift(newPic(was, { x: 0, y: 0, w: r.w, h: r.h }, 'Image')); d.bg = toHex(avgOfImage(was)); }
   if (!d.layers.some(L => L.id === d.active)) d.active = d.layers.length ? d.layers[d.layers.length - 1].id : null;
   return d;
 }
@@ -3793,7 +3930,7 @@ function savePrefs() {
   if (isLab || !prefsReady) return;
   try {
     localStorage.setItem(KEY, JSON.stringify({ v: 4, cur: session ? session.id : null, last: lastParams,
-      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spinEase: ui.spinEase, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
+      ui: { tool: ui.tool === 'view' || ui.tool === 'stamp' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spinEase: ui.spinEase, selAll: ui.selAll, selPoly: ui.selPoly, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
   } catch (e) {}
 }
 function save() {
@@ -3807,6 +3944,7 @@ function saveNow() {
   savePrefs();
   if (!docDirty || !session || !DB.ok) return saving;
   docDirty = false;
+  keepLetters();
   const s = session, d = doc;
   saving = saving.then(async () => {
     const rec = await docRecord(d, s.id);
@@ -3836,6 +3974,7 @@ async function flush() {
 }
 // a board opens on the material of the layer it was left on; one with no layer yet opens on OPEN_BRUSH
 function adoptBrush() {
+  if (activeLayer() && onlyStamps(activeLayer())) doc.active = null;      // (you draw beside stamps, not into them)
   const L = activeLayer();
   ui.brush = L ? L.brush : OPEN_BRUSH;
   if (brushTool() || (!L && (ui.tool === 'erase' || MODS[ui.tool]))) ui.tool = ui.brush;
@@ -3869,7 +4008,7 @@ async function startSession(d, name) {
 }
 const newSession = () => guarded(async () => {
   await flush();
-  await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, bgImage: null, light: { ...LIGHT_DEF }, layers: [], active: null });
+  await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, light: { ...LIGHT_DEF }, layers: [], active: null });
   toast(`${session.name} started`);
 });
 const deleteSession = id => guarded(async () => {
@@ -3882,7 +4021,7 @@ const deleteSession = id => guarded(async () => {
   if (session && session.id === id) {
     session = null;
     if (sessions.length) { const next = sessions[0]; session = next; setDocument(await docFromRecord(await DB.get('docs', next.id))); savePrefs(); }
-    else await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, bgImage: null, light: { ...LIGHT_DEF }, layers: [], active: null });
+    else await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, light: { ...LIGHT_DEF }, layers: [], active: null });
   }
   renderSessions();
   toast(`${meta.name} deleted`, { label: 'Undo', fn: async () => {
@@ -3898,15 +4037,14 @@ function renameSession(name) {
   renderSessions();
 }
 
-// a session file: the same record as on disk, with the background image inlined, for the Files app
+// a session file: the same record as on disk, with its pictures inlined, for the Files app
 async function saveSessionFile() {
   if (!session) return;
   await flush();
   const rec = await docRecord(doc, session.id);
   const dataOf = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
-  const bgImage = rec.bgImage ? await dataOf(rec.bgImage) : null;
   const refs = await Promise.all(rec.refs.map(async x => ({ ...x, img: await dataOf(x.img) })));
-  const out = { app: 'slip-metal', ...rec, bgImage, refs, name: session.name, created: session.created };
+  const out = { app: 'slip-metal', ...rec, refs, name: session.name, created: session.created };
   delete out.id;
   const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
   const slug = session.name.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'session';
@@ -3952,7 +4090,7 @@ function loadPrefs() {
   if (ui.tool !== 'erase' && !MODS[ui.tool] && !BRUSHES.includes(ui.tool)) ui.tool = ui.brush;
   if (d.ui && d.ui.panel === false) panel.setAttribute('hidden-state', '');
   // v1 kept the one drawing in localStorage; it becomes the first session
-  const legacy = d.v === 1 && Array.isArray(d.layers) ? { w: d.w, h: d.h, bg: d.bg, active: d.active, bgImage: null, layers: d.layers } : null;
+  const legacy = d.v === 1 && Array.isArray(d.layers) ? { w: d.w, h: d.h, bg: d.bg, active: d.active, layers: d.layers } : null;
   return { cur: d.cur, legacy };
 }
 
@@ -4249,13 +4387,13 @@ stage.addEventListener('pointerdown', e => {
     tapDown(e, touches.size);
     if (touches.size >= 2 || penSeen) {
       if (drawing && drawing.touch) cancelStroke();
-      selCancel(); refCancel(); ltCancel();
+      selCancel(); refCancel(); ltCancel(); stampCancel();
       startGesture(); return;
     }
     if (ui.ref && !drawing && refDown(e)) return;
     if (ui.tool === 'lasso') selDown(e);
-    else if (ui.tool === 'join') joinTap(e);
     else if (ui.tool === 'letters') ltDown(e);
+    else if (ui.tool === 'stamp') stampDown(e);
     else if (!drawing) startStroke(e);
     return;
   }
@@ -4269,7 +4407,7 @@ stage.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   if (e.pointerType === 'pen') { penSeen = true; touches.clear(); gesture = null; tapInfo = null; }
   if (ui.ref && refDown(e)) return;
-  if (ui.tool === 'lasso') selDown(e); else if (ui.tool === 'join') joinTap(e); else if (ui.tool === 'letters') ltDown(e); else startStroke(e);
+  if (ui.tool === 'lasso') selDown(e); else if (ui.tool === 'letters') ltDown(e); else if (ui.tool === 'stamp') stampDown(e); else startStroke(e);
 });
 stage.addEventListener('pointermove', e => {
   if (three.on) { orbitMove(e); return; }
@@ -4284,9 +4422,9 @@ stage.addEventListener('pointermove', e => {
   }
   if (drawing && drawing.id === e.pointerId) { addSamples(e); request(); }
   if (refDrag && refDrag.id === e.pointerId) refMove(e);
-  if ((lasso && lasso.id === e.pointerId) || (selDrag && selDrag.id === e.pointerId)) selMove(e);
+  if ((lasso && lasso.id === e.pointerId) || (selDrag && selDrag.id === e.pointerId) || (corners && corners.id === e.pointerId)) selMove(e);
   if (ltDrag && ltDrag.id === e.pointerId) ltMove(e);
-  if (e.pointerType !== 'touch') moveRing(e);
+  if (e.pointerType !== 'touch' || stm.down === e.pointerId) moveRing(e);
 });
 function pointerEnd(e) {
   if (orbit.ptrs.has(e.pointerId) || held && held.id === e.pointerId) { orbitUp(e); return; }
@@ -4298,19 +4436,21 @@ function pointerEnd(e) {
   if (panDrag && panDrag.id === e.pointerId) { panDrag = null; board.classList.remove('grab'); endMove(); }
   if (drawing && drawing.id === e.pointerId) { if (e.type === 'pointercancel') cancelStroke(); else endStroke(); }
   if (refDrag && refDrag.id === e.pointerId) refUp(e);
-  if ((lasso && lasso.id === e.pointerId) || (selDrag && selDrag.id === e.pointerId)) selUp(e);
+  if ((lasso && lasso.id === e.pointerId) || (selDrag && selDrag.id === e.pointerId) || (corners && corners.id === e.pointerId)) selUp(e);
   if (ltDrag && ltDrag.id === e.pointerId) ltUp(e);
+  if (stm.down === e.pointerId) stampUp(e);
 }
 stage.addEventListener('pointerup', pointerEnd);
 stage.addEventListener('pointercancel', pointerEnd);
-stage.addEventListener('pointerleave', e => { if (!drawing) ring.classList.remove('on'); if (ui.tool === 'join') joinShow(null); });
+stage.addEventListener('pointerleave', e => { if (!drawing) ring.classList.remove('on'); if (ui.tool === 'stamp' && stm.down === null) { stm.at = null; ghostAt(); } });
 function moveRing(e) {
   if (ui.ref) { ring.classList.remove('on'); board.classList.remove('nocursor'); refHover(e); return; }
   board.classList.remove('refmove', 'refnw', 'refne');
-  if (ui.tool === 'join') { ring.classList.remove('on'); board.classList.remove('nocursor'); if (!spaceDown && !panDrag) joinShow(joinFind(e), e); return; }
   if (ui.tool === 'letters') { ring.classList.remove('on'); board.classList.remove('nocursor'); ltHover(e); return; }
+  if (ui.tool === 'stamp') { ring.classList.remove('on'); stampHover(e); return; }
   if (ui.tool === 'lasso') {
     ring.classList.remove('on'); board.classList.remove('nocursor');
+    if (corners && corners.id === null && !spaceDown && !panDrag) { corners.at = cornerAt(e); drawSel(); }
     board.classList.toggle('selmove', !!(sel.poly && inPoly(sel.poly, ...screenToDoc(e.clientX, e.clientY))));
     return;
   }
@@ -4330,17 +4470,25 @@ function moveRing(e) {
 /* Lasso: select and move. Circle something to select it (marching ants), drag inside to move it. A tap with
    nothing selected takes everything in scope (off the board too); a tap elsewhere lets go. Scope is every
    visible layer or just the active one (the chip over the tool). Each drag is one undo step; while the same
-   selection is held, drags keep refining one move op per layer instead of stacking new ones. */
+   selection is held, drags keep refining one move op per layer instead of stacking new ones.
+   Polygon (ui.selPoly) goes round with straight sides instead: each click sets a corner, and the first corner, a
+   double click, Enter or Close finishes it. ⇧ keeps a side to 45° steps; ⌫ or undo takes the last corner back. */
 const selg = $('#selg');
-const sel = { poly: null, layers: [], ops: new Map() };
-let lasso = null, selDrag = null;
+const sel = { poly: null, layers: [], ops: new Map(), to: null };      // to: the letter it could be added to (58-letter-pieces)
+let lasso = null, selDrag = null, corners = null;      // corners: a polygon under way { pts, at: the next corner, id: the pointer placing it, t }
 const polyD = (p, close) => p.length < 4 ? '' : 'M' + p.map((v, i) => (i % 2 ? ',' : i ? ' L' : '') + v.toFixed(1)).join('') + (close ? 'Z' : '');
 function drawSel(dx = 0, dy = 0) {
   let out = '';
   if (lasso) { const d = polyD(lasso.pts, false); out = `<path class="halo" d="${d}"/><path class="ants" d="${d}"/>`; }
+  else if (corners) {
+    const k = docPerPx(), p = corners.pts, d = polyD(corners.at ? [...p, ...corners.at] : p, false), shut = corners.at && closes(corners.at);
+    out = `<path class="halo" d="${d}"/><path class="ants" d="${d}"/>`;
+    for (let i = 0; i < p.length; i += 2) out += `<circle class="corner" cx="${p[i].toFixed(1)}" cy="${p[i + 1].toFixed(1)}" r="${((i ? 2.5 : shut ? 6 : 4) * k).toFixed(2)}" stroke-width="${k.toFixed(3)}"/>`;
+  }
   else if (sel.poly) {
     const d = polyD(sel.poly, true);
-    out = `<g transform="translate(${dx} ${dy})"><path class="tint" d="${d}"/><path class="halo" d="${d}"/><path class="ants" d="${d}"/></g>`;
+    if (sel.to && !selDrag) out = `<path class="goal" d="${clayOf(sel.to.L, sel.to.st).map(s => strokeShape(sel.to.L, sel.to.L.strokes.indexOf(s))).join('')}"/>`;
+    out += `<g transform="translate(${dx} ${dy})"><path class="tint" d="${d}"/><path class="halo" d="${d}"/><path class="ants" d="${d}"/></g>`;
   }
   selg.innerHTML = out;
 }
@@ -4351,12 +4499,12 @@ function hasInside(L, poly) {
   return hit;
 }
 function dropSel() {
-  if (!sel.poly && !lasso && !selDrag) return;
-  sel.poly = null; sel.layers = []; sel.ops.clear(); lasso = null; selDrag = null;
-  drawSel(); board.classList.remove('selmove');
+  if (!sel.poly && !lasso && !selDrag && !corners) return;
+  sel.poly = sel.to = corners = null; sel.layers = []; sel.ops.clear(); lasso = null; selDrag = null;
+  drawSel(); board.classList.remove('selmove', 'goal');
   updatePill();
 }
-function setSel(poly, layers) { sel.poly = poly; sel.layers = layers.map(L => L.id); sel.ops.clear(); drawSel(); updatePill(); }
+function setSel(poly, layers) { sel.poly = poly; sel.layers = layers.map(L => L.id); sel.ops.clear(); sel.to = letterPlan(); drawSel(); updatePill(); }
 function selectAll(ls = scopeLayers()) {
   const b = [Infinity, Infinity, -Infinity, -Infinity];
   for (const L of ls) eachPlaced(L, (x, y, r, erase) => {
@@ -4380,11 +4528,43 @@ function selDown(e) {
     selDrag = { id: e.pointerId, x0: x, y0: y, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, snap: null, base: null };
     return;
   }
+  if (ui.selPoly) {
+    if (!corners) { dropSel(); corners = { pts: [], at: null, id: null, t: 0 }; }
+    corners.id = e.pointerId; corners.touch = e.pointerType === 'touch'; corners.at = cornerAt(e); drawSel();
+    return;
+  }
   const had = !!sel.poly;
   dropSel();
   lasso = { id: e.pointerId, pts: [x, y], sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, far: 0, had };
 }
+// where the next corner goes: the pointer, or on a 45° step of the screen from the last corner with ⇧
+function cornerAt(e) {
+  const [x, y] = screenToDoc(e.clientX, e.clientY), p = corners.pts, n = p.length;
+  if (!e.shiftKey || !n || closes([x, y])) return [x, y];
+  const dx = x - p[n - 2], dy = y - p[n - 1], a = Math.round((Math.atan2(dy, dx) + view.r) / (Math.PI / 4)) * Math.PI / 4 - view.r, l = dx * Math.cos(a) + dy * Math.sin(a);
+  return [p[n - 2] + Math.cos(a) * l, p[n - 1] + Math.sin(a) * l];
+}
+const closes = ([x, y]) => corners.pts.length >= 6 && Math.hypot(x - corners.pts[0], y - corners.pts[1]) < (corners.touch ? 22 : 10) * docPerPx();
+function setCorner(e) {
+  const c = corners, n = c.pts.length, now = performance.now(), again = n && Math.hypot(c.at[0] - c.pts[n - 2], c.at[1] - c.pts[n - 1]) < (c.touch ? 14 : 4) * docPerPx();
+  c.id = null;
+  if (closes(c.at) || (again && now - c.t < 450 && n >= 6)) { closeCorners(); return; }
+  if (!again) c.pts.push(...c.at);
+  c.t = now;
+  if (c.touch) c.at = null;
+  drawSel(); updatePill();
+}
+function closeCorners() {
+  if (!corners || corners.pts.length < 6) return;
+  const p = corners.pts; corners = null;
+  takeInside(p); updatePill();
+}
+function cornerBack() {
+  corners.pts.length -= 2; corners.id = null;
+  if (!corners.pts.length) dropSel(); else { drawSel(); updatePill(); }
+}
 function selMove(e) {
+  if (corners) { corners.at = cornerAt(e); drawSel(); return; }
   if (lasso) {
     lasso.far = Math.max(lasso.far, Math.hypot(e.clientX - lasso.sx, e.clientY - lasso.sy));
     if (Math.hypot(e.clientX - lasso.lx, e.clientY - lasso.ly) < 3) return;
@@ -4411,23 +4591,28 @@ function selMove(e) {
   for (const id of sel.layers) dirty.add(id);
   drawSel(g.dx, g.dy); request();
 }
-function selUp() {
+function takeInside(poly) {
+  const ls = poly.length >= 6 ? scopeLayers().filter(L => hasInside(L, poly)) : [];
+  if (!ls.length) { drawSel(); toast(ui.selAll ? 'Nothing inside the selection' : `Nothing of ${activeLayer()?.name || 'this layer'} inside`); return; }
+  setSel(poly, ls);
+}
+function selUp(e) {
+  if (corners) { if (e && e.type !== 'pointercancel') setCorner(e); else selCancel(); return; }
   if (lasso) {
     const l = lasso; lasso = null;
     if (l.far < 6) { drawSel(); if (!l.had) selectAll(); return; }       // a tap
-    const poly = simplify(l.pts);
-    const ls = poly.length >= 6 ? scopeLayers().filter(L => hasInside(L, poly)) : [];
-    if (!ls.length) { drawSel(); toast(ui.selAll ? 'Nothing inside the lasso' : `Nothing of ${activeLayer()?.name || 'this layer'} inside`); return; }
-    setSel(poly, ls);
+    takeInside(simplify(l.pts));
     return;
   }
   const g = selDrag; selDrag = null;
   if (!g || !g.moved) return;
   sel.poly = sel.poly.map((v, i) => v + (i % 2 ? g.dy : g.dx));
-  drawSel();
+  sel.to = letterPlan();
+  drawSel(); updatePill();
   commit(g.snap); renderLayers();
 }
 function selCancel() {
+  if (corners) { corners.id = null; corners.at = null; if (corners.pts.length) drawSel(); else dropSel(); }      // a second finger is panning: the corners stay
   if (lasso) { lasso = null; drawSel(); }
   if (selDrag) selUp();
 }
@@ -4447,43 +4632,6 @@ function deleteSel() {
   toast('Selection deleted', { label: 'Undo', fn: undo });
 }
 
-/* Join: point at a stroke of the active layer to see it; a click unmerges it (it stacks, lying on what it
-   touched) or merges a stacked one back. Only strokes that touch something drawn before them offer either,
-   since one that touches nothing looks the same both ways. */
-const jtip = $('#jtip');
-let joinKey = '';
-function joinFind(e) {
-  const L = activeLayer();
-  if (!L || !L.visible || !L.strokes.length) return null;
-  const [x, y] = pointOn(L, e), i = strokeAt(L, x, y);
-  return i >= 0 && pileInfo(L).touch[i] ? { L, i, st: L.strokes[i] } : null;
-}
-function joinShow(hit, e) {
-  const key = hit ? `${hit.L.id}:${hit.i}:${!!hit.st.stack}:${hit.L.strokes.length}` : '';
-  if (key !== joinKey) {
-    joinKey = key;
-    selg.innerHTML = hit ? `<path class="join" d="${strokeShape(hit.L, hit.i)}"/>` : '';
-    if (hit) jtip.textContent = hit.st.stack ? 'Merge' : 'Unmerge';
-    jtip.classList.toggle('on', !!hit);
-  }
-  if (hit && e) jtip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 16}px)`;
-}
-function joinClear() { if (joinKey) { joinKey = ''; selg.innerHTML = ''; jtip.classList.remove('on'); } }
-function joinTap(e) {
-  const hit = joinFind(e);
-  if (!hit) { joinShow(null); return; }
-  const { L, i, st } = hit;
-  mutate(() => {
-    const n = { ...st };
-    if (st.stack) delete n.stack; else n.stack = true;
-    L.strokes[i] = n;                  // a new stroke object, so the snapshot undo restores keeps the old one
-    dirty.add(L.id);
-  });
-  gcTargets();                         // a pile merged away frees its field
-  joinShow(joinFind(e), e);
-  request();
-}
-
 addEventListener('keydown', e => { if (e.key === 'Shift') shiftDown = true; });
 addEventListener('keyup', e => { if (e.key === 'Shift') shiftDown = false; });
 addEventListener('keydown', e => {
@@ -4492,10 +4640,12 @@ addEventListener('keydown', e => {
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
   if (mod || e.altKey) return;
-  if (e.key === ' ') { e.preventDefault(); if (!spaceDown) { spaceDown = true; board.classList.add('grab'); ring.classList.remove('on'); } return; }
+  if (e.key === ' ') { e.preventDefault(); if (!spaceDown) { spaceDown = true; board.classList.add('grab'); ring.classList.remove('on'); ghostAt(); } return; }
   const k = e.key.toLowerCase();
+  if (ui.tool === 'stamp' && (k === 'q' || k === 'e')) { e.preventDefault(); turnStamp((k === 'e' ? 1 : -1) * (e.shiftKey ? TURN_FINE : TURN)); return; }
   if (k === '[' || k === ']') {
     const f = k === ']' ? 1.15 : 1 / 1.15;
+    if (ui.tool === 'stamp') { sizeStamp(f); return; }
     if (ui.tool === 'erase') ui.eraser = clamp(Math.round(ui.eraser * f), 4, 240);
     else if (MODS[ui.tool]) ui.mods[ui.tool].size = clamp(Math.round(ui.mods[ui.tool].size * f), 8, 240);
     else { const L = activeLayer(); if (L) setParam(L, 'size', clamp(Math.round(L.params.size * f), 2, 140)); }
@@ -4505,12 +4655,14 @@ addEventListener('keydown', e => {
   else if (k === 'e') setTool(ui.tool === 'erase' ? ui.brush : 'erase');
   else if (k === 'f') setTool(ui.tool === 'flatten' ? ui.brush : 'flatten');
   else if (k === 'r') setTool(ui.tool === 'roll' ? ui.brush : 'roll');
-  else if (k === '3') setTool(ui.tool === 'view' ? ui.brush : 'view');
+  else if (k === '3') toggle3D();
   else if (k === 's') togglePanel();
-  else if (k === 'escape') { if (ui.ref) selectRef(null); else if (sel.poly) dropSel(); else togglePanel(false); }
+  else if (k === 'escape') { if (ui.ref) selectRef(null); else if (sel.poly || corners) dropSel(); else if (ui.tool === 'stamp') setTool(ui.brush); else togglePanel(false); }
   else if (k === 'l') setTool(ui.tool === 'lasso' ? ui.brush : 'lasso');
+  else if (k === 'p') setTool(ui.tool === 'stamp' ? ui.brush : 'stamp');
   else if (k === 'a') { e.preventDefault(); setTool(ui.tool === 'letters' ? ui.brush : 'letters'); }
-  else if (k === 'j') setTool(ui.tool === 'join' ? ui.brush : 'join');
+  else if (k === 'enter' && corners) { e.preventDefault(); closeCorners(); }
+  else if ((k === 'backspace' || k === 'delete') && corners) { e.preventDefault(); cornerBack(); }
   else if ((k === 'backspace' || k === 'delete') && sel.poly) { e.preventDefault(); deleteSel(); }
   else if (k === '0') fitView();
   else if (k === 't' && !three.on) turnBy(e.shiftKey ? -QUARTER : QUARTER);
@@ -4518,7 +4670,7 @@ addEventListener('keydown', e => {
   else if (k === '=' || k === '+') zoomStep(1);
   else if (k === '-') zoomStep(-1);
 });
-addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; board.classList.remove('grab'); } });
+addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; board.classList.remove('grab'); if (ui.tool === 'stamp') ghostAt(); } });
 addEventListener('blur', () => { spaceDown = shiftDown = false; board.classList.remove('grab'); });
 
 /* ════════════════════════════════════════════════════════════════════
@@ -4639,19 +4791,23 @@ function glyphOf(ch) {
    letters: typed words that become clay
    ════════════════════════════════════════════════════════════════════ */
 /* Each letter is one stroke of its layer (st.lt), so everything that works on strokes works on it: every material
-   and slider, Erase, Flatten, Roll, Join, Select, 3D, export, undo. lt = { i: its own id, ch, x, y: where its
+   and slider, Erase, Flatten, Roll, Select, 3D, export, undo. lt = { i: its own id, ch, x, y: where its
    baseline starts (doc px), s: capital height (doc px), mv: { point: [dx, dy] } pulls, off: [dx, dy] its own
    shift }, the last two in glyph units (56-glyphs). The words live on the layer: L.text = { str, ids (one per
    character, null for a space), x, y: the block's centre, s, auto: sized to the window until Height is used }.
+   lt.own = { maxx, y0, y1 }: the character has a drawn shape of its own (58-letter-pieces, "Use as"). It lays no rope;
+   all its clay is what's on it, and own is the room that takes, in glyph units.
    A stroke drawn from a letter carries that letter's id (st.of) and goes where it goes. */
 const LINE_H = 150, GAP = 14, SPACE = 42;
 const letterId = st => st.lt ? st.lt.i : st.of;
-const pulled = lt => !!(lt.mv && Object.keys(lt.mv).length) || !!lt.off;
+const pulled = lt => !!(lt.mv && Object.keys(lt.mv).length) || !!lt.off || !!lt.own;
+const roomOf = (ch, own) => own ? { minx: 0, maxx: own.maxx } : glyphOf(ch);
 
 /* The letter's parts as they now stand, in doc px: samples, and how much the rope is thinned at each. Between two
    points the pull fades as a power of the distance, so one pulled point draws the line out to a thorn with hollow
    sides; clay stretched further than it was gets thinner. */
 function letterPaths(lt) {
+  if (lt.own) { const [x, y] = origin(lt), u = lt.s / 100, o = lt.own; return [{ X: [x, x + o.maxx * u], Y: [y + o.y0 * u, y + o.y1 * u], K: [1, 1], closed: false }]; }      // just its corners
   const g = glyphOf(lt.ch), mv = lt.mv || {}, u = lt.s / 100, ox = lt.x + (lt.off ? lt.off[0] * u : 0), oy = lt.y + (lt.off ? lt.off[1] * u : 0);
   return g.paths.map(p => {
     const n = p.X.length, X = p.X.slice(), Y = p.Y.slice(), K = new Array(n).fill(1);
@@ -4680,6 +4836,7 @@ function letterPaths(lt) {
    stem runs into its bar without a lump (the same idea as joins, 27-piles, worked out here from the lines). */
 const letterMemo = new WeakMap();
 function letterStamps(st, P, out, W, H, minSig) {
+  if (st.lt.own) return;
   const key = [P.size, P.merge, P.vary, P.end, P.taper, minSig].join('|');
   let c = letterMemo.get(st);
   if (!c || c.key !== key) { const b = new FBuf(1 << 11); layLetter(st, P, b, minSig); letterMemo.set(st, c = { key, a: b.a.slice(0, b.n) }); }
@@ -4730,8 +4887,8 @@ function letterStroke(lt, more) {
 }
 // a drawn stroke moved with its letter: from (ox, oy) to (nx, ny), f times the size, joins and all
 function carry(st, ox, oy, nx, ny, f = 1) {
-  const xy = a => a.map((v, i) => i % 2 ? (v - oy) * f + ny : (v - ox) * f + nx), n = { ...st, pts: st.pts.slice() };
-  for (let i = 0; i < n.pts.length; i += 5) { n.pts[i] = (n.pts[i] - ox) * f + nx; n.pts[i + 1] = (n.pts[i + 1] - oy) * f + ny; }
+  const xy = a => a.map((v, i) => i % 2 ? (v - oy) * f + ny : (v - ox) * f + nx), n = { ...st, pts: st.pts.slice() }, piece = st.shape === 'piece';
+  for (let i = 0; i < n.pts.length; i += 5) { n.pts[i] = (n.pts[i] - ox) * f + nx; n.pts[i + 1] = (n.pts[i + 1] - oy) * f + ny; if (piece) n.pts[i + 3] *= f; }
   for (const k of ['jp0', 'jp1']) if (n[k]) n[k] = xy(n[k]);
   if (f !== 1) {
     for (const k of ['j0', 'j1', 'je0', 'je1', 'jr0', 'jr1', 'size']) if (n[k]) n[k] *= f;
@@ -4746,18 +4903,21 @@ function attach(L, st) {
   if (!L.text || !L.strokes.some(s => s.lt)) return;
   const n = st.pts.length / 5, order = [0, n - 1];
   for (let i = 1; i < n - 1; i += Math.max(1, Math.floor(n / 40))) order.push(i);
-  for (const i of order) { const k = strokeAt(L, st.pts[i * 5], st.pts[i * 5 + 1]); if (k >= 0 && letterId(L.strokes[k])) { st.of = letterId(L.strokes[k]); dropPref(L, st.of); return; } }
+  // (an eraser trimming an edge runs beside the letter, so it goes by its width too)
+  for (const pad of isMask(st) ? [0, st.size * .5] : [0]) for (const i of order) { const k = strokeAt(L, st.pts[i * 5], st.pts[i * 5 + 1], pad); if (k >= 0 && letterId(L.strokes[k])) { st.of = letterId(L.strokes[k]); dropPref(L, st.of); return; } }
 }
 
 /* Laying the words out. Letters that were there before keep their shape and what was drawn on them, and glide to
    their new places; a newly typed one takes the shape that letter was last given anywhere in the drawing, so an A
-   worked on once comes back that way in every word, until another version of it is picked. */
+   worked on once comes back that way in every word, until another version of it is picked. A character given a drawn
+   shape takes that before any edit of the plain one. */
 function lastShape(ch, T) {
   if (T && T.pref && ch in T.pref) return T.pref[ch];   // the version last picked for it in these words (null: the original)
   for (const L of [...doc.layers].reverse()) for (let i = L.strokes.length - 1; i >= 0; i--) {
     const lt = L.strokes[i].lt, v = lt && lt.ch === ch && !lt.cut && versionOf(L, L.strokes[i]);
-    if (v) return v;
+    if (v && (v.st.lt.own || !chars[ch])) return v;
   }
+  if (chars[ch]) return chars[ch];
   for (const L of [...doc.layers].reverse()) { const v = savedShapes(L.text, ch); if (v.length) return v[v.length - 1]; }
   return null;
 }
@@ -4772,7 +4932,7 @@ function versionOf(L, st) {
 }
 function sameVersion(a, b) {
   const ma = a.st.lt.mv || {}, mb = b.st.lt.mv || {}, far = (p, q, e) => Math.hypot(p[0] - q[0], p[1] - q[1]) > e;
-  if (a.on.length !== b.on.length || [...Object.keys(ma), ...Object.keys(mb)].some(k => far(ma[k] || [0, 0], mb[k] || [0, 0], .05))) return false;
+  if (a.on.length !== b.on.length || !a.st.lt.own !== !b.st.lt.own || [...Object.keys(ma), ...Object.keys(mb)].some(k => far(ma[k] || [0, 0], mb[k] || [0, 0], .05))) return false;
   const at = (v, o, i) => { const [x, y] = origin(v.st.lt), u = 100 / v.st.lt.s; return [(o.pts[i] - x) * u, (o.pts[i + 1] - y) * u]; };
   return a.on.every((o, k) => { const p = b.on[k]; return o.seed === p.seed && o.pts.length === p.pts.length && !far(at(a, o, 0), at(b, p, 0), .5) && !far(at(a, o, o.pts.length - 5), at(b, p, p.pts.length - 5), .5); });
 }
@@ -4780,10 +4940,11 @@ function keepVersion(shapes, v) {
   const ch = v.st.lt.ch, had = savedShapes({ shapes }, ch);
   return had.some(o => sameVersion(o, v)) ? shapes : { ...shapes, [ch]: [...had, v] };
 }
-// every edited version of a letter in the drawing: the kept ones, then the ones letters wear now
+// every edited version of a letter: its own drawn shape, the kept ones, then the ones letters wear now
 function versionsOf(ch) {
-  const all = doc.layers.flatMap(L => savedShapes(L.text, ch));
+  const all = [...(chars[ch] ? [chars[ch]] : []), ...doc.layers.flatMap(L => savedShapes(L.text, ch))];
   for (const L of doc.layers) for (const st of L.strokes) { const v = st.lt && st.lt.ch === ch && !st.lt.cut && versionOf(L, st); if (v) all.push(v); }
+  all.push(...keptOf(ch));      // and from other drawings (59-stickerbook)
   return all.filter((v, i) => !all.slice(0, i).some(o => sameVersion(o, v)));
 }
 // what was drawn on a version, drawn again on the letter st
@@ -4800,19 +4961,24 @@ function wearVersion(L, id, v) {
   settleMoves(L);
   const st = L.strokes.find(s => s.lt && s.lt.i === id);
   if (!st || st.lt.cut) return;
-  const was = versionOf(L, st), { mv, ...lt } = st.lt;
+  const was = versionOf(L, st), { mv, own, ...lt } = st.lt;
+  if (!v && !glyphOf(lt.ch)) return;                  // a symbol that is only its drawn shape
   if (v && v.st.lt.mv) lt.mv = v.st.lt.mv;
+  if (v && v.st.lt.own) lt.own = v.st.lt.own;
   const now = letterStroke(lt, { ...st, pts: 0 }), before = (L.ops || []).map(() => 0), left = [];
   L.strokes.forEach((s, i) => { if (s.of === id) (L.ops || []).forEach((o, k) => { if (o.at > i) before[k]++; }); else left.push(s === st ? now : s); });
   if (L.ops) L.ops = L.ops.map((o, k) => ({ ...o, at: o.at - before[k] })).filter(o => o.at > 0);
   L.strokes = [...left, ...(v ? wearOn(v, now) : [])];
   const shapes = was ? keepVersion(L.text.shapes || {}, was) : L.text.shapes;
   L.text = { ...L.text, ...(shapes ? { shapes } : {}), pref: { ...(L.text.pref || {}), [lt.ch]: v } };
+  if (own !== lt.own) setText(L, L.text.str, { s: L.text.auto ? 0 : L.text.s });      // it takes more room, or less
   dirty.add(L.id); gcTargets(); request();
 }
 // a version thrown away, everywhere: letters wearing it go back to the original
 function dropVersion(v) {
   const ch = v.st.lt.ch;
+  if (chars[ch] && sameVersion(chars[ch], v)) { const { [ch]: _, ...rest } = chars; setChars(rest); }
+  dropKept(v);
   for (const L of doc.layers) {
     if (!L.text) continue;
     const pick = (L.text.pref || {})[ch];
@@ -4851,7 +5017,7 @@ function setText(L, str, { s, plain } = {}) {
   const fresh = new Map(), missing = new Set();
   chars.forEach((c, i) => {
     if (/\s/.test(c)) { ids[i] = null; return; }
-    if (!glyphOf(c)) { ids[i] = null; missing.add(c); return; }
+    if (!glyphOf(c) && !has.get(ids[i])?.lt.own && !lastShape(c, old)?.st.lt.own) { ids[i] = null; missing.add(c); return; }
     if (!ids[i] || !has.has(ids[i])) fresh.set(ids[i] = uid(), c);
   });
   // widths in units, with room for the rope's own thickness; capitals 100 tall
@@ -4859,7 +5025,7 @@ function setText(L, str, { s, plain } = {}) {
   chars.forEach((c, i) => {
     const l = lines[lines.length - 1];
     if (c === '\n') { lines.push([]); return; }
-    const g = ids[i] && glyphOf(c);
+    const own = !ids[i] ? null : fresh.has(ids[i]) ? lastShape(c, old)?.st.lt.own : !(plain && glyphOf(c)) && has.get(ids[i]).lt.own, g = ids[i] && roomOf(c, own);
     if (!g) { l.w = (l.w || 0) + (missing.has(c) ? 0 : SPACE); return; }
     l.push([ids[i], (l.w || 0) + thick / 2 - g.minx]); l.w = (l.w || 0) + g.maxx - g.minx + thick + GAP;
   });
@@ -4871,7 +5037,7 @@ function setText(L, str, { s, plain } = {}) {
   const strokes = [], from = new Map();
   for (const st of L.strokes) {                       // letters first: what's drawn on them moves by the same amount
     if (!st.lt || !pos.has(st.lt.i)) continue;
-    const [nx, ny] = st.lt.cut ? [st.lt.x, st.lt.y] : pos.get(st.lt.i), { mv, off, ...rest } = st.lt, lt = { ...(plain ? rest : st.lt), x: nx, y: ny, s: st.lt.cut ? st.lt.s : S };
+    const [nx, ny] = st.lt.cut ? [st.lt.x, st.lt.y] : pos.get(st.lt.i), { mv, off, own, ...rest } = st.lt, lt = { ...(!plain ? st.lt : own && !glyphOf(st.lt.ch) ? { ...rest, own } : rest), x: nx, y: ny, s: st.lt.cut ? st.lt.s : S };
     from.set(st.lt.i, [st, lt.x === st.lt.x && lt.y === st.lt.y && lt.s === st.lt.s && !(plain && pulled(st.lt)) ? st : letterStroke(lt, { ...st, pts: 0 })]);
   }
   for (const st of L.strokes) {
@@ -4879,7 +5045,7 @@ function setText(L, str, { s, plain } = {}) {
     if (!id) { strokes.push(st); continue; }
     const m = from.get(id);
     if (!m) continue;                                 // its letter was deleted
-    if (plain && !st.lt) continue;
+    if (plain && !st.lt && !m[1].lt.own) continue;
     if (st.lt || m[0] === m[1]) { strokes.push(st.lt ? m[1] : st); continue; }
     strokes.push(carry(st, ...origin(m[0].lt), ...origin(m[1].lt), m[1].lt.s / m[0].lt.s));
   }
@@ -4887,13 +5053,14 @@ function setText(L, str, { s, plain } = {}) {
   for (const [id, ch] of fresh) {
     const [nx, ny] = pos.get(id), src = lastShape(ch, old), lt = { i: id, ch, x: nx, y: ny, s: S };
     if (src && src.st.lt.mv) lt.mv = src.st.lt.mv;
+    if (src && src.st.lt.own) lt.own = src.st.lt.own;
     const st = letterStroke(lt); strokes.push(st);
     if (src) strokes.push(...wearOn(src, st));
   }
   // a letter that was worked on and is now typed over, or reset, is kept with the words as one of its versions
   let shapes = old.shapes || {}, pref = old.pref;
   for (const [id, st] of has) if (plain || !pos.has(id)) { const v = !st.lt.cut && versionOf(L, st); if (v) shapes = keepVersion(shapes, v); }
-  if (plain) pref = { ...pref, ...Object.fromEntries(Object.keys(shapes).map(c => [c, null])) };
+  if (plain) pref = { ...pref, ...Object.fromEntries(Object.keys(shapes).filter(glyphOf).map(c => [c, null])), ...Object.fromEntries([...str].filter(c => chars[c] && glyphOf(c)).map(c => [c, null])) };
   L.strokes = strokes;
   if (L.ops && L.ops.length) for (const op of L.ops) op.at = Math.min(op.at, strokes.length - fresh.size);
   L.text = { str: chars.join(''), ids, x, y, s: S, auto, fit: { w: area.w, h: area.h }, ...(Object.keys(shapes).length ? { shapes } : {}), ...(pref ? { pref } : {}) };
@@ -4905,25 +5072,32 @@ function setText(L, str, { s, plain } = {}) {
    points. The picture doesn't change. */
 function settleMoves(L) {
   if (!L.text || !L.ops || !L.ops.length) return;
-  const n = L.strokes.length, moved = new Map(), minSig = .7 / T.S;
+  const n = L.strokes.length, own = new Map(), moved = new Map(), minSig = .7 / T.S, tree = opTree(), ways = new Map();      // own: how each stroke went; moved: each letter, and ways: by which moves
   L.strokes.forEach((st, i) => {
     const id = letterId(st);
-    if (!id || !L.ops.some(o => o.at > i)) return;
+    if (!id || isMask(st) || !L.ops.some(o => o.at > i)) return;      // (a mask goes with its letter, whatever the lasso went round)
     PIECE.reset(); strokeStamps(st, L.params, PIECE, doc.w, doc.h, minSig);
     if (!PIECE.n) return;
-    const x = PIECE.a[0], y = PIECE.a[1], lab = placeStamps(L, i, PIECE, 0), del = lab[0] === -2, one = lab.every(v => v === lab[0]);
-    const d = !one ? 'cut' : del ? 'del' : [PIECE.a[0] - x, PIECE.a[1] - y], m = moved.get(id);
-    moved.set(id, m === undefined ? d : m === d || (Array.isArray(m) && Array.isArray(d) && Math.hypot(m[0] - d[0], m[1] - d[1]) < .01) ? m : 'cut');
+    const x = PIECE.a[0], y = PIECE.a[1], lab = placeStamps(L, i, PIECE, 0, tree), del = lab[0] === -2, one = lab.every(v => v === lab[0]);
+    const d = !one ? 'cut' : del ? 'del' : [PIECE.a[0] - x, PIECE.a[1] - y];
+    own.set(st, d); if (st.lt) moved.set(id, d);
+    if (st.lt || !ways.has(id)) ways.set(id, tree.ways[lab.way[0]]);
   });
+  if (!own.size) return;
+  // a drawn character has no clay but what's on it: it went where all of that went
+  for (const st of L.strokes) if (st.lt && st.lt.own) {
+    const ds = L.strokes.filter(o => o.of === st.lt.i).map(o => own.get(o) || [0, 0]), a = ds[0];
+    if (a && ds.every(d => d === a || Array.isArray(d) && Array.isArray(a) && Math.hypot(d[0] - a[0], d[1] - a[1]) < .01)) { own.set(st, a); moved.set(st.lt.i, a); }
+  }
+  for (const [st, d] of own) { const id = letterId(st); if (d === 'cut' || (moved.get(id) === 'del' && d !== 'del')) moved.set(id, 'cut'); else if (!moved.has(id)) moved.set(id, [0, 0]); }
   const go = [...moved].filter(([, d]) => d !== 'cut');
-  if (!moved.size) return;
   const main = go.map(([, d]) => d).filter(Array.isArray), count = d => main.filter(o => Math.hypot(o[0] - d[0], o[1] - d[1]) < .01).length;
   const all = main.reduce((b, d) => !b || count(d) > count(b) ? d : b, null) || [0, 0], stay = [], out = [], u = 100 / L.text.s, before = L.ops.map(() => 0);
   L.strokes.forEach((st, i) => {
     const d = moved.get(letterId(st));
     if (!d || d === 'cut') { L.ops.forEach((o, k) => { if (o.at > i) before[k]++; }); stay.push(d && st.lt && !st.lt.cut ? { ...st, lt: { ...st.lt, cut: true } } : st); return; }
     if (d === 'del') return;
-    if (!st.lt) { out.push(carry(st, 0, 0, d[0], d[1])); return; }
+    if (!st.lt) { const e = own.get(st) || (isMask(st) && ways.has(st.of) ? carriedBy(L.ops, ways.get(st.of), i) : [0, 0]); if (e !== 'del') out.push(e[0] || e[1] ? carry(st, 0, 0, e[0], e[1]) : st); return; }      // drawn on it, and maybe moved on its own
     const o = st.lt.off || [0, 0], off = [o[0] + (d[0] - all[0]) * u, o[1] + (d[1] - all[1]) * u], lt = { ...st.lt, x: st.lt.x + all[0], y: st.lt.y + all[1] };
     if (Math.hypot(...off) > .01) lt.off = off; else delete lt.off;
     out.push(letterStroke(lt, { ...st, pts: 0 }));
@@ -4978,7 +5152,7 @@ function lettersOn() {
 }
 function lettersOff() { if (document.activeElement === ltField) ltField.blur(); ltCancel(); ltNew = null; ltHot = null; ltSel = null; showVersions(null); selg.innerHTML = ''; board.classList.remove('ltpull', 'ltmove'); }
 
-const letterNodes = lt => { const g = glyphOf(lt.ch), u = lt.s / 100, [ox, oy] = origin(lt), mv = lt.mv || {}; return g.nodes.map(([x, y], i) => [ox + (x + (mv[i] ? mv[i][0] : 0)) * u, oy + (y + (mv[i] ? mv[i][1] : 0)) * u]); };
+const letterNodes = lt => { if (lt.own) return []; const g = glyphOf(lt.ch), u = lt.s / 100, [ox, oy] = origin(lt), mv = lt.mv || {}; return g.nodes.map(([x, y], i) => [ox + (x + (mv[i] ? mv[i][0] : 0)) * u, oy + (y + (mv[i] ? mv[i][1] : 0)) * u]); };
 function drawNodes() {
   if (ui.tool !== 'letters') { showVersions(null); return; }
   const L = textLayer(), k = docPerPx();
@@ -5005,10 +5179,11 @@ function versionThumb(ch, v) {
     for (const [x, y] of P) { box[0] = Math.min(box[0], x - w / 2); box[1] = Math.min(box[1], y - w / 2); box[2] = Math.max(box[2], x + w / 2); box[3] = Math.max(box[3], y + w / 2); }
     return `<path stroke-width="${w.toFixed(1)}" d="M${P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L')}${closed ? 'Z' : P.length < 2 ? 'h.01' : ''}"/>`;
   };
-  let out = letterPaths(A).map(p => line(p.X.map((x, i) => [x, p.Y[i]]), 13, p.closed)).join('');
+  const drawn = v && v.st.lt.own;
+  let out = drawn ? '' : letterPaths(A).map(p => line(p.X.map((x, i) => [x, p.Y[i]]), 13, p.closed)).join('');
   if (v) {
     const [ox, oy] = origin(v.st.lt), u = 100 / v.st.lt.s;
-    for (const o of v.on) if (!isMask(o)) { const P = []; for (let i = 0; i < o.pts.length; i += 5) P.push([(o.pts[i] - ox) * u, (o.pts[i + 1] - oy) * u + 100]); if (P.length) out += line(P, 10); }
+    for (const o of v.on) if (!isMask(o)) { const P = []; if (o.shape === 'piece') { for (let i = 0; i < o.pts.length; i += 10) out += line([[(o.pts[i] - ox) * u, (o.pts[i + 1] - oy) * u + 100]], drawn ? Math.max(2, o.pts[i + 2] * 26 / o.bs) : 10); continue; } for (let i = 0; i < o.pts.length; i += 5) P.push([(o.pts[i] - ox) * u, (o.pts[i + 1] - oy) * u + 100]); if (P.length) out += line(P, 10); }
   }
   return `<svg viewBox="${box[0]} ${box[1]} ${box[2] - box[0]} ${box[3] - box[1]}" aria-hidden="true">${out}</svg>`;
 }
@@ -5023,7 +5198,7 @@ function showVersions(L) {
       onclick: () => { if (i === at) return; mutate(() => wearVersion(L, st.lt.i, v)); renderCtx(false); drawNodes(); } });
     const bin = (v, i) => h('button', { type: 'button', class: 'x', title: 'Delete this version', 'aria-label': `Delete version ${i + 1}`, html: '<svg viewBox="0 0 8 8" aria-hidden="true"><path stroke-width="1.3" d="M1.5 1.5l5 5M6.5 1.5l-5 5"/></svg>',
       onclick: () => { mutate(() => dropVersion(v)); renderCtx(false); drawNodes(); toast('Version deleted', { label: 'Undo', fn: undo }); } });
-    ltVer.replaceChildren(btn(null, -1), h('span', { class: 'csep' }), ...all.map((v, i) => h('span', { class: 'v' }, btn(v, i), bin(v, i))));
+    ltVer.replaceChildren(...(glyphOf(st.lt.ch) ? [btn(null, -1), h('span', { class: 'csep' })] : []), ...all.map((v, i) => h('span', { class: 'v' }, btn(v, i), glyphOf(st.lt.ch) ? bin(v, i) : null)));
   }
   // over the letter, or under it when there's no room; always inside the open part of the window. Measured round
   // every version of it, so the bar holds still while you go through them
@@ -5126,6 +5301,539 @@ function lettersCtx() {
   return items;
 }
 /* ════════════════════════════════════════════════════════════════════
+   letter pieces: selected clay added to a letter
+   ════════════════════════════════════════════════════════════════════ */
+/* With clay selected and a word in the drawing, Select offers "Add to A": the clay becomes part of that letter, as if
+   it had been drawn on it (st.of), so it moves, scales and is versioned with it. A stroke taken whole from the word's
+   own layer stays the stroke it was. Anything else (part of a stroke, part of another letter, clay from another layer)
+   is kept as its stamps, exactly as they stood: st.shape 'piece', whose pts are x, y, radius, then the length of line
+   the stamp stands for, or the weight of a single dab; st.bs is the brush size they were taken at, so Size still works. */
+const DAB = .45;       // a stamp heavier than this (of one full body) is a dab, lighter is one of a line's
+function pieceStamps(st, P, out, minSig) {
+  const mask = isMask(st), A = mask ? ERASE_A : mergeA(P.merge), k = (mask ? st.size : P.size) / st.bs, p = st.pts, sigK = 1 / Math.sqrt(2 * Math.log(A));
+  for (let i = 0; i < p.length; i += 5) {
+    const x = p[i], y = p[i + 1], r = Math.max(.05, p[i + 2] * k), len = p[i + 3], sg = Math.max(r * sigK, minSig);
+    if (!len) { out.p(x, y, sg, A * p[i + 4], r); continue; }
+    // made thinner than it was, a line's stamps would come apart: fill in towards the one before
+    const run = i && p[i - 2] ? Math.hypot(x - p[i - 5], y - p[i - 4]) : 0, n = run && run < len * 1.6 ? Math.max(1, Math.ceil(run / Math.max(.3, .85 * sg))) : 1;
+    for (let j = 0; j < n; j++) out.p(lerp(x, p[i - 5], j / n) || x, lerp(y, p[i - 4], j / n) || y, sg, A * len / n / (SQ2PI * sg), r);
+  }
+}
+// stamps a (x, y, sigma, weight, r, …) of stroke st in layer L, as a stroke of layer to
+function asPiece(L, st, a, to) {
+  const mask = isMask(st), A = mask ? ERASE_A : mergeA(L.params.merge), k = seenScale(L) / seenScale(to), pts = [];
+  for (let i = 0; i < a.length; i += 5) {
+    const [x, y] = L === to ? [a[i], a[i + 1]] : onto(to, ...seen(L, a[i], a[i + 1])), w = a[i + 3] / A, line = Math.abs(w) < DAB;
+    pts.push(x, y, a[i + 4] * k, line ? w * SQ2PI * a[i + 2] * k : 0, line ? 0 : w);
+  }
+  const n = { id: uid(), seed: Math.random() * 1000, sym: 'off', erase: !!st.erase, hasP: false, hasT: false, shape: 'piece', pts };
+  for (const key of ['mod', 'k', 'stack', 'lv', 'grp']) if (st[key]) n[key] = st[key];
+  if (mask) n.size = st.size * k;
+  n.bs = mask ? n.size : to.params.size;      // (radii are in the new layer's px at the size it has now)
+  return n;
+}
+
+// what the selection holds of a layer, stroke by stroke: its stamps there now, whether that's all of it, how far it went.
+// wide: how far past its radius a mask's stamp is still taken (its soft edge)
+function picked(L, wide = 1) {
+  const op = sel.ops.get(L.id), live = liveOp(L, op), j = live ? L.ops.length - 1 : -1, poly = live ? null : mapPts(sel.poly, (x, y) => onto(L, x, y)), out = [];
+  const moves = L.ops && L.ops.length ? L.ops : null, tree = opTree(), ways = new Set(), b = [Infinity, Infinity, -Infinity, -Infinity];
+  L.strokes.forEach((st, i) => {
+    if (isMask(st)) return;
+    PIECE.reset(); strokeStamps(st, L.params, PIECE, doc.w, doc.h, .7 / (T.S || 1));
+    const was = PIECE.a.slice(0, PIECE.n), lab = moves ? placeStamps(L, i, PIECE, 0, tree) : null, a = PIECE.a, got = [];
+    let whole = true, d = null;
+    for (let k = 0, q = 0; k < PIECE.n; k += 5, q++) {
+      if (lab && lab[q] === -2 || !(live ? lab[q] === j : inPoly(poly, a[k], a[k + 1]))) { whole = false; continue; }
+      const dx = a[k] - was[k], dy = a[k + 1] - was[k + 1];
+      if (!d) d = [dx, dy]; else if (Math.hypot(dx - d[0], dy - d[1]) > .01) whole = false;
+      got.push(a[k], a[k + 1], a[k + 2], a[k + 3], a[k + 4]);
+      ways.add(lab ? lab.way[q] : 0);
+      const r = a[k + 4]; b[0] = Math.min(b[0], a[k] - r); b[1] = Math.min(b[1], a[k + 1] - r); b[2] = Math.max(b[2], a[k] + r); b[3] = Math.max(b[3], a[k + 1] + r);
+    }
+    if (got.length) out.push({ L, st, i, a: got, whole, d });
+  });
+  // the masks on that clay, wherever the lasso went: whatever of them reaches it, carried as far as it was
+  if (out.length) L.strokes.forEach((st, i) => {
+    if (!isMask(st) || (st.grp && !out.some(p => inGroup(p.st.grp, st.grp)))) return;
+    PIECE.reset(); strokeStamps(st, L.params, PIECE, doc.w, doc.h, .7 / (T.S || 1));
+    const a = PIECE.a, got = [], seenAt = new Set();
+    for (const w of ways) {
+      const [dx, dy] = moves ? carriedBy(moves, tree.ways[w], i) : [0, 0], at = dx + ',' + dy;
+      if (seenAt.has(at)) continue; seenAt.add(at);
+      for (let k = 0; k < PIECE.n; k += 5) {
+        const x = a[k] + dx, y = a[k + 1] + dy, r = a[k + 4], e = r * wide;
+        if (x + e > b[0] && x - e < b[2] && y + e > b[1] && y - e < b[3]) got.push(x, y, a[k + 2], a[k + 3], r);
+      }
+    }
+    if (got.length) out.push({ L, st, i, a: got, whole: false, d: null });
+  });
+  out.sort((p, q) => p.i - q.i);
+  return { list: out, moved: !!live && Math.hypot(op.dx, op.dy) > .01, op: live ? op : null };
+}
+/* What would go, and to which letter: the one the clay overlaps most, or else the nearest. A loose circle round a
+   piece lying on a word also catches bits of its letters; those stay, unless the selection has been moved or holds
+   nothing else. Clay that is only letters is offered to another letter once it lies on it. */
+function letterPlan() {
+  if (!sel.poly || !doc.layers.some(L => L.visible && L.text && L.strokes.some(s => s.lt))) return null;
+  const from = sel.layers.map(layerById).filter(Boolean).map(L => ({ L, ...picked(L) })), all = from.flatMap(f => f.list);
+  const loose = all.some(p => !isMask(p.st) && !letterId(p.st)), moved = from.some(f => f.moved);
+  for (const f of from) if (loose && !moved) { f.list = f.list.filter(p => !letterId(p.st)); if (f.list.every(p => isMask(p.st))) f.list = []; }
+  const clay = from.flatMap(f => f.list).filter(p => !isMask(p.st)), P = [];
+  if (!clay.length) return null;
+  for (const p of clay) for (let i = 0, lx = 1e9, ly = 1e9; i < p.a.length; i += 5) {
+    const r = p.a[i + 4]; if (Math.hypot(p.a[i] - lx, p.a[i + 1] - ly) < Math.max(2, r * .5)) continue;
+    lx = p.a[i]; ly = p.a[i + 1]; P.push(...seen(p.L, lx, ly), r * seenScale(p.L));
+  }
+  let best = null;
+  for (const L of doc.layers) if (L.visible && L.text) L.strokes.forEach((st, i) => {
+    if (!st.lt || all.some(p => p.st === st && p.whole && p.L === L) || clay.every(p => p.L === L && letterId(p.st) === st.lt.i)) return;
+    let near = Infinity, over = 0;
+    for (const [x, y, r] of placedPts(L, i)) for (let k = 0; k < P.length; k += 3) { const d = Math.hypot(P[k] - x, P[k + 1] - y) - r - P[k + 2]; if (d < near) near = d; if (d < 0) over++; }
+    if (!isFinite(near) || (!loose && !over)) return;
+    if (!best || over > best.over || (over === best.over && near < best.near)) best = { L, i: st.lt.i, st, ch: st.lt.ch, over, near };
+  });
+  return best && { ...best, from, moved };
+}
+// a letter's strokes: itself, or, for one with a drawn shape, what's on it
+const clayOf = (L, st) => st.lt.own ? L.strokes.filter(o => o.of === st.lt.i && !isMask(o)) : [st];
+function placedPts(L, i) {
+  const k = seenScale(L), out = [];
+  for (const s of clayOf(L, L.strokes[i])) { const p = thinStamps(L, L.strokes.indexOf(s), PIECE); for (let j = 0; j < p.length; j += 4) out.push([...seen(L, p[j], p[j + 1]), p[j + 2] * k]); }
+  return out;
+}
+// an eraser's cut, made in the stamps themselves: a stamp it reaches into draws back to the biggest
+// round that fits beside the cut, so a trimmed edge stays trimmed, and one with no room left goes
+function cutWith(a, e) {
+  const out = [];
+  for (let i = 0; i < a.length; i += 5) {
+    let [x, y, sg, w, r] = a.slice(i, i + 5), gone = false;
+    const r0 = r;
+    for (let n = 0; n < 9 && !gone; n++) {
+      let deep = r * .02, m = -1, far = 0;
+      for (let j = 0; j < e.length; j += 5) { const d = Math.hypot(x - e[j], y - e[j + 1]), over = e[j + 4] + r - d; if (over > deep) { deep = over; m = j; far = d; } }
+      if (m < 0) break;
+      if (far < .001 || deep / 2 > r * .95 || n === 8 && deep > r0 * .15) { gone = true; break; }
+      x += (x - e[m]) / far * deep / 2; y += (y - e[m + 1]) / far * deep / 2; r -= deep / 2;
+    }
+    const k = r / r0;
+    if (!gone && k > .1) out.push(x, y, sg * k, k < 1 && w < 1 ? w / k : w, r);
+  }
+  return out;
+}
+function addToLetter() {
+  const plan = letterPlan();
+  if (!plan) return;
+  const { L: to, i: id, ch } = plan;
+  mutate(() => {
+    const add = [];
+    for (const f of plan.from) {
+      const { L, list, moved, op } = f;
+      if (!list.length) continue;
+      const own = p => L === to && p.whole && !p.st.lt && (!p.st.sym || p.st.sym === 'off');
+      // nothing cut or moved, all in the word's own layer: they only change hands, in their place
+      if (!moved && !(L.ops && L.ops.length) && list.every(p => own(p) || isMask(p.st) && L === to)) {
+        const go = new Set(list.filter(p => own(p) || !letterId(p.st)).map(p => p.st));      // (its cuts go with it)
+        L.strokes = L.strokes.map(s => go.has(s) ? { ...s, of: id } : s);
+        continue;
+      }
+      let out = [];
+      for (const p of list) {
+        if (p.st.erase) { for (const o of out) if (inGroup(o.st.grp, p.st.grp)) { const a = cutWith(o.a, p.a); if (a.length < o.a.length || a.some((v, i) => v !== o.a[i])) { o.a = a; o.cut = true; } } continue; }
+        out.push({ ...p });
+      }
+      for (const o of out) if (o.a.length) add.push(own(o) && !o.cut ? { ...carry(o.st, 0, 0, ...o.d) } : asPiece(L, o.st, o.a, to));
+      // what went leaves its old place: whole strokes for good, the rest by a cut that touches only them
+      const gone = new Set(list.filter(p => p.whole && !p.st.lt).map(p => p.st)), part = list.filter(p => !gone.has(p.st)).map(p => p.st.id);
+      let ops = (L.ops || []).slice();
+      if (op) ops.pop();
+      if (part.length) ops.push(op ? { ...op, del: true } : { at: L.strokes.length, poly: mapPts(sel.poly, (x, y) => onto(L, x, y)), dx: 0, dy: 0, del: true, only: part });
+      L.ops = ops.map(o => ({ ...o, at: o.at - L.strokes.slice(0, o.at).filter(s => gone.has(s)).length })).filter(o => o.at > 0);
+      L.strokes = L.strokes.filter(s => !gone.has(s));
+      dirty.add(L.id);
+      if (L !== to) settleMoves(L);
+    }
+    settleMoves(to);
+    to.strokes = [...to.strokes, ...add.map(s => ({ ...s, of: id }))];
+    dropPref(to, id); dirty.add(to.id);
+    // a layer that gave everything it had goes
+    doc.layers = doc.layers.filter(L => L === to || !plan.from.some(f => f.L === L && f.list.length) || L.strokes.some(s => !isMask(s)) || (L.text && L.text.str));
+    doc.active = to.id; ui.brush = to.brush;
+  });
+  dropSel(); gcTargets(); afterChange();
+  toast(`Added to ${ch}`, { label: 'Undo', fn: undo });
+}
+
+/* Use as. Selected clay becomes how a character is typed: chars = { ch: version }, a version (57-letters) whose letter
+   lays no rope of its own (lt.own) and whose clay is all on it. It's stood on the baseline at the height that character
+   has, and each of its strokes is as thick as the word's rope, whatever size it was drawn at (evenOut). Kept in this
+   browser for every drawing, and in each drawing that uses it by the letters themselves; undo takes it back. */
+const CHARS = 'slip-metal.chars';
+let chars = {};
+try { if (!isLab) chars = Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(CHARS) || '{}') || {}).map(([c, v]) => [c, evenVersion(v)])); } catch (_) {}
+// a drawn character's strokes at the rope's thickness: st.bs is the width most of the stroke has. One that is only a
+// dab has no width along it, so it goes by the others'. Thin places stay thin; a slow stretch swells a little at most;
+// and a pool, where the pen was held, stays as big against the letter as it was drawn (from the rope's own
+// width to half as much again), or making the line thicker would blow it up into a ball. u: px of the drawing to a hundredth of its height
+function evenOut(on, u) {
+  const wide = list => {
+    const r = [];
+    for (const s of list) if (s.shape === 'piece' && !isMask(s)) for (let i = 0; i < s.pts.length; i += 5) if (s.pts[i + 3] > 0) r.push([s.pts[i + 2], s.pts[i + 3]]);
+    r.sort((a, b) => a[0] - b[0]);
+    let left = r.reduce((n, v) => n + v[1], 0) / 2;
+    for (const [w, l] of r) if ((left -= l) <= 0) return w * 2;
+    return 0;
+  };
+  const all = wide(on);
+  return on.map(s => { const w = s.shape === 'piece' && !isMask(s) && (wide([s]) || all); if (!w) return s;
+    const pts = s.pts.slice(), rope = w / 2, k = u || s.bs / 15;
+    for (let i = 0; i < pts.length; i += 5) {
+      if (pts[i + 3]) { pts[i + 2] = Math.min(pts[i + 2], rope * 1.12); continue; }
+      const big = clamp(pts[i + 2] / k / 7.5, 1.08, 1.5), wf = pts[i + 4];
+      pts[i + 2] = r3(Math.min(pts[i + 2] / rope, big) * rope);
+      if (wf > 1) pts[i + 4] = r3(1 + (wf - 1) * clamp((big - 1.1) / 1.5, 0, 1));
+    }
+    return { ...s, pts, bs: w };
+  });
+}
+// drawn characters made before that kept the thickness they were drawn at
+function evenVersion(v) { return v && v.st.lt.own && v.st.lt.own.even !== 2 ? { st: { ...v.st, lt: { ...v.st.lt, own: { ...v.st.lt.own, even: 2 } } }, on: evenOut(v.on, v.st.lt.own.even && v.st.lt.s / 100) } : v; }
+function evenLayer(L) {
+  if (!L.text) return L;
+  const swap = new Map();
+  for (const st of L.strokes) if (st.lt && st.lt.own && st.lt.own.even !== 2) { const on = L.strokes.filter(s => s.of === st.lt.i), v = evenVersion({ st, on }); swap.set(st, v.st); on.forEach((s, i) => swap.set(s, v.on[i])); }
+  const each = (o, f) => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)])), { shapes, pref } = L.text;
+  return { ...L, strokes: L.strokes.map(s => swap.get(s) || s), text: { ...L.text, ...(shapes ? { shapes: each(shapes, v => [].concat(v).map(evenVersion)) } : {}), ...(pref ? { pref: each(pref, evenVersion) } : {}) } };
+}
+function setChars(c) {
+  if (!c || c === chars) return;
+  chars = c;
+  if (isLab) return;
+  try { localStorage.setItem(CHARS, JSON.stringify(c)); } catch (_) { toast('No room to keep that shape for other drawings'); }
+}
+function shapeFrom(ch) {
+  let on = [];
+  const from = sel.layers.map(layerById).filter(L => L && L.visible).map(L => ({ L, list: picked(L).list })).filter(f => f.list.some(p => !isMask(p.st)));
+  const to = { params: { size: 100, merge: 0 } }, b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { L, list } of from) {
+    let out = [];
+    for (const p of list) {      // cuts are made in the clay itself, so they keep their fit when its thickness is evened out
+      if (p.st.erase) { for (const o of out) if (inGroup(o.st.grp, p.st.grp)) o.a = cutWith(o.a, p.a); } else out.push({ ...p });
+    }
+    for (const o of out) if (o.a.length) on.push(asPiece(L, o.st, o.a, to));
+  }
+  for (const s of on) {
+    delete s.grp;
+    s.pts = s.pts.map(r3);
+    if (!isMask(s)) for (let i = 0; i < s.pts.length; i += 5) { const x = s.pts[i], y = s.pts[i + 1]; b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); }      // the line down its middle, as glyphs are measured
+  }
+  if (!on.length) return null;
+  const g = glyphOf(ch), ys = g ? g.paths.flatMap(p => p.Y) : [-100, 0], y0 = Math.min(...ys), y1 = Math.max(...ys), w = Math.max(1, b[2] - b[0]), hh = Math.max(1, b[3] - b[1]);
+  const flat = y1 - y0 < 25, u = flat ? w / Math.max(15, g.maxx - g.minx) : hh / (y1 - y0);      // a dash or a dot goes by its width
+  const y = flat ? (b[1] + b[3]) / 2 - (y0 + y1) / 2 * u : b[3] - y1 * u, half = hh / u / 2;
+  const own = { maxx: w / u, even: 2, y0: flat ? (y0 + y1) / 2 - half : y0, y1: flat ? (y0 + y1) / 2 + half : y1 }, id = uid();
+  on = evenOut(on, u).map(s => ({ ...s, of: id }));
+  return { st: letterStroke({ i: id, ch, x: b[0], y, s: u * 100, own }), on };
+}
+function useAs(ch) {
+  const v = sel.poly && shapeFrom(ch);
+  if (!v) return;
+  let n = 0;
+  mutate(() => {
+    const was = chars[ch];
+    setChars({ ...chars, [ch]: v });
+    // the ones already typed take it too, but not one that was edited by hand
+    for (const L of doc.layers) if (L.text) {
+      const ids = L.strokes.filter(s => s.lt && s.lt.ch === ch && !s.lt.cut).filter(s => { const w = versionOf(L, s); return !w || (was && sameVersion(w, was)); }).map(s => s.lt.i);
+      for (const id of ids) { wearVersion(L, id, v); n++; }
+      if (L.text.pref) { const { [ch]: _, ...pref } = L.text.pref; L.text = { ...L.text, pref }; }
+    }
+  });
+  dropSel(); afterChange();
+  toast(n ? `${ch} is now your drawing` : `Type ${ch} in Letters to use it`, { label: 'Undo', fn: undo });
+}
+function useAsField() {
+  const f = h('input', { type: 'text', class: 'chfield', placeholder: 'A', maxlength: '4', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', 'aria-label': 'Character to use it as' });
+  f.addEventListener('input', e => { const c = !e.isComposing && [...f.value.normalize('NFC').trim()][0]; if (c) { f.blur(); useAs(c); } });
+  f.addEventListener('compositionend', () => f.dispatchEvent(new Event('input')));
+  f.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); f.blur(); } });
+  return h('label', { class: 'cbtn act', title: 'Makes the selection your own letter, number or symbol: type the character here, and Letters uses this shape for it' }, 'Use as', f);
+}
+/* ════════════════════════════════════════════════════════════════════
+   stickerbook: stamps, and the letters kept for every drawing
+   ════════════════════════════════════════════════════════════════════ */
+/* Select's "Stamp" keeps the selected clay as a stamp: { id, w, h, thumb, parts: [{ brush, params, seed, strokes }] }, one
+   part for each layer it came from, bottom to top, its clay as pieces (58-letter-pieces) about the middle of the whole.
+   The Stamp tool presses it down where you click, turned with Q and E.
+   What an eraser, Flatten or Roll did to the clay goes along as pieces of its own, so a trimmed edge is exactly the drawn
+   one. Those must work on this stamp only, so everything pressed at once shares a group (st.grp, 27-piles).
+   The book is one record in this browser (DB 'docs', beside the drawings but in no list), so it's there in every drawing.
+   letters holds the pulled and drawn-on versions of characters: { ch: [version] }, by: the letter each was made on. */
+const BOOK = 'stickerbook', TURN = 15, TURN_FINE = .5;
+let book = { stamps: [], letters: {} }, booking = Promise.resolve(), bookings = 0;
+const stm = { item: null, a: 0, k: 100, at: null, shown: true, down: null, g: null, t: 0, scroll: 0 };      // a: degrees clockwise, k: size in %, g: the ghost as last drawn
+const readBook = async () => { const r = await DB.get('docs', BOOK); return { stamps: (r && r.stamps) || [], letters: (r && r.letters) || {} }; };
+async function loadBook() {
+  if (isLab || !DB.ok) return;
+  try { await booking; book = await readBook(); fillStrip(); } catch (e) { console.error(e); }
+}
+// changed here at once, then on disk from what's there by then: another window may have added to it
+function editBook(fn) {
+  const next = fn(book);
+  if (next === book) return;
+  book = next; fillStrip();
+  if (isLab || !DB.ok) return;
+  const n = ++bookings;
+  booking = booking.then(async () => {
+    const now = fn(await readBook());
+    await DB.put('docs', { id: BOOK, ...now });
+    if (n === bookings) { book = now; fillStrip(); }
+  }).catch(e => { console.error(e); toast("Couldn't save the stamp"); });
+}
+
+/* Letters. Every edited letter of the drawing is kept as it's saved. One still being worked on replaces what was kept
+   of it a moment ago, so the book gets finished shapes and not each pull on the way. */
+function keepLetters() {
+  const here = new Set(), found = [];
+  for (const L of doc.layers) if (L.text) {
+    for (const st of L.strokes) if (st.lt && !st.lt.cut) { here.add(st.lt.i); const v = versionOf(L, st); if (v) found.push(v); }
+    for (const ch of Object.keys(L.text.shapes || {})) found.push(...savedShapes(L.text, ch));
+  }
+  if (!here.size) return;
+  const mine = chars;
+  editBook(b => {
+    let letters = b.letters;
+    const set = (ch, list) => { const { [ch]: _, ...rest } = letters; letters = list.length ? { ...rest, [ch]: list } : rest; };
+    for (const [ch, list] of Object.entries(b.letters)) { const left = list.filter(o => !here.has(o.by) || found.some(v => v.st.lt.ch === ch && sameVersion(o, v))); if (left.length < list.length) set(ch, left); }
+    for (const v of found) {
+      const ch = v.st.lt.ch, had = letters[ch] || [];
+      if (!(mine[ch] && sameVersion(mine[ch], v)) && !had.some(o => sameVersion(o, v))) set(ch, [...had, { st: v.st, on: v.on, by: v.st.lt.i }]);
+    }
+    return letters === b.letters ? b : { ...b, letters };
+  });
+}
+const keptOf = ch => book.letters[ch] || [];
+// versions deleted in Letters, in order: an undo step knows how many had been (snapshot), and puts the later ones back
+const bin = []; let binned = 0;
+const outOfBook = v => editBook(b => { const ch = v.st.lt.ch, list = b.letters[ch] || [], left = list.filter(o => !sameVersion(o, v)); return left.length < list.length ? { ...b, letters: { ...b.letters, [ch]: left } } : b; });
+const intoBook = v => editBook(b => { const ch = v.st.lt.ch, list = b.letters[ch] || []; return list.some(o => sameVersion(o, v)) ? b : { ...b, letters: { ...b.letters, [ch]: [...list, v] } }; });
+function dropKept(v) {
+  const o = keptOf(v.st.lt.ch).find(o => sameVersion(o, v));
+  if (!o) return;
+  bin.length = binned; bin.push(o); binned++; outOfBook(o);
+}
+function setBin(n) { while (binned > n) intoBook(bin[--binned]); while (binned < n && binned < bin.length) outOfBook(bin[binned++]); }
+
+/* Making one. centred: parts about the middle of their clay, with the size of the whole. */
+function centred(parts) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of parts) for (const s of p.strokes) if (!isMask(s)) for (let i = 0; i < s.pts.length; i += 5) {
+    const x = s.pts[i], y = s.pts[i + 1], r = s.pts[i + 2]; b[0] = Math.min(b[0], x - r); b[1] = Math.min(b[1], y - r); b[2] = Math.max(b[2], x + r); b[3] = Math.max(b[3], y + r);
+  }
+  const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+  for (const p of parts) p.strokes = p.strokes.map(s => ({ ...s, pts: s.pts.map((v, i) => r3(i % 5 === 0 ? v - cx : i % 5 === 1 ? v - cy : v)) }));
+  return { id: uid(), w: b[2] - b[0], h: b[3] - b[1], parts };
+}
+function stampFrom() {
+  const parts = [];
+  for (const L of doc.layers) if (L.visible && sel.layers.includes(L.id)) {
+    const { list } = picked(L, 2.6);
+    if (!list.some(p => !isMask(p.st))) continue;
+    const params = { ...L.params, size: L.params.size * seenScale(L) };
+    parts.push({ brush: L.brush, params, seed: L.seed, strokes: list.map(p => asPiece(L, p.st, p.a, { params })) });
+  }
+  return parts.length ? centred(parts) : null;
+}
+// a kept letter as a stamp, in the material and size of the brush you're on
+function letterStamp(v) {
+  const brush = ui.brush, params = { ...lastParams[brush] }, { mv, own, ch } = v.st.lt;
+  const st = letterStroke({ i: uid(), ch, x: 0, y: 0, s: params.size / .15, ...(mv ? { mv } : {}), ...(own ? { own } : {}) }), L = { brush, params, strokes: [st, ...wearOn(v, st)] }, out = [];
+  for (const s of L.strokes) { PIECE.reset(); strokeStamps(s, params, PIECE, doc.w, doc.h, .05); if (PIECE.n) out.push(asPiece(L, s, PIECE.a.slice(0, PIECE.n), { params })); }
+  return out.length ? centred([{ brush, params, seed: 1, strokes: out }]) : null;
+}
+function takeStamp() {
+  const s = sel.poly && stampFrom();
+  if (!s) return;
+  s.thumb = drawStamp(s, 0, 1, 88 / Math.max(s.w, s.h)).cv.toDataURL('image/png');
+  editBook(b => b.stamps.some(o => o.id === s.id) ? b : { ...b, stamps: [s, ...b.stamps] });
+  inHand({ id: s.id }); setTool('stamp');
+  toast('Kept in your stamps');
+}
+
+// a stamp turned by deg and f times its size, its middle at (x, y): each part as { brush, params, seed, strokes }
+function laidOut(s, deg, f, x, y) {
+  const c = Math.cos(deg * Math.PI / 180) * f, n = Math.sin(deg * Math.PI / 180) * f, g = uid();
+  return s.parts.map(p => ({ ...p, params: { ...p.params, size: p.params.size * f }, strokes: p.strokes.map(t => {
+    const pts = t.pts.slice();
+    for (let i = 0; i < pts.length; i += 5) { const u = pts[i], v = pts[i + 1]; pts[i] = x + u * c - v * n; pts[i + 1] = y + u * n + v * c; pts[i + 2] *= f; pts[i + 3] *= f; }
+    return { ...t, id: uid(), pts, bs: t.bs * f, ...(t.size ? { size: t.size * f } : {}), grp: g + (t.grp ? '/' + t.grp : '') };
+  }) }));
+}
+// drawn by itself at S px to a doc px, on nothing
+function drawStamp(s, deg, f, S) {
+  const ls = laidOut(s, deg, f, 0, 0), a = deg * Math.PI / 180, c = Math.abs(Math.cos(a)), n = Math.abs(Math.sin(a));
+  const pad = Math.max(...ls.map(p => (p.params.size * .24 + 3) * p.params.vol * 1.6)) + 4, w = (s.w * c + s.h * n) * f + pad * 2, hh = (s.w * n + s.h * c) * f + pad * 2, was = doc;
+  doc = { ...was, refs: [], active: null, layers: ls.map((p, i) => ({ ...p, id: 'stamp' + i, name: '', visible: true, ops: [] })) };
+  try { return { cv: renderCanvas(S, true, false, { x: -w / 2, y: -hh / 2, w, h: hh }, true).cv, w, h: hh }; } finally { doc = was; request(); }
+}
+
+/* What's in hand: a stamp ({ id }) or a kept letter ({ v }). */
+function inHand(it) { stm.item = it; stm.a = 0; stm.k = 100; stm.g = null; stm.made = null; markStrip(); }
+function stampNow() {
+  const it = stm.item;
+  if (!it) return null;
+  if (it.id) return book.stamps.find(s => s.id === it.id) || null;
+  const key = JSON.stringify([ui.brush, lastParams[ui.brush]]);
+  if (!stm.made || stm.made.key !== key) { stm.made = { key, s: letterStamp(it.v) }; stm.g = null; }
+  return stm.made.s;
+}
+/* The ghost: the stamp under the pointer, as it will land. A turn shows at once by turning the picture, then it's drawn
+   again a moment later so the light falls the right way for its new angle. */
+const ghost = $('#ghost'), GHOST_WAIT = 170;
+function drawGhost() {
+  clearTimeout(stm.t); stm.t = 0;
+  const s = stampNow();
+  if (!s) { stm.g = null; ghost.classList.remove('on'); return; }
+  const f = stm.k / 100, px = Math.max(s.w, s.h) * f * 1.3 + 40, S = Math.min((devicePixelRatio || 1) / docPerPx(), 1400 / px);
+  const { cv, w, h: hh } = drawStamp(s, stm.a, f, S);
+  stm.g = { a: stm.a, k: stm.k, w, h: hh, per: docPerPx() };
+  ghost.style.transition = 'none'; ghost.replaceChildren(cv); placeGhost(); ghost.offsetWidth; ghost.style.transition = '';
+}
+function placeGhost() {
+  const g = stm.g, d = docPerPx(), f = stm.k / g.k, cv = ghost.firstChild;
+  ghost.style.translate = `${stm.at ? stm.at[0] : 0}px ${stm.at ? stm.at[1] : 0}px`;
+  ghost.style.rotate = `${view.r + (stm.a - g.a) * Math.PI / 180}rad`;
+  cv.style.width = g.w * f / d + 'px'; cv.style.height = g.h * f / d + 'px';
+}
+function ghostAt() {
+  const on = ui.tool === 'stamp' && !!stm.at && stm.shown && !panDrag && !spaceDown && !gesture && !!stampNow();
+  if (on) {
+    if (!stm.g) drawGhost(); else placeGhost();
+    const r = stm.g.per / docPerPx();
+    if (!stm.t && (r > 1.4 || r < .6)) stm.t = setTimeout(drawGhost, GHOST_WAIT);
+  }
+  ghost.classList.toggle('on', on); board.classList.toggle('nocursor', on);
+}
+function changeStamp(next) {
+  Object.assign(stm, next); stm.shown = true;
+  // past half a turn it goes on round the same way: only the number wraps
+  if (stm.a > 180 || stm.a <= -180) { const t = stm.a > 180 ? -360 : 360; stm.a += t; if (stm.g) { stm.g.a += t; } }
+  ghostAt(); refreshControls();
+  clearTimeout(stm.t); stm.t = 0;
+  if (stm.g) stm.t = setTimeout(() => { stm.t = 0; if (ui.tool === 'stamp') drawGhost(); }, GHOST_WAIT);
+}
+const turnStamp = d => changeStamp({ a: stm.a + d });
+const sizeStamp = f => changeStamp({ k: clamp(Math.round(stm.k * f), 20, 400) });
+
+/* Pressing it down. A mouse stamps as it's pressed; a finger or the Pencil shows it while down and stamps on lifting. */
+function stampHover(e) {
+  const p = [e.clientX, e.clientY];
+  if (!stm.shown && stm.at && Math.hypot(p[0] - stm.at[0], p[1] - stm.at[1]) < 4) return;      // just pressed: out of the way until you move
+  stm.at = p; stm.shown = true; ghostAt();
+}
+function stampDown(e) {
+  if (!stampNow()) { toast(book.stamps.length ? 'Pick a stamp first' : 'Select something first, then press Stamp'); return; }
+  stm.at = [e.clientX, e.clientY]; stm.shown = true;
+  if (e.pointerType === 'mouse') { pressStamp(); return; }
+  stm.down = e.pointerId; ghostAt();
+}
+function stampUp(e) {
+  stm.down = null;
+  if (e.type === 'pointercancel') { stm.at = null; ghostAt(); return; }
+  stm.at = [e.clientX, e.clientY]; pressStamp();
+}
+function stampCancel() { if (stm.down === null) return; stm.down = null; stm.at = null; ghostAt(); }
+function stampOff() { clearTimeout(stm.t); stm.t = 0; stm.down = null; stm.at = null; ghost.classList.remove('on'); board.classList.remove('nocursor'); }
+
+/* Where it goes: into layers of stamps that already have its look, so a page of stickers isn't a page of layers, as
+   long as nothing lying higher is in the way; otherwise onto new layers on top. Never into a layer you drew: picking
+   another colour or material for that would change the stamps with it. */
+const onlyStamps = L => L.strokes.some(s => s.grp) && L.strokes.every(s => s.grp || isMask(s));
+const LOOK = P => Object.keys(P).filter(k => k !== 'preset' && (k === 'merge' || !GEOM.has(k)));
+function takesPart(L, p) {
+  if (!L.visible || L.place || L.text || L.brush !== p.brush || !onlyStamps(L)) return false;
+  return Math.abs(L.params.size / p.params.size - 1) < .02 && LOOK({ ...L.params, ...p.params }).every(k => L.params[k] === p.params[k]);
+}
+function underSomething(i, p) {
+  const box = [Infinity, Infinity, -Infinity, -Infinity], pad = p.params.size * .4;
+  for (const s of p.strokes) for (let k = 0; k < s.pts.length; k += 5) { const x = s.pts[k], y = s.pts[k + 1], r = s.pts[k + 2] + pad; box[0] = Math.min(box[0], x - r); box[1] = Math.min(box[1], y - r); box[2] = Math.max(box[2], x + r); box[3] = Math.max(box[3], y + r); }
+  if (doc.refs.some(r => r.pic && r.visible && r.z > i && r.x < box[2] && r.x + r.w > box[0] && r.y < box[3] && r.y + r.h > box[1])) return true;
+  return doc.layers.some((L, j) => {
+    if (j <= i || !L.visible || !L.strokes.length) return false;
+    if (L.place) return true;
+    return p.strokes.some(s => { if (isMask(s)) return false; for (let k = 0; k < s.pts.length; k += 5) if (strokeAt(L, s.pts[k], s.pts[k + 1], s.pts[k + 2] + pad) >= 0) return true; return false; });
+  });
+}
+function homesFor(parts) {
+  const out = [];
+  let top = doc.layers.length;
+  for (let j = parts.length - 1; j >= 0; j--) {
+    let i = top - 1;
+    while (i >= 0 && !takesPart(doc.layers[i], parts[j])) i--;
+    if (i < 0 || underSomething(i, parts[j])) return null;
+    out[j] = doc.layers[i]; top = i;
+  }
+  return out;
+}
+function pressStamp() {
+  const s = stampNow();
+  if (!s || drawing) return;
+  const parts = laidOut(s, stm.a, stm.k / 100, ...screenToDoc(...stm.at)), homes = homesFor(parts);
+  mutate(() => parts.forEach((p, j) => {
+    // (its thickness follows the layer's Size from here on)
+    if (homes) {
+      const L = homes[j], n = viewsOf(L).length, clean = !dirty.has(L.id);
+      L.strokes.push(...p.strokes.map(t => isMask(t) ? t : { ...t, bs: L.params.size }));
+      if (clean) for (const V of viewsOf(L).slice(n)) dirty.add(V.id); else dirty.add(L.id);
+      for (const V of viewsOf(L)) fieldOf(V);
+      return;
+    }
+    const L = newLayer(p.brush, p.params);
+    L.seed = p.seed; L.strokes = p.strokes; doc.layers.push(L); dirty.add(L.id);
+    if (!activeLayer()) { doc.active = L.id; ui.brush = L.brush; }
+  }));
+  stm.shown = false; ghostAt();
+  $('#empty').classList.add('off');
+  renderLayers(); request();
+}
+
+/* The book in the bar: your stamps, newest first, then your letters. */
+const strip = h('div', { class: 'stbook', role: 'group', 'aria-label': 'Stamps' });
+strip.addEventListener('scroll', () => { if (strip.isConnected) stm.scroll = strip.scrollLeft; });
+const lettersKept = () => [...new Set([...Object.keys(chars), ...Object.keys(book.letters)])].sort().flatMap(ch => {
+  const all = [...(chars[ch] ? [chars[ch]] : []), ...keptOf(ch)];
+  return all.filter((v, i) => !all.slice(0, i).some(o => sameVersion(o, v)));
+});
+const isHeld = it => !!stm.item && (it.id ? it.id === stm.item.id : !!stm.item.v && it.v.st.lt.ch === stm.item.v.st.lt.ch && sameVersion(it.v, stm.item.v));
+function fillStrip() {
+  if (ui.tool !== 'stamp') return;
+  const cell = (it, title, pic, x) => { const b = h('button', { type: 'button', class: 'st', title, 'aria-label': title, 'aria-pressed': String(isHeld(it)), onclick: () => { if (isHeld(it)) return; inHand(it); refreshControls(); } }, ...pic); b._it = it; return h('span', { class: 'v' }, b, x); };
+  const stamps = book.stamps.map((s, i) => cell({ id: s.id }, `Stamp ${book.stamps.length - i}`, [h('img', { src: s.thumb, alt: '', draggable: 'false' })],
+    h('button', { type: 'button', class: 'x', title: 'Delete this stamp', 'aria-label': 'Delete this stamp', html: '<svg viewBox="0 0 8 8" aria-hidden="true"><path stroke-width="1.3" d="M1.5 1.5l5 5M6.5 1.5l-5 5"/></svg>', onclick: () => deleteStamp(s) })));
+  const letters = lettersKept().map(v => { const c = cell({ v }, `Your ${v.st.lt.ch}, in the brush you're on`, [], null); c.firstChild.innerHTML = versionThumb(v.st.lt.ch, v); return c; });
+  strip.replaceChildren(...stamps, ...(stamps.length && letters.length ? [h('span', { class: 'csep' })] : []), ...letters);
+  if (!!strip.childElementCount !== strip.isConnected) renderCtx(false);
+  strip.scrollLeft = stm.scroll;
+}
+function markStrip() { $$('.st', strip).forEach(b => b.setAttribute('aria-pressed', String(isHeld(b._it)))); }
+function deleteStamp(s) {
+  const i = book.stamps.findIndex(o => o.id === s.id);
+  editBook(b => ({ ...b, stamps: b.stamps.filter(o => o.id !== s.id) }));
+  if (stm.item && stm.item.id === s.id) { const n = book.stamps[Math.min(i, book.stamps.length - 1)]; inHand(n ? { id: n.id } : null); }
+  toast('Stamp deleted', { label: 'Undo', fn: () => { editBook(b => b.stamps.some(o => o.id === s.id) ? b : { ...b, stamps: [...b.stamps.slice(0, i), s, ...b.stamps.slice(i)] }); inHand({ id: s.id }); } });
+}
+function stampOn() {
+  if (!stampNow()) { const v = !book.stamps.length && lettersKept()[0]; inHand(book.stamps.length ? { id: book.stamps[0].id } : v ? { v } : null); }
+}
+function stampCtx() {
+  if (!book.stamps.length && !lettersKept().length) return [h('span', { class: 'chint' }, 'No stamps yet. Select something, then press Stamp'), h('button', { type: 'button', class: 'cbtn', onclick: () => setTool('lasso') }, 'Select')];
+  requestAnimationFrame(() => { strip.scrollLeft = stm.scroll; });
+  return [strip, h('span', { class: 'csep' }),
+    slider({ label: 'Size', cls: 'axis', min: 20, max: 400, step: 1, suf: '%', hist: false, get: () => stm.k, set: v => changeStamp({ k: v }) }),
+    slider({ label: 'Angle', min: -180, max: 180, step: TURN_FINE, hist: false, fmt: v => +v.toFixed(1) + '°', title: 'Q and E turn it 15°, with ⇧ half a degree', get: () => stm.a, set: v => changeStamp({ a: v }) }),
+    isTouchUI ? null : h('span', { class: 'chint keys', html: '<kbd>Q</kbd> <kbd>E</kbd> turn' })];
+}
+/* ════════════════════════════════════════════════════════════════════
    UI
    ════════════════════════════════════════════════════════════════════ */
 /* v2 layout. The dock (bottom centre) holds the tools in the order you reach for them; the context bar right
@@ -5208,7 +5916,7 @@ function updatePill() {
   const th = $('.thumb', tools);
   th.style.opacity = cur ? '' : '0';
   if (cur && cur.offsetWidth) placeThumb(th, cur);
-  board.classList.toggle('lasso', ui.tool === 'lasso');
+  board.classList.toggle('lasso', ui.tool === 'lasso'); board.classList.toggle('poly', !!ui.selPoly);
   updateBalls();
   if (ui.tool === 'lasso' && ctxEl._key !== ctxKey()) renderCtx(false);
 }
@@ -5220,22 +5928,27 @@ function placeThumb(th, target) {
   th.style.transform = `translateX(${target.offsetLeft - (th.offsetParent === target.offsetParent ? 0 : 0)}px)`;
   if (first) { th.offsetWidth; th.style.transition = ''; th._placed = true; }
 }
-$$('#tools button').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$$('#tools button').forEach(b => b.onclick = () => b.dataset.tool === 'view' ? toggle3D() : setTool(b.dataset.tool));
 $('#undo').onclick = undo;
 $('#redo').onclick = redo;
 
+// 3D again leaves it, for the material you were on
+const toggle3D = () => setTool(ui.tool === 'view' ? (activeLayer() || ui).brush : 'view');
 function setTool(t) {
   if (ui.ref) { ui.ref = null; refCancel(); drawRefFrame(); }
   if (t !== 'lasso') dropSel();
-  if (t !== 'join') joinClear();
+  if (ui.tool === 'stamp' && t !== 'stamp') stampOff();
   if (ui.tool === 'letters' && t !== 'letters') lettersOff();
   if (t === 'letters') { exit3D(); ui.tool = t; lettersOn(); return; }
   if (t === 'view') { ui.tool = 'view'; enter3D(); afterChange(); return; }
   exit3D();
-  if (t === 'lasso' || t === 'erase' || t === 'join' || MODS[t]) { ui.tool = t; afterChange(); return; }
+  if (t === 'stamp') { ui.tool = t; stampOn(); fillStrip(); afterChange(); loadBook().then(() => { if (ui.tool === 'stamp' && !stm.item) stampOn(); }); return; }
+  if (t === 'lasso' || t === 'erase' || MODS[t]) { ui.tool = t; afterChange(); return; }
   // the dock's materials are what the layer you're on is made of: picking one turns it (a new layer is the
   // Layers tab's New layer)
-  const L = activeLayer();
+  let L = activeLayer();
+  // (not a layer of stamps: they keep their look, and what you draw next gets its own layer)
+  if (L && onlyStamps(L)) { doc.active = null; L = null; }
   if (L && L.brush !== t && L.strokes.length) { ui.tool = t; turnLayer(L, t); return; }
   ui.tool = t; ui.brush = t;
   if (L && L.brush !== t) { mutate(() => { L.brush = t; L.params = { ...lastParams[t] }; L.name = newLayer(t).name; }); dirty.add(L.id); }
@@ -5288,7 +6001,7 @@ function slider(o) {
   const row = h('div', { class: 'ctrl' + (o.cls ? ' ' + o.cls : ''), title: o.title || null }, h('span', null, o.label), b, inp);
   const upd = () => {
     const v = o.get();
-    inp.value = v; b.textContent = fmtNum(v, o.step, o.suf);
+    inp.value = v; b.textContent = o.fmt ? o.fmt(v) : fmtNum(v, o.step, o.suf);
     row.style.setProperty('--fill', clamp((v - o.min) / (o.max - o.min), 0, 1) * 100 + '%');
   };
   const setX = cx => {
@@ -5396,7 +6109,7 @@ const SYM_ICONS = {
   xy: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18" stroke-dasharray="2 2.5"/><circle cx="7.5" cy="7.5" r="1.3"/><circle cx="16.5" cy="7.5" r="1.3"/><circle cx="7.5" cy="16.5" r="1.3"/><circle cx="16.5" cy="16.5" r="1.3"/></svg>',
   r6: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.2"/><path d="M12 4v4M12 16v4M5.1 8l3.4 2M15.5 14l3.4 2M5.1 16l3.4-2M15.5 10l3.4-2"/></svg>',
 };
-const KEYS_HINT = '<kbd>B</kbd> next clay or stone · <kbd>F</kbd> flatten · <kbd>R</kbd> roll · <kbd>E</kbd> erase · <kbd>L</kbd> select · <kbd>A</kbd> letters · <kbd>3</kbd> 3D · <kbd>[</kbd> <kbd>]</kbd> size · hold <kbd>⇧</kbd> for a clean line, arc or circle · <kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo · hold <kbd>Space</kbd> to pan · <kbd>⌘</kbd>+scroll to zoom · <kbd>T</kbd> turn the board · <kbd>S</kbd> inspector';
+const KEYS_HINT = '<kbd>B</kbd> next clay or stone · <kbd>F</kbd> flatten · <kbd>R</kbd> roll · <kbd>E</kbd> erase · <kbd>L</kbd> select · <kbd>A</kbd> letters · <kbd>P</kbd> stamp · <kbd>3</kbd> 3D · <kbd>[</kbd> <kbd>]</kbd> size · hold <kbd>⇧</kbd> for a clean line, arc or circle · <kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo · hold <kbd>Space</kbd> to pan · <kbd>⌘</kbd>+scroll to zoom · <kbd>T</kbd> turn the board · <kbd>S</kbd> inspector';
 
 // a brush's presets as balls of the material, the one in use ringed; a picked one sets the active layer
 function presetBalls(brush, L) {
@@ -5408,15 +6121,16 @@ function presetBalls(brush, L) {
   return box;
 }
 function applyPreset(brush, pr) {
-  const L = activeLayer();
-  if (!L) return;
-  mutate(() => { const { name, ...vals } = pr; Object.assign(L.params, vals, { preset: name }); Object.assign(lastParams[brush], vals, { preset: name }); });
+  const L = activeLayer(), { name, ...vals } = pr;
+  if (ui.ref) selectRef(null);                                      // you picked something to draw with: the picture's frame lets go
+  Object.assign(lastParams[brush], vals, { preset: name });         // with no layer yet, what the first stroke's will be made of
+  if (L) mutate(() => Object.assign(L.params, vals, { preset: name })); else save();
   request(); renderPanel(); updateBalls();
 }
 
 /* The context bar: what the chosen tool needs next, right above the dock. Rebuilt on every panel render; it
    only animates (a short fade and width glide) when the tool itself changed by pointer, never on a key press. */
-const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly].join('|');
+const ctxKey = () => [ui.tool, ui.brush, doc.active, !!sel.poly, sel.to ? sel.to.L.id + sel.to.i : '', corners ? Math.min(3, corners.pts.length / 2) : 0].join('|');
 function layerChip(prefix) {
   const L = activeLayer();
   if (!L) return null;
@@ -5426,11 +6140,12 @@ function layerChip(prefix) {
 function renderCtx(anim) {
   const L = activeLayer(), t = ui.tool, items = [];
   if (t === 'view') {
-    const hands = seg(HANDS, () => three.hand, v => { three.hand = v; board.classList.toggle('pieces', v !== 'turn'); renderCtx(false); request(); });
+    const hands = seg(HANDS, () => three.hand, v => { three.hand = v; renderCtx(false); request(); });
     if (three.hand !== 'turn') items.push(hands,
-      ...(L ? [['X', 'x', SLIDE_MAX, 1, 'Left or right'], ['Y', 'y', SLIDE_MAX, -1, 'Down or up'], ['Z', 'z', PLACE_MAX, 1, 'Behind the drawing or in front of it']].map(([label, k, max, s, title]) =>
+      ...(L && three.hand === 'move' ? [['X', 'x', SLIDE_MAX, 1, 'Left or right'], ['Y', 'y', SLIDE_MAX, -1, 'Down or up'], ['Z', 'z', PLACE_MAX, 1, 'Behind the drawing or in front of it']].map(([label, k, max, s, title]) =>
         slider({ label, cls: 'axis', min: -max, max, step: 5, title, get: () => Math.round(((L.place && L.place[k]) || 0) * s) + 0, set: v => { setPlace(L, { ...(L.place || newPlace(L)), [k]: v * s }); request(); } })) : []),
-      L && L.place ? h('button', { type: 'button', class: 'cbtn', title: 'Puts this layer back where it was drawn', onclick: () => layFlat(L) }, 'Put back') : null,
+      three.hand === 'tilt' ? (doc.layers.some(isTilted) ? h('button', { type: 'button', class: 'cbtn', title: 'Levels every piece. Leaving 3D does it too', onclick: levelAll }, 'Level') : h('span', { class: 'chint' }, 'Drag a piece to tilt it'))
+      : L && L.place ? h('button', { type: 'button', class: 'cbtn', title: 'Puts this layer back where it was drawn', onclick: () => layFlat(L) }, 'Put back') : null,
       h('span', { class: 'csep' }), layerChip());
     else items.push(hands, h('span', { class: 'csep' }),
       reduceMotion ? null : seg([['steady', 'Steady', 'The same speed all the way round'], ['ease', 'Ease', 'Slow while it faces you, quick past the sides']], () => ui.spinEase ? 'ease' : 'steady', v => { ui.spinEase = v === 'ease'; request(); save(); }),
@@ -5440,15 +6155,20 @@ function renderCtx(anim) {
       h('button', { type: 'button', class: 'cbtn', title: 'Keeps the colours, for Blender or any 3D viewer', onclick: () => exportModel('glb') }, 'GLB'));
   } else if (t === 'lasso') {
     const s = seg([['all', 'All layers'], ['layer', 'This layer']], () => ui.selAll ? 'all' : 'layer', v => { ui.selAll = v === 'all'; dropSel(); save(); });
-    items.push(s);
-    if (sel.poly) items.push(h('button', { type: 'button', class: 'cbtn', title: 'Delete the selection (⌫)', onclick: () => deleteSel(),
+    items.push(seg([['lasso', 'Lasso', 'Draw round it'], ['poly', 'Polygon', 'Click corner to corner round it']], () => ui.selPoly ? 'poly' : 'lasso', v => { ui.selPoly = v === 'poly'; dropSel(); renderCtx(false); save(); }), s);
+    if (sel.poly && sel.to) {
+      const show = on => () => board.classList.toggle('goal', on);
+      items.push(h('button', { type: 'button', class: 'cbtn act', title: 'Makes it part of that letter: it moves, grows and is kept with it', onclick: addToLetter, onpointerenter: show(true), onpointerleave: show(false), onfocus: show(true), onblur: show(false) }, `Add to ${sel.to.ch}`));
+    }
+    if (sel.poly) items.push(h('button', { type: 'button', class: 'cbtn act', title: 'Keeps the selection as a stamp, to press down again anywhere, in any drawing', onclick: takeStamp }, 'Stamp'), useAsField(), h('button', { type: 'button', class: 'cbtn act', title: 'Delete the selection (⌫)', onclick: () => deleteSel(),
       html: '<svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>Delete' }));
+    else if (corners && corners.pts.length >= 6) items.push(h('button', { type: 'button', class: 'cbtn act', title: 'Closes the shape (Enter, or click the first corner)', onclick: closeCorners }, 'Close'));
+    else if (ui.selPoly) items.push(h('span', { class: 'chint' }, isTouchUI ? 'Tap corner to corner' : 'Click corner to corner'));
     else items.push(h('span', { class: 'chint' }, isTouchUI ? 'Circle to select · tap for everything' : 'Circle to select · click for everything'));
+  } else if (t === 'stamp') {
+    items.push(...stampCtx());
   } else if (t === 'letters') {
     items.push(...lettersCtx());
-  } else if (t === 'join') {
-    items.push(h('span', { class: 'chint' }, isTouchUI ? 'Tap a stroke to unmerge it, or merge it back' : 'Point at a stroke · click to unmerge it, or merge it back'),
-      h('span', { class: 'csep' }), layerChip());
   } else if (t === 'erase') {
     items.push(slider({ label: 'Size', min: 4, max: 240, step: 1, hist: false, get: () => ui.eraser, set: v => { ui.eraser = v; save(); } }),
       h('span', { class: 'csep' }), layerChip('Cuts'));
@@ -5465,7 +6185,7 @@ function renderCtx(anim) {
     const sw = h('label', { class: 'swatch', title: 'Any colour' }, ci);
     const colKey = brush === 'metal' ? 'c1' : 'color';
     sw.style.background = P[colKey]; ci.value = String(P[colKey]).toLowerCase();
-    ci.addEventListener('input', () => { if (!L) return; beginEdit(); setParam(L, colKey, ci.value.toUpperCase()); sw.style.background = ci.value; updateBalls(); refreshControls(); });
+    ci.addEventListener('input', () => { const v = ci.value.toUpperCase(); if (L) { beginEdit(); setParam(L, colKey, v); } else { lastParams[brush][colKey] = v; save(); } sw.style.background = ci.value; updateBalls(); refreshControls(); });
     ci.addEventListener('change', endEdit); ci.addEventListener('blur', endEdit);
     const how = seg([['merge', 'Merge', 'Fuses into what it touches'], ['stack', 'Stack', 'Lies on top as its own piece']], () => ui.stack ? 'stack' : 'merge',
       v => { ui.stack = v === 'stack'; save(); });
@@ -5505,8 +6225,8 @@ function renderPanel() {
   // Brush: the active layer's material first (what you came to tune), how the stroke behaves folded below
   const bp = pane('brush'); bp.replaceChildren();
   if (ui.tool === 'view') bp.append(group('view', '3D view', [hint(isTouchUI
-    ? 'It turns on its own; drag to turn it yourself, all the way round. Pinch to zoom, two fingers to move it. Fit returns to the starting angle. Move and Tilt hold it still and take hold of one layer at a time.'
-    : 'It turns on its own; drag or scroll to turn it yourself · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. <b>Move</b> and <b>Tilt</b> hold it still and take hold of one layer at a time.')]));
+    ? 'Drag a layer to tilt it, or drag beside it to turn the whole drawing, all the way round. Pinch to zoom, two fingers to move the view. Fit returns to the starting angle. A tilt is only for looking: leaving 3D levels it. Move slides a layer, and Turntable turns the drawing on its own.'
+    : 'Drag a layer to tilt it; drag beside it, or scroll, to turn the whole drawing · right-drag or <kbd>Space</kbd>-drag to move · <kbd>⌘</kbd>+scroll to zoom · <kbd>0</kbd> starting angle. A tilt is only for looking: leaving 3D levels it. <b>Move</b> slides a layer, and <b>Turntable</b> turns the drawing on its own.')]));
   bp.append(h('div', { class: 'mhead' }, h('span', { class: 'ball', style: `background:${ballCss(L || { brush, params: P })}` }),
     h('div', { class: 't' }, h('b', null, P.preset || NAMES[brush]), h('small', null, `${NAMES[brush]}${L ? ' · ' + L.name : ''}`))));
   let finish;
@@ -5553,8 +6273,9 @@ function renderPanel() {
   lp.append(h('div', { class: 'layers', id: 'layers' }),
     h('div', { class: 'btnrow', style: 'margin-top:6px' },
       h('button', { type: 'button', class: 'btn primary', onclick: () => { mutate(() => { const nl = newLayer(ui.brush); doc.layers.push(nl); doc.active = nl.id; }); if (!brushTool()) ui.tool = ui.brush; afterChange(); } }, 'New layer'),
-      h('button', { type: 'button', class: 'btn', onclick: pickRef }, 'Add reference')),
-    hint('Tap a name twice to rename it. Swipe a row to duplicate it. A reference is a picture to draw from: only you see it, never an export.'),
+      h('button', { type: 'button', class: 'btn', title: 'Part of the drawing, and of its exports', onclick: () => $('#file').click() }, 'Image'),
+      h('button', { type: 'button', class: 'btn', title: 'A picture to draw from, which only you see', onclick: pickRef }, 'Reference')),
+    hint('Tap a name twice to rename it. Swipe a row to duplicate it. An image is part of the drawing; a reference is only for you to draw from, never in an export. Tap either to move or resize it.'),
     group('clear', 'Clear', [h('div', { class: 'btnrow' },
       h('button', { type: 'button', class: 'btn quiet', onclick: clearLayer }, 'Clear layer'),
       h('button', { type: 'button', class: 'btn quiet', onclick: clearAll }, 'Clear all'))], false));
@@ -5564,16 +6285,13 @@ function renderPanel() {
   const bgs = h('div', { class: 'bgs' });
   for (const [name, val] of BGS) {
     bgs.append(h('button', { type: 'button', title: name, class: val === 'none' ? 'clr' : null, style: val === 'none' ? null : `background:${val}`,
-      'aria-pressed': String(doc.bg === val && !doc.bgImage), onclick: () => { mutate(() => { doc.bg = val; doc.bgImage = null; }); afterChange(); } }));
+      'aria-pressed': String(doc.bg === val), onclick: () => { mutate(() => { doc.bg = val; }); afterChange(); } }));
   }
   cp.append(
     sec('Paper'), bgs,
-    doc.bg !== 'none' ? colorRow('Colour', () => doc.bg, v => { doc.bg = v; doc.bgImage = null; markBgs(); request(); }) : null,
-    doc.bg !== 'none' || doc.bgImage ? seg([['plain', 'Plain'], ['paper', 'Paper']], () => doc.light.paper,
-      v => { mutate(() => { doc.light.paper = v; }); request(); }) : null,
-    h('div', { class: 'btnrow' },
-      h('button', { type: 'button', class: 'btn', onclick: () => $('#file').click() }, doc.bgImage ? 'Replace image' : 'Draw on an image'),
-      doc.bgImage ? h('button', { type: 'button', class: 'btn', onclick: () => { mutate(() => { doc.bgImage = null; }); afterChange(); } }, 'Remove image') : null));
+    doc.bg !== 'none' ? colorRow('Colour', () => doc.bg, v => { doc.bg = v; markBgs(); request(); }) : null,
+    doc.bg !== 'none' || refsOf().some(r => r.pic) ? seg([['plain', 'Plain'], ['paper', 'Paper']], () => doc.light.paper,
+      v => { mutate(() => { doc.light.paper = v; }); request(); }) : null);
   // the board's light: casts every layer's shadows and lights the paper (a layer's own light is in Brush)
   const lset = k => v => { doc.light[k] = v; request(); };
   cp.append(group('light', 'Shadows', [
@@ -5630,8 +6348,8 @@ function renderSessions() {
 }
 $('#sessFile').onchange = e => { if (e.target.files[0]) openSessionFile(e.target.files[0]); e.target.value = ''; };
 function markPresets() {
-  const L = activeLayer();
-  $$('.mat, .pb').forEach(b => b.setAttribute('aria-pressed', String(!!L && L.params.preset === b.dataset.name)));
+  const L = activeLayer(), P = L ? L.params : lastParams[ui.brush];
+  $$('.mat, .pb').forEach(b => b.setAttribute('aria-pressed', String(P.preset === b.dataset.name)));
 }
 
 /* Export: a popover off the top bar's primary button, growing from it. A picture of the drawing first (the
@@ -5669,26 +6387,30 @@ function avgOfImage(cv) {
   for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k] / 255 / 64;
   imgAvg.set(cv, sum); return sum;
 }
-const lumOfImage = cv => (c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2])(avgOfImage(cv));
-// the colour of open paper, which the page and the 3D ground take so nothing shows where the board ends; null when clear
-const pageRgb = () => doc.bgImage ? avgOfImage(doc.bgImage) : doc.bg === 'none' ? null : hexRgb(doc.bg);
+// what lies behind the panel and the drawing's name: the paper, or an image layer that fills the drawing's home
+function behindRgb() {
+  const r = [...groundPics()].reverse().find(r => r.opacity > .5 && boxIn(homeBox(), [r.x, r.y, r.x + r.w, r.y + r.h], 2));
+  return r ? avgOfImage(r.img) : pageRgb();
+}
+// the colour of open paper, which the page and the 3D ground take; null when clear
+const pageRgb = () => doc.bg === 'none' ? null : hexRgb(doc.bg);
 let pageKey = '';
 function paintPage() {
-  const c = pageRgb(), key = c ? c.join() : 'clear';
+  const c = pageRgb(), on = behindRgb(), key = [c || 'clear', on].join();
   if (key === pageKey) return;
   pageKey = key;
   document.body.classList.toggle('clear', !c);
-  document.body.classList.toggle('ondark', !!c && .2126 * c[0] + .7152 * c[1] + .0722 * c[2] < .5);    // the name and hints sit on the paper itself
+  document.body.classList.toggle('ondark', !!on && .2126 * on[0] + .7152 * on[1] + .0722 * on[2] < .5);    // the name and hints sit on the paper itself
   document.body.style.background = c ? `rgb(${c.map(v => Math.round(v * 255)).join(',')})` : '';
 }
 // light or dark glass from what sits behind the panel: with no edges that's always the board's tone
 // (its colour, or a photo's average)
 function updateGlass() {
   paintPage();
-  const boardLum = doc.bgImage ? lumOfImage(doc.bgImage) : doc.bg === 'none' ? .95 : (c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2])(hexRgb(doc.bg));
+  const c = behindRgb(), boardLum = c ? .2126 * c[0] + .7152 * c[1] + .0722 * c[2] : .95;
   panel.classList.toggle('dark', boardLum < .5);
 }
-function markBgs() { $$('.bgs button').forEach((b, i) => b.setAttribute('aria-pressed', String(BGS[i][1] === doc.bg && !doc.bgImage))); updateGlass(); }
+function markBgs() { $$('.bgs button').forEach((b, i) => b.setAttribute('aria-pressed', String(BGS[i][1] === doc.bg))); updateGlass(); }
 
 function renderLayers() {
   const box = $('#layers');
@@ -5720,7 +6442,7 @@ function renderLayers() {
     box.append(row);
   }
 }
-// a reference's row: its picture for a ball, and while it's picked (its frame on the board) its opacity under it
+// an image's or a reference's row: its picture for a ball, and while it's picked (its frame on the board) its opacity under it
 function refRow(r, i, n, btn) {
   const on = ui.ref === r.id;
   const row = h('div', { class: 'lrow ref' + (r.visible ? '' : ' hid'), 'aria-current': String(on), role: 'button', tabindex: '0', 'data-id': r.id,
@@ -5733,7 +6455,7 @@ function refRow(r, i, n, btn) {
       btn(r.visible ? ICON.eye : ICON.eyeOff, r.visible ? 'Hide' : 'Show', () => { mutate(() => { r.visible = !r.visible; }); renderLayers(); request(); }),
       i < n - 1 ? btn(ICON.up, 'Move up', () => moveItem(r.id, 1)) : null,
       i > 0 ? btn(ICON.down, 'Move down', () => moveItem(r.id, -1)) : null,
-      btn(ICON.del, 'Delete reference', () => deleteRef(r.id))));
+      btn(ICON.del, r.pic ? 'Delete image' : 'Delete reference', () => deleteRef(r.id))));
   if (!on) return [row];
   const op = slider({ label: 'Opacity', min: 0, max: 1, step: .01, get: () => r.opacity,
     set: v => { r.opacity = v; $('small', row).textContent = Math.round(v * 100) + '%'; request(); } });
@@ -5841,20 +6563,6 @@ function clearAll() {
   gcTargets(); afterChange();
   toast('Canvas cleared', { label: 'Undo', fn: undo });
 }
-function resizeDoc(w, hgt) {
-  const dx = (w - doc.w) / 2, dy = (hgt - doc.h) / 2;
-  if (dx || dy) {
-    for (const L of doc.layers) {
-      L.strokes = L.strokes.map(s => { const p = s.pts.slice(); for (let i = 0; i < p.length; i += 5) { p[i] += dx; p[i + 1] += dy; } return { ...s, pts: p, ...(s.lt ? { lt: { ...s.lt, x: s.lt.x + dx, y: s.lt.y + dy } } : {}) }; });
-      if (L.text) L.text = { ...L.text, x: L.text.x + dx, y: L.text.y + dy };
-      if (L.ops) L.ops = L.ops.map(o => ({ ...o, poly: o.poly && o.poly.map((v, i) => v + (i % 2 ? dy : dx)) }));
-      dirty.add(L.id);
-    }
-    for (const r of refsOf()) { r.x += dx; r.y += dy; }
-  }
-  doc.w = w; doc.h = hgt;
-  frameHome();
-}
 function updateGuides() {
   const g = $('#guides');
   g.setAttribute('viewBox', `0 0 ${doc.w} ${doc.h}`);
@@ -5870,15 +6578,21 @@ function updateGuides() {
 }
 
 /* ════════════════════════════════════════════════════════════════════
-   reference images
+   pictures: image layers and references
    ════════════════════════════════════════════════════════════════════ */
-/* A reference is a picture to draw from: { id, kind: 'ref', name, img (canvas), x, y, w, h (doc px), opacity,
+/* Two kinds of picture share this file. An image layer (pic: true) is part of the drawing: lit with the board when it's
+   at the bottom, and in every export (not in 3D). A reference is a picture to draw from: { id, kind: 'ref', name, img (canvas), x, y, w, h (doc px), opacity,
    visible, z }. It sits in the layer stack with z stroke layers under it (0: the very bottom), so moving the
    layers around it keeps it where it was put. It's only ever shown on screen: never lit, never in a shadow, an
    export or the 3D view. Picking its row in Layers puts a frame round it on the board: drag inside to move it,
    a corner to resize it (its shape kept); a tap off it, Esc or any tool puts the frame away. */
 // (declarations, not consts: the view and history call these from files that run before this one)
 function refsOf() { return doc.refs || (doc.refs = []); }
+// image layers showing; those at the very bottom, which the board's light falls on; the box they all lie in
+function picsOf() { return refsOf().filter(r => r.pic && r.visible); }
+function groundPics() { return picsOf().filter(r => r.z <= 0); }
+function picsBox() { return picsOf().reduce((b, r) => boxOr(b, [r.x, r.y, r.x + r.w, r.y + r.h]), null); }
+function newPic(img, box, name) { return { id: uid(), kind: 'ref', pic: true, name, img, ...box, opacity: 1, visible: true, z: 0 }; }
 function refById(id) { return refsOf().find(r => r.id === id) || null; }
 const REF_OPACITY = .5;
 
@@ -5906,7 +6620,8 @@ function moveItem(id, d) {
   renderLayers(); request();
 }
 
-function loadRefFile(file) {
+// pic: as an image layer, ready to be drawn on; otherwise as a reference, framed so it can be placed first
+function loadRefFile(file, pic) {
   if (!file || !file.type.startsWith('image/')) return;
   const url = URL.createObjectURL(file), img = new Image();
   img.onload = () => {
@@ -5916,9 +6631,19 @@ function loadRefFile(file) {
     cv.getContext('2d').drawImage(img, 0, 0, w, hgt);
     URL.revokeObjectURL(url);
     // fitted inside the part of the board on screen, with room round it for the corners, at the bottom of the stack
-    const [vx0, vy0, vx1, vy1] = seenBox(), f = .8 * Math.min((vx1 - vx0) / w, (vy1 - vy0) / hgt), rw = w * f, rh = hgt * f, n = refsOf().length;
-    const r = { id: uid(), kind: 'ref', name: 'Reference' + (n ? ' ' + (n + 1) : ''), img: cv,
-      x: (vx0 + vx1 - rw) / 2, y: (vy0 + vy1 - rh) / 2, w: rw, h: rh, opacity: REF_OPACITY, visible: true, z: 0 };
+    const [vx0, vy0, vx1, vy1] = seenBox(), f = .8 * Math.min((vx1 - vx0) / w, (vy1 - vy0) / hgt), rw = w * f, rh = hgt * f, n = refsOf().filter(r => !!r.pic === !!pic).length;
+    const box = { x: (vx0 + vx1 - rw) / 2, y: (vy0 + vy1 - rh) / 2, w: rw, h: rh }, num = n ? ' ' + (n + 1) : '';
+    if (ui.tool === 'view') setTool(ui.brush);      // pictures are only seen flat
+    if (pic) {
+      const r = newPic(cv, box, 'Image' + num);
+      // over the images already at the bottom, under everything else
+      mutate(() => { const low = x => x.pic && x.z <= 0; doc.refs = [...refsOf().filter(low), r, ...refsOf().filter(x => !low(x))]; });
+      ui.ref = null;
+      afterChange();
+      toast(`${r.name} added as a layer`, { label: 'Move it', fn: () => selectRef(r.id) });
+      return;
+    }
+    const r = { id: uid(), kind: 'ref', name: 'Reference' + num, img: cv, ...box, opacity: REF_OPACITY, visible: true, z: 0 };
     mutate(() => { doc.refs = [r, ...refsOf()]; });
     ui.ref = r.id;
     afterChange();
@@ -5942,7 +6667,7 @@ function pickRef() {
   document.body.append(inp); inp.click();
 }
 function selectRef(id) {
-  if (id) { dropSel(); joinClear(); if (ui.tool === 'view') setTool(ui.brush); }
+  if (id) { dropSel(); if (ui.tool === 'view') setTool(ui.brush); }
   ui.ref = id && refById(id) ? id : null;
   refDrag = null;
   drawRefFrame(); renderLayers();
@@ -5990,7 +6715,8 @@ function drawRef(r, target, view) {
   gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
 }
 // what the screen's references look like, for the screen's signature
-function refsSig() { return refsOf().map(r => [r.id, imgId(r.img), r.x, r.y, r.w, r.h, r.opacity, r.visible, r.z].join(',')).join(';'); }
+function refsSig() { return picSig(refsOf()); }
+function picSig(rs) { return rs.map(r => [r.id, imgId(r.img), r.x, r.y, r.w, r.h, r.opacity, r.visible, r.z].join(',')).join(';'); }
 
 /* The frame on the board, in doc units: corner handles kept the same size on screen at any zoom */
 function docPerPx() { return doc.w / Math.max(1, cssW * view.z); }
@@ -6063,23 +6789,8 @@ function refThumb(cv) {
 /* ════════════════════════════════════════════════════════════════════
    images in
    ════════════════════════════════════════════════════════════════════ */
-function loadImageFile(file) {
-  if (!file || !file.type.startsWith('image/')) return;
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    const k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.max(200, Math.round(img.naturalWidth * k)), hgt = Math.max(200, Math.round(img.naturalHeight * k));
-    const cv = document.createElement('canvas'); cv.width = w; cv.height = hgt;
-    cv.getContext('2d').drawImage(img, 0, 0, w, hgt);
-    URL.revokeObjectURL(url);
-    mutate(() => { resizeDoc(w, hgt); doc.bgImage = cv; });
-    afterChange();
-    toast(`${w}×${hgt}`);
-  };
-  img.onerror = () => { URL.revokeObjectURL(url); toast("That image couldn't be read"); };
-  img.src = url;
-}
+// picked, dropped or pasted, an image comes in as a layer of its own (62-references)
+const loadImageFile = file => loadRefFile(file, true);
 $('#btnImage').onclick = () => $('#file').click();
 $('#file').onchange = e => { loadImageFile(e.target.files[0]); e.target.value = ''; };
 {
@@ -6103,17 +6814,17 @@ function showsPast(L) {
   return (P.size * .24 + 3) * P.vol * 1.6 + 8 + P.size * .9 * P.vol * sh;
 }
 function inkRect() {
-  const b = shownBox(showsPast);
-  if (!b || !anyPlaced()) return rectOf(b || homeBox());
+  const b = shownBox(showsPast), P = picsBox();
+  if (!b || !anyPlaced() || !doc.light.shadows) return rectOf(boxOr(b, P) || homeBox());
   // pieces stand off the paper, so their shadows land further along the light
   const d = lightOf().dir, far = Math.max(0, ...doc.layers.map(L => L.place && inked(L) ? L.place.z : 0)) - groundZ(), k = far / Math.max(d[2], .15);
-  return rectOf(boxOr(b, [b[0] - d[0] * k, b[1] - d[1] * k, b[2] - d[0] * k, b[3] - d[1] * k]));
+  return rectOf(boxOr(boxOr(b, [b[0] - d[0] * k, b[1] - d[1] * k, b[2] - d[0] * k, b[3] - d[1] * k]), P));
 }
 // a session's thumbnail: its home, or, once the drawing has grown past it, the drawing
 function thumbRect() {
-  const b = shownBox();
+  const b = boxOr(shownBox(), picsBox());
   if (!b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return rectOf(homeBox());
-  return rectOf(growBox(doc.bgImage ? boxOr(b, homeBox()) : b, Math.max(b[2] - b[0], b[3] - b[1]) * .05));
+  return rectOf(growBox(b, Math.max(b[2] - b[0], b[3] - b[1]) * .05));
 }
 // render part of the sheet (r, doc px: the home unless told otherwise) at scale S into a 2D canvas. crop trims it to the
 // drawing; bare leaves out the ground and its shade altogether
@@ -6124,7 +6835,7 @@ function renderTile(S, transparent, crop, bare) {
   const ctx = { field: makeTarget(w, hgt, FIELD), scratch: makeTarget(w, hgt, FIELD), erase: makeTarget(w, hgt, FIELD), group: makeTarget(w, hgt, FIELD), minSig: .7 / S };
   const out = makeTarget(w, hgt, FMT8);
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
-  const layers = doc.layers.filter(L => L.visible && L.strokes.length).flatMap(viewsOf), prev = SCN;   // piles as layers of their own
+  const views = doc.layers.map(L => L.visible && L.strokes.length ? viewsOf(L) : []), layers = views.flat(), prev = SCN;   // piles as layers of their own
   // scene light at this resolution: every layer's height and colour first, then the light, then the picture
   let scn = null;
   if (doc.light.shadows) {
@@ -6139,14 +6850,17 @@ function renderTile(S, transparent, crop, bare) {
   }
   const sh = SCN.mode === 1 ? 1 / Math.tan(doc.light.height * Math.PI / 180) : 0;   // shadows reach past the strokes
   if (bare) clearTarget(out); else drawBg(out, transparent);
-  for (const L of layers) {
+  views.forEach((Vs, k) => { if (!bare) picsAt(k, out, WHOLE); for (const L of Vs) {
     const lb = [Infinity, Infinity, -Infinity, -Infinity];
     buildLayer(L, ctx, lb);
     const pad = (L.params.size * .24 + 3) * L.params.vol * 1.6 + 6 + L.params.size * .9 * L.params.vol * sh;
     bounds[0] = Math.min(bounds[0], lb[0] - pad); bounds[1] = Math.min(bounds[1], lb[1] - pad);
     bounds[2] = Math.max(bounds[2], lb[2] + pad); bounds[3] = Math.max(bounds[3], lb[3] + pad);
     drawLayer(L, ctx.field.tex, out, w, hgt);
-  }
+  } });
+  if (!bare) picsAt(doc.layers.length, out, WHOLE);
+  const pb = bare ? null : picsBox();
+  if (pb) { bounds[0] = Math.min(bounds[0], pb[0]); bounds[1] = Math.min(bounds[1], pb[1]); bounds[2] = Math.max(bounds[2], pb[2]); bounds[3] = Math.max(bounds[3], pb[3]); }
   let x0 = 0, y0 = 0, x1 = w, y1 = hgt;
   if (crop && isFinite(bounds[0])) {
     x0 = clamp(Math.floor((bounds[0] - tile.x) * S), 0, w); y0 = clamp(Math.floor((bounds[1] - tile.y) * S), 0, hgt);
@@ -6460,7 +7174,7 @@ function synth(path, { dur = 1600, speed = () => 1, pressure = () => .5, N = 700
   return { id: uid(), seed: Math.random() * 1000, sym: 'off', erase: false, hasP: true, hasT: false, pts };
 }
 function seedDemo() {
-  doc = { w: 1600, h: 1200, bg: '#E2DFD8', bgImage: null, light: { ...LIGHT_OLD }, layers: [], active: null };
+  doc = { w: 1600, h: 1200, bg: '#E2DFD8', light: { ...LIGHT_OLD }, layers: [], active: null };
   const slip = newLayer('slip');
   slip.strokes.push(synth(u => {
     const a = u * Math.PI * 2 * 3.3;
@@ -6511,6 +7225,7 @@ async function boot() {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     } catch (e) { console.error(e); DB.ok = false; seedDemo(); toast("Saved sessions couldn't be read"); }
   }
+  loadBook();
   for (const L of doc.layers) dirty.add(L.id);
   adoptBrush();
   updUndo();
@@ -6526,7 +7241,7 @@ setTimeout(() => { for (const b of TOOLS) meshFor(b); }, 1500);
 addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 addEventListener('pagehide', () => saveNow());
 window.__sm = { doc: () => doc, ui, request, setTool, exportPNG, export3DPNG, exportModel, T, tile: () => tile, view, applyView, eased, fitView, inkBox, step3D, zoomToPct, dirty, renderPanel, three, animate3D, heightGrid, render3D,
-  pickPiece, arrows, seen, onto, shownBox, setPlace, newPlace, qTurn, layFlat, closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, screenToDoc, SC, lightOf, ownLight, fitShape, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
+  pickPiece, arrows, seen, onto, shownBox, setPlace, newPlace, qTurn, layFlat, levelAll, hist, closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, letterPlan, addToLetter, useAs, chars: () => chars, book: () => book, stm, takeStamp, stampNow, turnStamp, pressStamp, drawStamp, screenToDoc, SC, lightOf, ownLight, fitShape, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
   stamps(st, P) { const b = new FBuf(); strokeStamps(st, P, b, doc.w, doc.h, .5); return Array.from(b.a.subarray(0, b.n)); },
   glyphOf, GLYPHS, setText, versionsOf, wearVersion, letterNodes, textLayer, joinSnap, joinR, joinLen, beadUnder, newLayer, liveDone, undo, redo, hist, refsOf, loadRefFile, selectRef, stackItems, moveItem, docRecord, docFromRecord,
   setDoc(d) { doc = withLight(d); gcTargets(); for (const L of doc.layers) dirty.add(L.id); frameHome(); afterChange(); },

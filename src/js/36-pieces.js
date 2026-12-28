@@ -39,10 +39,10 @@ const anyPlaced = () => doc.layers.some(L => L.place && inked(L));
 // how far a layer's place reaches past where it was drawn: what the camera and the light must take in
 const placeReach = L => L.place ? Math.hypot(L.place.x || 0, L.place.y || 0) + Math.abs(L.place.z) : 0;
 
-/* Taking hold of a piece: three.hand is what a drag does ('turn' the view, which also turns on its own: Turntable; 'move' a piece, 'tilt' it). Move slides a
+/* Taking hold of a piece: three.hand is what a drag does ('tilt' a piece, which 3D opens in; 'move' it; 'turn' the view, which also turns on its own: Turntable). Move slides a
    piece across the drawing's plane, or along one of the three arrows at its middle: X across, Y up, Z towards you.
    A drag that starts off any piece still turns the view. */
-const HANDS = [['turn', 'Turntable', 'Turns on its own · drag to turn it yourself'], ['move', 'Move', 'Drag a layer to slide it, or pull an arrow to move it one way'], ['tilt', 'Tilt', 'Drag a layer to tilt it']];
+const HANDS = [['tilt', 'Tilt', 'Drag a layer to tilt it and see. Leaving 3D levels it again'], ['move', 'Move', 'Drag a layer to slide it, or pull an arrow to move it one way'], ['turn', 'Turntable', 'Turns on its own · drag to turn it yourself']];
 const AXES = { x: [1, 0, 0], y: [0, -1, 0], z: [0, 0, 1] }, ARROW = 78;      // an arrow's length face on, CSS px
 let held = null, axisHot = null;
 // a point of the drawing's space in the window, CSS px
@@ -108,6 +108,7 @@ function pieceDown(e) {
   if (three.hand === 'turn' || three.leaving || orbit.ptrs.size || spaceDown || (e.pointerType === 'mouse' && e.button !== 0)) return false;
   const arrow = arrowAt(e), L = arrow ? arrow.L : pickPiece(e.clientX, e.clientY);
   if (!L) return false;
+  endGlide();
   e.preventDefault();
   if (stage.setPointerCapture) try { stage.setPointerCapture(e.pointerId); } catch (_) {}
   three.anim = null; three.vrx = three.vry = 0;
@@ -136,21 +137,55 @@ function pieceUp(e) {
   if (!held || held.id !== e.pointerId) return false;
   const moved = held.moved;
   held = null; board.classList.remove('grabbing');
-  if (moved) { endEdit(); renderCtx(false); }
+  if (moved) { endEdit(three.hand === 'tilt'); renderCtx(false); }
   request();
   return true;
 }
-// back where it was drawn, gliding there
-function layFlat(L) {
-  const P = L.place;
-  if (!P) return;
-  beginEdit();
-  const t0 = performance.now(), end = () => { setPlace(L, { c: P.c, z: 0, q: [0, 0, 0, 1] }); endEdit(); renderCtx(false); request(); };
-  if (reduceMotion) return end();
-  const q0 = P.q[3] < 0 ? P.q.map(v => -v) : P.q;
-  const step = () => { const t = (performance.now() - t0) / 420; if (t >= 1 || !doc.layers.includes(L)) return end();
-    const k = Math.pow(2, -10 * t); L.place = { c: P.c, x: (P.x || 0) * k, y: (P.y || 0) * k, z: P.z * k, q: qNorm([q0[0] * k, q0[1] * k, q0[2] * k, 1 + (q0[3] - 1) * k]) }; request(); requestAnimationFrame(step); };
+/* Tilting is for trying things out: it belongs to the 3D view, not to the drawing. It undoes step by step while you're
+   there, and leaving 3D levels every piece again: 2D, the saved drawing and the undo steps never hold a tilt. */
+const LEVEL = [0, 0, 0, 1], TILTED = .99999;
+const isTilted = L => !!L.place && Math.abs(L.place.q[3]) <= TILTED;
+const leveled = L => { if (!isTilted(L)) return L; const o = { ...L }; setPlace(o, { ...L.place, q: LEVEL }); return o; };
+// glides layers back: level where they stand, or (home) all the way to where they were drawn
+let glide = null;
+const endGlide = () => { if (glide) glide.end(); };
+function glideBack(list, home, done) {
+  endGlide();
+  const from = list.map(L => [L, L.place]), t0 = performance.now(), g = glide = { end() {
+    if (glide !== g) return;
+    glide = null;
+    for (const [L, P] of from) setPlace(L, home ? { c: P.c, z: 0, q: LEVEL } : { ...P, q: LEVEL });
+    if (done) done();
+    request();
+  } };
+  if (reduceMotion || !list.length) return g.end();
+  const step = () => {
+    if (glide !== g) return;
+    const t = (performance.now() - t0) / 420, k = Math.pow(2, -10 * t), h = home ? k : 1;
+    if (t >= 1) return g.end();
+    for (const [L, P] of from) { const q = P.q[3] < 0 ? P.q.map(v => -v) : P.q; L.place = { c: P.c, x: (P.x || 0) * h, y: (P.y || 0) * h, z: P.z * h, q: qNorm([q[0] * k, q[1] * k, q[2] * k, 1 + (q[3] - 1) * k]) }; }
+    request(); requestAnimationFrame(step);
+  };
   step();
+}
+// back where it was drawn
+function layFlat(L) {
+  if (!L.place) return;
+  beginEdit(); glideBack([L], true, () => { endEdit(); renderCtx(false); });
+}
+function levelAll() {
+  const list = doc.layers.filter(isTilted);
+  if (!list.length) return;
+  beginEdit(); glideBack(list, false, () => { endEdit(true); renderCtx(false); });
+}
+// 3D is being left: whatever was in hand is let go, and the tilts come off the pieces and out of the undo steps
+function dropTilts() {
+  endGlide();
+  if (held) { const moved = held.moved; held = null; if (moved) endEdit(three.hand === 'tilt'); }
+  for (const k of ['undo', 'redo']) { hist[k] = hist[k].filter(s => !s.tilt); for (const s of hist[k]) s.layers = s.layers.map(leveled); }
+  updUndo();
+  const list = doc.layers.filter(isTilted);
+  if (list.length) glideBack(list, false, save);
 }
 
 /* Which layer is under a point of the window: every piece drawn once more into a few pixels round it, each in its own colour. */

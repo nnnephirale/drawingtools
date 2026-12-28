@@ -1,13 +1,19 @@
 /* ════════════════════════════════════════════════════════════════════
-   reference images
+   pictures: image layers and references
    ════════════════════════════════════════════════════════════════════ */
-/* A reference is a picture to draw from: { id, kind: 'ref', name, img (canvas), x, y, w, h (doc px), opacity,
+/* Two kinds of picture share this file. An image layer (pic: true) is part of the drawing: lit with the board when it's
+   at the bottom, and in every export (not in 3D). A reference is a picture to draw from: { id, kind: 'ref', name, img (canvas), x, y, w, h (doc px), opacity,
    visible, z }. It sits in the layer stack with z stroke layers under it (0: the very bottom), so moving the
    layers around it keeps it where it was put. It's only ever shown on screen: never lit, never in a shadow, an
    export or the 3D view. Picking its row in Layers puts a frame round it on the board: drag inside to move it,
    a corner to resize it (its shape kept); a tap off it, Esc or any tool puts the frame away. */
 // (declarations, not consts: the view and history call these from files that run before this one)
 function refsOf() { return doc.refs || (doc.refs = []); }
+// image layers showing; those at the very bottom, which the board's light falls on; the box they all lie in
+function picsOf() { return refsOf().filter(r => r.pic && r.visible); }
+function groundPics() { return picsOf().filter(r => r.z <= 0); }
+function picsBox() { return picsOf().reduce((b, r) => boxOr(b, [r.x, r.y, r.x + r.w, r.y + r.h]), null); }
+function newPic(img, box, name) { return { id: uid(), kind: 'ref', pic: true, name, img, ...box, opacity: 1, visible: true, z: 0 }; }
 function refById(id) { return refsOf().find(r => r.id === id) || null; }
 const REF_OPACITY = .5;
 
@@ -35,7 +41,8 @@ function moveItem(id, d) {
   renderLayers(); request();
 }
 
-function loadRefFile(file) {
+// pic: as an image layer, ready to be drawn on; otherwise as a reference, framed so it can be placed first
+function loadRefFile(file, pic) {
   if (!file || !file.type.startsWith('image/')) return;
   const url = URL.createObjectURL(file), img = new Image();
   img.onload = () => {
@@ -45,9 +52,19 @@ function loadRefFile(file) {
     cv.getContext('2d').drawImage(img, 0, 0, w, hgt);
     URL.revokeObjectURL(url);
     // fitted inside the part of the board on screen, with room round it for the corners, at the bottom of the stack
-    const [vx0, vy0, vx1, vy1] = seenBox(), f = .8 * Math.min((vx1 - vx0) / w, (vy1 - vy0) / hgt), rw = w * f, rh = hgt * f, n = refsOf().length;
-    const r = { id: uid(), kind: 'ref', name: 'Reference' + (n ? ' ' + (n + 1) : ''), img: cv,
-      x: (vx0 + vx1 - rw) / 2, y: (vy0 + vy1 - rh) / 2, w: rw, h: rh, opacity: REF_OPACITY, visible: true, z: 0 };
+    const [vx0, vy0, vx1, vy1] = seenBox(), f = .8 * Math.min((vx1 - vx0) / w, (vy1 - vy0) / hgt), rw = w * f, rh = hgt * f, n = refsOf().filter(r => !!r.pic === !!pic).length;
+    const box = { x: (vx0 + vx1 - rw) / 2, y: (vy0 + vy1 - rh) / 2, w: rw, h: rh }, num = n ? ' ' + (n + 1) : '';
+    if (ui.tool === 'view') setTool(ui.brush);      // pictures are only seen flat
+    if (pic) {
+      const r = newPic(cv, box, 'Image' + num);
+      // over the images already at the bottom, under everything else
+      mutate(() => { const low = x => x.pic && x.z <= 0; doc.refs = [...refsOf().filter(low), r, ...refsOf().filter(x => !low(x))]; });
+      ui.ref = null;
+      afterChange();
+      toast(`${r.name} added as a layer`, { label: 'Move it', fn: () => selectRef(r.id) });
+      return;
+    }
+    const r = { id: uid(), kind: 'ref', name: 'Reference' + num, img: cv, ...box, opacity: REF_OPACITY, visible: true, z: 0 };
     mutate(() => { doc.refs = [r, ...refsOf()]; });
     ui.ref = r.id;
     afterChange();
@@ -71,7 +88,7 @@ function pickRef() {
   document.body.append(inp); inp.click();
 }
 function selectRef(id) {
-  if (id) { dropSel(); joinClear(); if (ui.tool === 'view') setTool(ui.brush); }
+  if (id) { dropSel(); if (ui.tool === 'view') setTool(ui.brush); }
   ui.ref = id && refById(id) ? id : null;
   refDrag = null;
   drawRefFrame(); renderLayers();
@@ -119,7 +136,8 @@ function drawRef(r, target, view) {
   gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
 }
 // what the screen's references look like, for the screen's signature
-function refsSig() { return refsOf().map(r => [r.id, imgId(r.img), r.x, r.y, r.w, r.h, r.opacity, r.visible, r.z].join(',')).join(';'); }
+function refsSig() { return picSig(refsOf()); }
+function picSig(rs) { return rs.map(r => [r.id, imgId(r.img), r.x, r.y, r.w, r.h, r.opacity, r.visible, r.z].join(',')).join(';'); }
 
 /* The frame on the board, in doc units: corner handles kept the same size on screen at any zoom */
 function docPerPx() { return doc.w / Math.max(1, cssW * view.z); }

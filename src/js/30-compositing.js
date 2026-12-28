@@ -1,42 +1,47 @@
 /* ════════════════════════════════════════════════════════════════════
    compositing
    ════════════════════════════════════════════════════════════════════ */
-let imgTex = null, imgTexSrc = null;
-function ensureImgTex() {
-  if (doc.bgImage === imgTexSrc) return;
-  if (imgTex) { gl.deleteTexture(imgTex); imgTex = null; }
-  imgTexSrc = doc.bgImage;
-  if (!doc.bgImage) return;
-  imgTex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, imgTex);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, doc.bgImage);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-}
-// the ground: the backdrop (colour or image) on its paper, lit by the scene. A transparent or clear board
+// the ground: the board's colour on its paper, lit by the scene. A transparent or clear board
 // keeps only the shade, as darkness, so shadows still fall on whatever it's placed over.
 function drawBg(target, transparent, view = target ? WHOLE : closeup.uv) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
   gl.viewport(0, 0, target ? target.w : canvas.width, target ? target.h : canvas.height);
   gl.disable(gl.BLEND);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-  const lit = SCN.mode === 1, clear = transparent || (!doc.bgImage && doc.bg === 'none');
+  const lit = SCN.mode === 1, clear = transparent || doc.bg === 'none';
   if (clear && !lit) return;
-  ensureImgTex();
   fullscreen(PR.bg, target, u => {
     gl.uniform4f(u.uView, ...view);
-    gl.uniform3f(u.uBg, ...(doc.bgImage ? pageRgb() : bgSrgb()));      // past an image's edges the paper takes its average colour
-    gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0);
-    bindTex(0, imgTex); gl.uniform1i(u.uTex, 0);
-    gl.uniform2f(u.uDoc, tile.w, tile.h); gl.uniform2f(u.uOrg, tile.x, tile.y); gl.uniform4f(u.uImgR, ...homeUv()); gl.uniform1f(u.uSeed, 1);
+    gl.uniform3f(u.uBg, ...bgSrgb());
+    gl.uniform1i(u.uImg, 0); bindTex(0, null); gl.uniform1i(u.uTex, 0);
+    gl.uniform2f(u.uDoc, tile.w, tile.h); gl.uniform2f(u.uOrg, tile.x, tile.y); gl.uniform1f(u.uSeed, 1);
     gl.uniform1i(u.uPaper, clear ? 0 : PAPER[doc.light.paper] || 0); gl.uniform1i(u.uClear, clear ? 1 : 0);
     sceneUniforms(u);
   });
 }
-// where the home (and so a backdrop image) lies on the tile, as parts of it, from its top left: x, y, w, h
-const homeUv = () => [-tile.x / tile.w, -tile.y / tile.h, doc.w / tile.w, doc.h / tile.h];
+// where a picture lies on the tile, as parts of it, from its top left: x, y, w, h
+const onTileUv = r => [(r.x - tile.x) / tile.w, (r.y - tile.y) / tile.h, r.w / tile.w, r.h / tile.h];
+/* An image layer. At the bottom it is part of the ground: the same paper, light and shadows as the board round it.
+   With strokes under it, it's laid over them flat, since the shadows there belong to what it hides. */
+function drawPic(r, target, view) {
+  if (r.z > 0) { drawRef(r, target, view); return; }
+  const tex = texOfRef(r);
+  if (scrClip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...scrClip); }
+  gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  fullscreen(PR.bg, target, u => {
+    gl.uniform4f(u.uView, ...view);
+    gl.uniform1i(u.uImg, 1); bindTex(0, tex); gl.uniform1i(u.uTex, 0);
+    gl.uniform2f(u.uDoc, tile.w, tile.h); gl.uniform2f(u.uOrg, tile.x, tile.y); gl.uniform4f(u.uImgR, ...onTileUv(r)); gl.uniform1f(u.uOp, r.opacity); gl.uniform1f(u.uSeed, 1);
+    gl.uniform1i(u.uPaper, PAPER[doc.light.paper] || 0); gl.uniform1i(u.uClear, 0);
+    sceneUniforms(u);
+  });
+  gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+}
+// the pictures with k layers under them: image layers, and on screen the references too
+function picsAt(k, target, view, screen) {
+  const N = doc.layers.length;
+  for (const r of refsOf()) if (r.visible && Math.min(r.z, N) === k) { if (r.pic) drawPic(r, target, view); else if (screen) drawRef(r, target, view); }
+}
 function lightDir(deg, el = .66) {
   const a = deg * Math.PI / 180;
   return [Math.cos(a) * Math.cos(el), -Math.sin(a) * Math.cos(el), Math.sin(el)];
@@ -110,7 +115,7 @@ function compositeScreen() {
   const w = canvas.width, h = canvas.height, view = closeup.uv;
   if (!SCR.t || SCR.t.w !== w || SCR.t.h !== h) { freeTarget(SCR.t); SCR.t = makeTarget(w, h, FMT8); SCR.key = SCR.rest = ''; }
   const live = drawing && liveBox && isFinite(liveBox[0]);
-  const lookAt = builds => [SCN.mode, view.join(), tile.x, tile.y, tile.w, tile.h, doc.bg, imgId(doc.bgImage), JSON.stringify(doc.light), builds, refsSig(),
+  const lookAt = builds => [SCN.mode, view.join(), tile.x, tile.y, tile.w, tile.h, doc.bg, JSON.stringify(doc.light), builds, refsSig(),
     ...doc.layers.map(L => L.visible ? L.id + JSON.stringify(L.params) : '')].join('|');
   const look = lookAt(T.builds);
   const key = live ? liveFrom + '|' + look : '';
@@ -141,10 +146,9 @@ function compositeScreen() {
   if (!scrClip || (scrClip[2] && scrClip[3])) {
     if (scrClip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...scrClip); }
     drawBg(SCR.t, false, view);
-    // reference pictures (62-references) between the layers they sit between
-    const N = doc.layers.length, refsAt = k => { for (const r of refsOf()) if (r.visible && Math.min(r.z, N) === k) drawRef(r, SCR.t, view); };
-    doc.layers.forEach((L, k) => { refsAt(k); if (L.visible) for (const [V, tex] of texViews(L)) drawLayer(V, tex, SCR.t, T.w, T.h, view); });
-    refsAt(N);
+    // pictures (62-references) between the layers they sit between
+    doc.layers.forEach((L, k) => { picsAt(k, SCR.t, view, true); if (L.visible) for (const [V, tex] of texViews(L)) drawLayer(V, tex, SCR.t, T.w, T.h, view); });
+    picsAt(doc.layers.length, SCR.t, view, true);
   }
   scrClip = null; gl.disable(gl.SCISSOR_TEST);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, SCR.t.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);

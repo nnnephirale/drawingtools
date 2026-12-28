@@ -55,7 +55,7 @@
     const base = JSON.parse(JSON.stringify(sm.doc().layers.find(l => l.brush === brush)?.params || {}));
     const params = Object.assign(base, { size: BASE * 2, pressure: 1, speed: 0, tilt: 0, vary: 0, pool: 0, smooth: 0, end: 'drop' });
     const L = { id: 'lab', brush, name: 'Lab', visible: true, seed: 3.7, params, strokes: REF.strokes.map(stroke) };
-    sm.setDoc({ w: REF.w * K, h: REF.h * K, bg: REF.bg, bgImage: null, layers: [L], active: 'lab' });
+    sm.setDoc({ w: REF.w * K, h: REF.h * K, bg: REF.bg, layers: [L], active: 'lab' });
 
     const board = document.getElementById('board');
     const img = document.createElement('img');

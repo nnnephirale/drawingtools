@@ -26,9 +26,9 @@ const rectOf = b => { const x = Math.floor(b[0]), y = Math.floor(b[1]); return {
 const boxOf = r => [r.x, r.y, r.x + r.w, r.y + r.h];
 // Fit: the home filling the window, or, once the drawing has grown past it, the whole drawing with some air round it
 function fitPose() {
-  const b = shownBox();
+  const b = boxOr(shownBox(), picsBox());
   if (!cssW || !b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return { z: 1, x: 0, y: 0 };
-  const a = doc.bgImage ? boxOr(b, homeBox()) : b, kx = cssW / doc.w, ky = cssH / doc.h;
+  const a = b, kx = cssW / doc.w, ky = cssH / doc.h;
   const z = Math.min(1, stage.clientWidth * .86 / ((a[2] - a[0]) * kx), stage.clientHeight * .76 / ((a[3] - a[1]) * ky));
   return { z, x: -((a[0] + a[2]) / 2 - doc.w / 2) * kx * z, y: -((a[1] + a[3]) / 2 - doc.h / 2) * ky * z };
 }
@@ -78,7 +78,7 @@ function clampView() {
   view.x = clamp(view.x, -f, f); view.y = clamp(view.y, -f, f);
 }
 function applyView() {
-  clampView(); drawRefFrame(); drawNodes();
+  clampView(); drawRefFrame(); drawNodes(); if (corners) drawSel(); if (ui.tool === 'stamp') ghostAt();
   board.style.transform = `translate(${view.x}px, ${view.y}px) rotate(${view.r}rad) scale(${view.z})`;
   zq('pct').textContent = Math.round(pctOf(three.on ? three.zoom : view.z)) + '%';
   zq('fit').setAttribute('aria-pressed', String(!three.on && atFit() && Math.cos(view.r) > 1 - 1e-9));     // upright, too

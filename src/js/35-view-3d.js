@@ -4,7 +4,7 @@
 // Object space is doc px (x right, y down) with z towards the viewer; the camera sees it through a y flip.
 // At rx = ry = 0 the drawing lands exactly where it sits in 2D, so entering and leaving can glide. It turns about its own
 // middle (px, py): the centre of what's drawn, halfway through its thickness (z = 0, where its two halves meet).
-const three = { hand: 'turn', px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, dk: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
+const three = { hand: 'tilt', px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, dk: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
 const POSE = { rx: -.62, ry: .38, zoom: .8, panX: 0, panY: 0 };
 // the pose 3D opens on: the drawing in the middle, filling zoom .8 of the window, but never larger than 2D's Fit shows it
 const pose0 = () => { const b = inkBox() || homeBox(), sw = stage.clientWidth || 1, sh = stage.clientHeight || 1, k = Math.max(1, cssW) / doc.w;
@@ -308,7 +308,7 @@ function ensureSun() {
   return sun = { tex, fb };
 }
 function drawSun(V, li) {
-  const S = ensureSun(), on = V.views.length && (V.cam.at || V.views.length > 1 && (doc.light.shadows || anyPlaced())), [cx, cy] = V.cam.at || [three.px, three.py];
+  const S = ensureSun(), on = doc.light.shadows && V.views.length && (V.cam.at || V.views.length > 1), [cx, cy] = V.cam.at || [three.px, three.py];
   if (!on) return null;
   const w = li.dir, l = Math.hypot(w[0], w[1]) || 1, a = [-w[1] / l, w[0] / l, 0], b = [w[1] * a[2] - w[2] * a[1], w[2] * a[0] - w[0] * a[2], w[0] * a[1] - w[1] * a[0]];
   const thick = Math.max(0, ...V.views.map(L => L.params.size * L.params.vol * 3)), half = Math.hypot(tile.w, tile.h) / 2;
@@ -453,9 +453,10 @@ function keepTile3D() {
   three.panX += k * cy * dx; three.panY += k * (cx * dy + sx * -sy * dx);
 }
 // the 2D view as a 3D pose, about the drawing's middle (or, with pieces in depth, about the point 2D sees them from)
-const flatPose = () => { const k = cssW / doc.w * view.z, p = anyPlaced(), px = p ? doc.w / 2 : three.px, py = p ? doc.h / 2 : three.py;
+const flatPose = () => { const k = cssW / doc.w * view.z, p = doc.layers.some(L => inked(L) && L.place && placeReach(L) > .5), px = p ? doc.w / 2 : three.px, py = p ? doc.h / 2 : three.py;
   return { rx: 0, ry: 0, zoom: view.z, panX: view.x + (px - doc.w / 2) * k, panY: view.y + (py - doc.h / 2) * k, px, py, dk: p ? 1 : 0 }; };
 function enter3D() {
+  if (three.leaving) { three.leaving = false; animate3D(pose0()); return; }      // changed your mind on the way out
   if (three.on) return;
   if (closeup.on) { closeup.on = false; closeup.uv = WHOLE; canvas.removeAttribute('style'); }
   if (view.r) { view.r = 0; applyView(); }      // the 3D camera starts from the upright board
@@ -469,9 +470,11 @@ function enter3D() {
 }
 function exit3D() {
   if (!three.on || three.leaving) return;
+  dropTilts();
   three.leaving = true;
   orbit.ptrs.clear();
   animate3D(flatPose(), () => {
+    endGlide();
     three.on = three.leaving = false;
     board.classList.remove('three', 'grabbing');
     if (anyPlaced()) groundT = performance.now(); else freeMS();      // pieces in depth: 2D draws them with the same points, and their shadow on the paper fades in

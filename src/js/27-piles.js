@@ -5,8 +5,10 @@
    drawn before this was) it fuses into one body with whatever it touches; stacked (st.stack) it lies on top
    as a body of its own, a pile, the way a coil of clay laid over another stays two coils. A merged stroke
    joins the topmost pile it touches, so what's drawn onto a stacked coil afterwards fuses with that coil.
-   Masks (erase, Flatten, Roll) reach every pile begun before them. The flag is all that changes, so the Join
-   tool can turn it back and forth on any stroke at any time, and undo has it.
+   Masks (erase, Flatten, Roll) reach every pile begun before them. A pressed stamp (59-stickerbook) keeps to itself: its
+   strokes share a group (st.grp), which starts a pile of its own, and among them they pile and mask as they would alone
+   on a layer. A stamp made of stamps nests them: 'a/b' is group b inside a. The switch by the brush sets the flag as a stroke
+   is drawn.
    A layer with no stacked stroke is drawn exactly as before, one field. With some, each pile is a view of
    the layer (Object.create(L), with its own id and .pile) drawn over the ones before it like a layer of its
    own: in 2D, in the scene light, in 3D (standing on the summed heights below) and in export. Pile 0 is the
@@ -14,7 +16,8 @@
    stamping, uFRect when reading), so many small stacks cost what their area does. */
 const PCELL = 48;
 const pileMemo = new WeakMap();
-const hasStack = L => { for (const st of L.strokes) if (st.stack) return true; return false; };
+const hasStack = L => { for (const st of L.strokes) if (st.stack || st.grp) return true; return false; };
+const inGroup = (g, of) => !of || g === of || (!!g && g.startsWith(of + '/'));      // g is group of, or somewhere inside it
 const cellKey = (cx, cy) => (cx + 4096) * 8192 + cy + 4096;
 
 /* Which pile each stroke went to, worked out in drawing order: a stacked stroke starts a pile, a merged one
@@ -53,7 +56,7 @@ function thinStamps(L, i, buf, b) {
   return pts;
 }
 // the highest pile any of these stamps touches (-1: none), and whose stamps they are
-function touchedBy(c, pts, upTo = Infinity) {
+function touchedBy(c, pts, upTo = Infinity, grp) {
   let top = -1;
   for (let j = 0; j < pts.length; j += 4) {
     const x = pts[j], y = pts[j + 1], r = pts[j + 2], R = r + c.rmax;
@@ -61,7 +64,7 @@ function touchedBy(c, pts, upTo = Infinity) {
       for (let cy = Math.floor((y - R) / PCELL); cy <= Math.floor((y + R) / PCELL); cy++) {
         const e = c.cells.get(cellKey(cx, cy));
         if (e) for (let m = 0; m < e.length; m += 5) {
-          if (e[m + 3] <= top || e[m + 4] >= upTo) continue;
+          if (e[m + 3] <= top || e[m + 4] >= upTo || (grp && !inGroup(c.piles[e[m + 3]].grp, grp))) continue;
           const d = (r + e[m + 2]) * .9, dx = x - e[m], dy = y - e[m + 1];
           if (dx * dx + dy * dy < d * d) top = e[m + 3];
         }
@@ -74,10 +77,10 @@ function addToPiles(c, L, i) {
   c.sts[i] = st;
   if (isMask(st)) { c.of[i] = -1; c.touch[i] = false; return; }
   const b = [Infinity, Infinity, -Infinity, -Infinity], pts = thinStamps(L, i, PIECE, b);
-  const top = touchedBy(c, pts);
+  const top = touchedBy(c, pts, Infinity, st.grp), low = st.grp ? c.piles.findIndex(p => inGroup(p.grp, st.grp)) : 0;
   let k;
-  if (!c.piles.length || st.stack) { k = c.piles.length; c.piles.push({ k, first: i, keep: new Set(), b: [Infinity, Infinity, -Infinity, -Infinity], pts: [] }); }
-  else k = Math.max(top, 0);
+  if (!c.piles.length || st.stack || low < 0) { k = c.piles.length; c.piles.push({ k, grp: st.grp, first: i, keep: new Set(), b: [Infinity, Infinity, -Infinity, -Infinity], pts: [] }); }
+  else k = Math.max(top, low);
   const p = c.piles[k];
   p.keep.add(i);
   p.b = [Math.min(p.b[0], b[0]), Math.min(p.b[1], b[1]), Math.max(p.b[2], b[2]), Math.max(p.b[3], b[3])];
@@ -92,21 +95,21 @@ function addToPiles(c, L, i) {
     if (pts[j + 2] > c.rmax) c.rmax = pts[j + 2];
   }
 }
-// the newest stroke of the layer under a doc point (-1: none)
-function strokeAt(L, x, y) {
-  const c = pileInfo(L);
+// the newest stroke of the layer under a doc point, or within pad of it (-1: none)
+function strokeAt(L, x, y, pad = 0) {
+  const c = pileInfo(L), R = c.rmax + pad;
   let best = -1;
-  for (let cx = Math.floor((x - c.rmax) / PCELL); cx <= Math.floor((x + c.rmax) / PCELL); cx++)
-    for (let cy = Math.floor((y - c.rmax) / PCELL); cy <= Math.floor((y + c.rmax) / PCELL); cy++) {
+  for (let cx = Math.floor((x - R) / PCELL); cx <= Math.floor((x + R) / PCELL); cx++)
+    for (let cy = Math.floor((y - R) / PCELL); cy <= Math.floor((y + R) / PCELL); cy++) {
       const e = c.cells.get(cellKey(cx, cy));
       if (e) for (let m = 0; m < e.length; m += 5) {
-        const dx = x - e[m], dy = y - e[m + 1], r = e[m + 2];
+        const dx = x - e[m], dy = y - e[m + 1], r = e[m + 2] + pad;
         if (e[m + 4] > best && dx * dx + dy * dy < r * r) best = e[m + 4];
       }
     }
   return best;
 }
-// a stroke's footprint as one SVG path of circles (doc px), for the Join tool's highlight
+// a stroke's footprint as one SVG path of circles (doc px), to mark a letter
 function strokeShape(L, i) {
   const pts = thinStamps(L, i, PIECE);
   let d = '';
@@ -349,7 +352,7 @@ function beadUnder(L, st, J, fromEnd, base, A, minSig) {
   const dist = (x, y) => { let m = Infinity; for (let i = 0; i < near.length; i += 2) m = Math.min(m, Math.hypot(near[i] - x, near[i + 1] - y)); return m; };
   let best = null, bd = base * 1.2;
   for (const o of L.strokes) {
-    if (o === st || isMask(o) || o.lt || o.shape === 'circle' || (o.sym && o.sym !== 'off') || o.pts.length < 10) continue;
+    if (o === st || isMask(o) || o.lt || o.shape === 'circle' || o.shape === 'piece' || (o.sym && o.sym !== 'off') || o.pts.length < 10) continue;
     const m = o.pts.length / 5;
     for (const e of [0, 1]) {
       if (o[e ? 'j1' : 'j0'] || o[e ? 'jg1' : 'jg0']) continue;  // that end joined something itself: no bead

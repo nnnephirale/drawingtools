@@ -29,8 +29,8 @@
   <div class="empty" id="empty">Draw anywhere. Slow down to swell, pause to pool.</div>
 </div>
 <div class="ring" id="ring"></div>
+<div class="ghost" id="ghost" aria-hidden="true"></div>
 <svg class="gizmo" id="gizmo" aria-hidden="true"></svg>
-<div class="jtip" id="jtip"></div>
 <div class="ltver" id="ltver" role="group" aria-label="Versions of this letter" inert></div>
 
 <div class="chrome">
@@ -54,7 +54,7 @@
         <button class="zfit" data-z="fit" title="Fit (0)">Fit</button>
         <div class="zmenu" data-z="menu"></div>
       </div>
-      <button class="iconbtn" id="btnImage" title="Draw on an image">
+      <button class="iconbtn" id="btnImage" title="Add an image">
         <svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17.5l4.5-4.5 3 3 2.5-2.5 4 4"/></svg>
       </button>
       <div class="expwrap">
@@ -93,10 +93,10 @@
         <button data-tool="lasso" title="Select and move (L)">
           <svg class="i" viewBox="0 0 24 24"><path d="M8.6 15.2C6 14.3 4.5 12.5 4.5 10.5c0-3.3 3.4-6 7.5-6s7.5 2.7 7.5 6-3.4 6-7.5 6c-.8 0-1.6-.1-2.3-.3"/><path d="M9.7 16.2c-.9.8-1.4 1.7-1.2 2.6.2 1 1.3 1.7 2.6 1.7"/></svg><span class="lbl">Select</span>
         </button>
-        <button data-tool="join" title="Merge or unmerge a stroke (J)">
-          <svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="13.5" r="5"/><circle cx="15" cy="10.5" r="5"/></svg><span class="lbl">Join</span>
+        <button data-tool="stamp" title="Stamp: press down what you've kept (P)">
+          <svg class="i" viewBox="0 0 24 24"><path d="M10 13.5v-2.6a3.7 3.7 0 114 0v2.6h3.2a2 2 0 012 2v1.6H4.8v-1.6a2 2 0 012-2z"/><path d="M6 20.2h12"/></svg><span class="lbl">Stamp</span>
         </button>
-        <button data-tool="view" title="3D view (3)">
+        <button data-tool="view" title="3D view, and back (3)">
           <svg class="i" viewBox="0 0 24 24"><path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/></svg><span class="lbl">3D</span>
         </button>
       </div>
@@ -126,7 +126,7 @@
   </aside>
 </div>
 
-<div class="veil" id="veil">Drop an image to draw on it</div>
+<div class="veil" id="veil">Drop an image to add it as a layer</div>
 <div class="toast" id="toast"></div>
 <input type="file" id="file" accept="image/*" hidden>
 <input type="file" id="sessFile" accept=".json,application/json" hidden>
@@ -151,6 +151,8 @@
 @@ js/55-input.js
 @@ js/56-glyphs.js
 @@ js/57-letters.js
+@@ js/58-letter-pieces.js
+@@ js/59-stickerbook.js
 @@ js/60-ui.js
 @@ js/62-references.js
 @@ js/65-images-in.js

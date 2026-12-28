@@ -96,7 +96,7 @@
         }
         Ls.push(L);
       }
-      sm.setDoc({ w: 1600, h: 1200, bg: '#E2DFD8', bgImage: null, layers: Ls, active: Ls[0].id });
+      sm.setDoc({ w: 1600, h: 1200, bg: '#E2DFD8', layers: Ls, active: Ls[0].id });
       sm.doc().light.shadows = shadows; sm.request();
       return test.state();
     },

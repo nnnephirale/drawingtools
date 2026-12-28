@@ -10,17 +10,17 @@ function showsPast(L) {
   return (P.size * .24 + 3) * P.vol * 1.6 + 8 + P.size * .9 * P.vol * sh;
 }
 function inkRect() {
-  const b = shownBox(showsPast);
-  if (!b || !anyPlaced()) return rectOf(b || homeBox());
+  const b = shownBox(showsPast), P = picsBox();
+  if (!b || !anyPlaced() || !doc.light.shadows) return rectOf(boxOr(b, P) || homeBox());
   // pieces stand off the paper, so their shadows land further along the light
   const d = lightOf().dir, far = Math.max(0, ...doc.layers.map(L => L.place && inked(L) ? L.place.z : 0)) - groundZ(), k = far / Math.max(d[2], .15);
-  return rectOf(boxOr(b, [b[0] - d[0] * k, b[1] - d[1] * k, b[2] - d[0] * k, b[3] - d[1] * k]));
+  return rectOf(boxOr(boxOr(b, [b[0] - d[0] * k, b[1] - d[1] * k, b[2] - d[0] * k, b[3] - d[1] * k]), P));
 }
 // a session's thumbnail: its home, or, once the drawing has grown past it, the drawing
 function thumbRect() {
-  const b = shownBox();
+  const b = boxOr(shownBox(), picsBox());
   if (!b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return rectOf(homeBox());
-  return rectOf(growBox(doc.bgImage ? boxOr(b, homeBox()) : b, Math.max(b[2] - b[0], b[3] - b[1]) * .05));
+  return rectOf(growBox(b, Math.max(b[2] - b[0], b[3] - b[1]) * .05));
 }
 // render part of the sheet (r, doc px: the home unless told otherwise) at scale S into a 2D canvas. crop trims it to the
 // drawing; bare leaves out the ground and its shade altogether
@@ -31,7 +31,7 @@ function renderTile(S, transparent, crop, bare) {
   const ctx = { field: makeTarget(w, hgt, FIELD), scratch: makeTarget(w, hgt, FIELD), erase: makeTarget(w, hgt, FIELD), group: makeTarget(w, hgt, FIELD), minSig: .7 / S };
   const out = makeTarget(w, hgt, FMT8);
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
-  const layers = doc.layers.filter(L => L.visible && L.strokes.length).flatMap(viewsOf), prev = SCN;   // piles as layers of their own
+  const views = doc.layers.map(L => L.visible && L.strokes.length ? viewsOf(L) : []), layers = views.flat(), prev = SCN;   // piles as layers of their own
   // scene light at this resolution: every layer's height and colour first, then the light, then the picture
   let scn = null;
   if (doc.light.shadows) {
@@ -46,14 +46,17 @@ function renderTile(S, transparent, crop, bare) {
   }
   const sh = SCN.mode === 1 ? 1 / Math.tan(doc.light.height * Math.PI / 180) : 0;   // shadows reach past the strokes
   if (bare) clearTarget(out); else drawBg(out, transparent);
-  for (const L of layers) {
+  views.forEach((Vs, k) => { if (!bare) picsAt(k, out, WHOLE); for (const L of Vs) {
     const lb = [Infinity, Infinity, -Infinity, -Infinity];
     buildLayer(L, ctx, lb);
     const pad = (L.params.size * .24 + 3) * L.params.vol * 1.6 + 6 + L.params.size * .9 * L.params.vol * sh;
     bounds[0] = Math.min(bounds[0], lb[0] - pad); bounds[1] = Math.min(bounds[1], lb[1] - pad);
     bounds[2] = Math.max(bounds[2], lb[2] + pad); bounds[3] = Math.max(bounds[3], lb[3] + pad);
     drawLayer(L, ctx.field.tex, out, w, hgt);
-  }
+  } });
+  if (!bare) picsAt(doc.layers.length, out, WHOLE);
+  const pb = bare ? null : picsBox();
+  if (pb) { bounds[0] = Math.min(bounds[0], pb[0]); bounds[1] = Math.min(bounds[1], pb[1]); bounds[2] = Math.max(bounds[2], pb[2]); bounds[3] = Math.max(bounds[3], pb[3]); }
   let x0 = 0, y0 = 0, x1 = w, y1 = hgt;
   if (crop && isFinite(bounds[0])) {
     x0 = clamp(Math.floor((bounds[0] - tile.x) * S), 0, w); y0 = clamp(Math.floor((bounds[1] - tile.y) * S), 0, hgt);

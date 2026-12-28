@@ -685,3 +685,125 @@ layer's place altogether.
   layers at 2828 × 2121: 50 to 33 ms a frame. That is still over the 16 ms target, and flat drawings are far quicker (about 2 ms).
 - `seenBox` was already the name of a function in 62-references; a second one silently replaced it and Fit went wrong. The build
   now refuses two functions of one name.
+
+## Round 38: The Shadows switch turns off every shadow (27 Dec 2026)
+Marilyn's words: "check if shadows is glitchy i have it switched off but i still see it". Moved pieces cast shadows whatever the
+switch said, on purpose since round 36, because the shadow is what makes depth easy to read. A switch that says off has to
+mean off, so Board → Shadows now decides for moved pieces too, in 2D, 3D and exports. Shadows while drawing (off) also leaves them
+out of the 2D screen, as it does for flat drawings, and exports keep them. New drawings still start with shadows on.
+
+## Round 39: A tilt is for looking, and 3D again turns it off (28 Dec 2026)
+Marilyn's words: "tilt should be more exploratory but clicking on 3d again should turn it off. i played around until my "neutral" looked
+really stilted and cant be undone so i think there was a bug there".
+- **What went wrong.** A tilt was saved with the drawing, but undo only goes back through one visit. Reopen the page and the tilt was
+  simply how the drawing looked, with nothing to undo. Put back only showed in 3D, for one layer at a time. And clicking 3D while in
+  3D did nothing.
+- **A tilt belongs to the 3D view now.** Leaving 3D levels every piece as the camera glides back. Positions (X, Y, Z) stay. In 3D each
+  tilt still undoes; on leaving, those steps go too, so undo in 2D never brings one back or does nothing (`dropTilts`).
+- **3D again leaves 3D**, by click or by 3, for the material of the layer you're on. Clicked mid-glide, it turns back in.
+- **Level** in the Tilt bar levels all pieces and stays in 3D. The X, Y and Z sliders show only in Move.
+- Drawings saved with a tilt open level, keeping their positions.
+- Undo during a Put back glide, or while a piece is held, used to tangle the undo steps. The glide now finishes first, and undo waits
+  for the piece to be let go.
+
+## Round 40: Select with a polygon, add clay to a letter, no more Join (28 Dec 2026)
+Marilyn's words: "can select include polygonal lasso tool? would like to select pieces and add it to numbers/letters/symbols and lets
+remove join entirely".
+- **Lasso or Polygon** in the Select bar, remembered. Polygon sets a corner per click; the first corner, a double click, Enter or Close
+  finishes it. ⌫ or undo takes back the last corner, ⇧ holds 45° steps, and two fingers or Space still pan part way through. It's a switch
+  rather than one tool guessing, because a click in Lasso already means "select everything".
+- **Add to A.** With clay selected and a word in the drawing, the bar offers the letter the clay overlaps most, or else the nearest, and
+  marks that letter while the button is pointed at (always, on touch). The clay then moves, scales and is versioned with the letter, so
+  the next A typed has it too. It takes the word's colour and material, since a word is one layer.
+- **What goes.** A loose selection round a piece on a word leaves the letters' own bits alone. Once moved, all of it goes. Part of one
+  letter can be added to another by dragging it there first.
+- **How it's kept.** A whole stroke from the word's own layer stays that stroke. Anything else is kept as its stamps (`shape: 'piece'`),
+  so it looks as it did; Size still works on it, Smooth and Ends don't. Eraser cuts in clay from another layer are remade stamp by stamp:
+  right for cuts across a stroke, but a nibble off its side is lost.
+- **Moving something drawn on a letter** with Select no longer costs that letter its points.
+- **Join is gone**, with J. Merge / Stack by the brush, and ⌥ for one stroke, still decide how a new stroke lands. Strokes stacked before stay
+  stacked. There is now no way to change a stroke's mind after drawing it.
+
+## Round 41: A drawing as a character (28 Dec 2026)
+Marilyn's words, with a drawn, curled 1: "here is my organically drawn number, how do i add it to "1"?" That was what round 40's request
+meant; Add to A only joins clay to a letter that is already typed.
+- **Use as** in the Select bar, with a one-character field. Type 1 and the selected clay is how 1 is typed from then on, in every drawing in
+  this browser. Any character works, also ones Letters has no shape for.
+- It stands on the baseline at that character's usual height (a dash or a dot goes by its width), and the words leave the room
+  it needs. It takes the word's colour. The drawing itself stays where it is.
+- 1s already typed take it, except any edited by hand. Undo takes all of it back.
+- It's one more version of the letter: tap a typed 1 to switch between the original and the drawn one, or to delete it. It has no points to
+  pull, but can be moved, drawn on and erased.
+- Kept in localStorage (`slip-metal.chars`), about 5 KB a shape, and inside each drawing that uses it, so a session file carries its own.
+- **Its thickness is the word's.** At first it kept the thickness it was drawn at, and Marilyn saw at once that it didn't match: "the size
+  of the brush thickness isn't standardized though". Each of its strokes now has the width of the rope beside it, and Size
+  thickens the whole word together. Thin places stay thin; a pool where the pen was held stays as big against the letter as it was drawn,
+  up to one and a half times the rope,
+  since growing it with the line turned it into a ball. A tight curl can close up at the default Size; a smaller Size opens it. Characters saved before this are put right as they load.
+
+## Round 42: 3D opens in Tilt (28 Dec 2026)
+Marilyn's words: "switch position of turntable and tilt, make tilt the default instead". The 3D bar now reads Tilt, Move, Turntable, and 3D
+opens in Tilt, holding still. Whichever of the three was used last stays chosen until the page is reloaded (leaving 3D used to put Tilt
+back to Turntable). A drag that starts beside every piece still turns the whole drawing.
+
+## Round 43: Metal that looks like metal (28 Dec 2026)
+Marilyn's words, with four references (liquid chrome branches, chrome ribbons on a sky, a pewter ring, a thorned silver cross): "can we
+improve the look of metal clay? right now it looks like a strange outline".
+- **The outline** was the steep sides of every stroke mirroring one flat thing, the darkened board, as an even grey band. The middle
+  mirrored an even grey wall. The references are the opposite: black against white with hard edges, running the length of the stroke.
+- **A new room to mirror** (`metalRoom`): the horizon is tipped towards the light so it runs down the middle of a stroke, with a white wall,
+  a black flag and a lamp above it, and a dark floor with one long tube light below. Sheen sets how hard the edges are: Silver is satin
+  like the ring, Chrome is a mirror. The very edge sinks into shade instead of drawing a line. The lamp burns to white on gold too.
+- **Metal has its own surface direction** (`roundN`), read from the stroke's density: ropes are cylinders, held blobs are domes, joins are
+  smooth saddles. Clay's bevel comes to a point on a blob, which clay hides and a mirror doesn't. The shape itself is unchanged.
+- Clay's nicks and fine dents are left off metal; slow swells along the stroke take their place, so reflections slide and pinch.
+- Clay, stone and slip are unchanged. Metal in saved drawings shows the new look.
+- **Known:** with Wedge ends, a branch that starts inside another stroke can leave a tiny nick there. Pointed ends like the references'
+  come from Wedge ends in Brush, under Flow and ends.
+
+## Round 44: Images are layers, and the first brush you pick counts (28 Dec 2026)
+Marilyn's words: "i open a new session, add an image, and click on stone > basalt / meteorite, but the brush was stuck in" and "also image
+should be its own layer?"
+- **The stuck brush.** A new session has no layer until the first stroke, and picking a material only changed a layer, so the pick was
+  dropped. The colour swatch had the same fault. Both now set what the first stroke will be made of, and the picked one shows as picked.
+  Picking a material also lets go of a picture's frame, so the next drag draws.
+- **An image is a layer** (`pic: true`, beside references in `doc.refs`). It used to be the board itself, with no row in Layers. It comes
+  in fitted to the window at the bottom of the stack, ready to be drawn on. Its row moves, resizes, fades, hides, reorders and deletes it. Several
+  can be added. The board keeps its own colour round it.
+- **At the bottom it's part of the ground**: paper texture, light, shadows and bounce as before. Above strokes it's laid flat, with no
+  shadows on it, since the ones there belong to what it hides.
+- **Exports include it**, also with a transparent background; hide it to export only the strokes. The crop takes in the whole image. As
+  before, it isn't shown in 3D or in the models.
+- Drawings saved with an image as their board open with it as a layer, on a board of its average colour, so they look the same.
+- Layers has New layer, Image and Reference; Board no longer has image buttons.
+
+## Round 45: A trimmed edge stays trimmed when it moves (28 Dec 2026)
+Marilyn's words: "when i use it and get nice sharp edges on my shapes (which i like), lassoing it and shifting causes the shape to expand,
+somewhat undoing 60% of the eraser effect".
+- **Why.** Select moved every stamp inside the lasso, and treated the eraser's stamps like clay. An eraser trimming an edge runs beside
+  the shape, so a close lasso left most of it behind, and the edge grew back.
+- **Now masks are never split.** An erase, Flatten or Roll goes on working, whole, on all the clay that was under it when it was made: what
+  moved and what stayed. `buildMoved` keeps one group for each run of moves some clay took, and carries each mask along with it. A
+  trimmed bar moved once, twice, trimmed between moves, or cut in half matches the original pixel for pixel.
+- **Letters.** An eraser running along a letter's edge now belongs to that letter (it had to cross its middle before), so the trim goes with it.
+- **Add to and Use as** make the cut in the clay's own stamps: one the eraser reaches into draws back to the biggest round that fits beside
+  the cut (`cutWith`). Close to the drawn trim, with slightly rounder corners.
+- Drawings with trimmed pieces moved before this get their trims back when opened.
+
+## Round 46: Stamps, and a stickerbook (28 Dec 2026)
+Marilyn's words: "new mode: stamp / so selecting an element allows it to be added as a stemp / a stamp can be rotated via q e ... in intervals /
+holding down shift while pressing q or e causes it to rotate by 0.5 degrees / click to stamp / stamps and letters carry across sessions,
+like a stickerbook".
+- **Select has Stamp.** It keeps the selection, from however many layers, and puts it in your hand. The Stamp tool (P) shows it under the
+  pointer as it will land. Q and E turn it 15°, with ⇧ half a degree; `[` and `]` size it; a click presses it down, one undo step each.
+  Touch has Size and Angle sliders, and stamps when the finger lifts.
+- **A turn shows at once** by turning the picture, then it's drawn again so the light still comes from the same side.
+- **Trimmed edges stay exact.** The erasing goes with the stamp instead of being baked in, and works on that stamp only: everything pressed
+  at once shares a group (`st.grp`, 27-piles). A trimmed clay bar comes out the same as the original, also one trimmed again after it was
+  pressed and kept as a new stamp. Stone's pits fall differently in each place, as they do for anything drawn in stone.
+- **Its own piece, in its own look.** Stamps never go into a layer you drew, or changing that layer's colour would change them. Those with
+  one look share a layer when nothing above is in the way. Picking a material afterwards starts a new layer instead of turning the stamps.
+- **The book** is kept in this browser and shows in the bar in every drawing: stamps, newest first, then letters. × on hover deletes, with undo.
+- **Letters.** Drawn characters already carried over. Now pulled and drawn-on ones do too: they're in a letter's versions in every drawing (a newly
+  typed letter still starts plain), and can be pressed as stamps in the brush you're on.
+- Known from before: where thick layers overlap several deep, 3D can raise a spike. Stamps make that easier to run into.

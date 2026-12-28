@@ -35,7 +35,7 @@ function drawPieces(target, uv, amt = 1, fine = 1) {
     if (!V.views.length) return;
     const mw = Math.round(w * fine), mh = Math.round(bh * fine), ms = ensureMS(mw, mh), live = fine < 1;
     // the light map, every other frame of a stroke: its shadow a frame behind can't be seen, and the map costs as much as the pieces
-    const sh = live && liveSun && liveFrame % 2 ? liveSun : drawSun(V, li);
+    const sh = target === SCR.t && !ui.previewShadows ? (ensureSun(), null) : live && liveSun && liveFrame % 2 ? liveSun : drawSun(V, li);
     liveSun = live ? sh : null;
     drawMesh(V, ms, mw, mh, null, li, sh);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, ms.lo.fb);
@@ -55,6 +55,11 @@ function drawPieces(target, uv, amt = 1, fine = 1) {
     gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
   }
 }
+// pieces are drawn together, so a picture is either under all of them or over all of them
+function piecePics(top, target, view, screen) {
+  const N = doc.layers.length;
+  for (let k = top ? N : 0; k <= (top ? N : N - 1); k++) picsAt(k, target, view, screen);
+}
 // the screen, whole every time: compositeScreen's part redraws know only a flat picture
 function compositePieces() {
   const w = canvas.width, h = canvas.height, uv = closeup.uv;
@@ -67,11 +72,10 @@ function compositePieces() {
     for (const [V, tex, live] of liveViews) if (live) liveMesh.set(V, [T.live, ...T.liveP.values()].find(t => t.tex === tex));
   }
   drawBg(SCR.t, false, uv);
-  const N = doc.layers.length, refs = top => { for (const r of refsOf()) if (r.visible && (r.z >= N) === top) drawRef(r, SCR.t, uv); };
-  refs(false);
+  piecePics(false, SCR.t, uv, true);
   const age = reduceMotion ? 1 : (performance.now() - groundT) / 320;
   try { drawPieces(SCR.t, uv, clamp(1 - Math.pow(1 - clamp(age, 0, 1), 3), 0, 1), drawing || selDrag || ltDrag ? Math.min(1, Math.sqrt(LIVE_PX / (w * h))) : 1); } finally { liveMesh = null; }
-  refs(true);
+  piecePics(true, SCR.t, uv, true);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, SCR.t.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
   gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -164,8 +168,9 @@ function renderPieces(S, transparent, r) {
     const uv = [(r.x - tile.x) / tile.w, 1 - (r.y + r.h - tile.y) / tile.h, r.w / tile.w, r.h / tile.h];
     SCN = { S: SC, mode: 0, li: lightOf() };
     // the ground is laid over exactly this part of the sheet; the pieces are drawn from wherever their fields lie
-    onTile(r, () => drawBg(out, transparent));
+    onTile(r, () => { drawBg(out, transparent); piecePics(false, out, WHOLE); });
     drawPieces(out, uv);
+    onTile(r, () => piecePics(true, out, WHOLE));
     const px = new Uint8Array(w * hh * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.readPixels(0, 0, w, hh, gl.RGBA, gl.UNSIGNED_BYTE, px);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

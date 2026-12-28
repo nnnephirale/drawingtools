@@ -291,13 +291,13 @@ stage.addEventListener('pointerdown', e => {
     tapDown(e, touches.size);
     if (touches.size >= 2 || penSeen) {
       if (drawing && drawing.touch) cancelStroke();
-      selCancel(); refCancel(); ltCancel();
+      selCancel(); refCancel(); ltCancel(); stampCancel();
       startGesture(); return;
     }
     if (ui.ref && !drawing && refDown(e)) return;
     if (ui.tool === 'lasso') selDown(e);
-    else if (ui.tool === 'join') joinTap(e);
     else if (ui.tool === 'letters') ltDown(e);
+    else if (ui.tool === 'stamp') stampDown(e);
     else if (!drawing) startStroke(e);
     return;
   }
@@ -311,7 +311,7 @@ stage.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   if (e.pointerType === 'pen') { penSeen = true; touches.clear(); gesture = null; tapInfo = null; }
   if (ui.ref && refDown(e)) return;
-  if (ui.tool === 'lasso') selDown(e); else if (ui.tool === 'join') joinTap(e); else if (ui.tool === 'letters') ltDown(e); else startStroke(e);
+  if (ui.tool === 'lasso') selDown(e); else if (ui.tool === 'letters') ltDown(e); else if (ui.tool === 'stamp') stampDown(e); else startStroke(e);
 });
 stage.addEventListener('pointermove', e => {
   if (three.on) { orbitMove(e); return; }
@@ -326,9 +326,9 @@ stage.addEventListener('pointermove', e => {
   }
   if (drawing && drawing.id === e.pointerId) { addSamples(e); request(); }
   if (refDrag && refDrag.id === e.pointerId) refMove(e);
-  if ((lasso && lasso.id === e.pointerId) || (selDrag && selDrag.id === e.pointerId)) selMove(e);
+  if ((lasso && lasso.id === e.pointerId) || (selDrag && selDrag.id === e.pointerId) || (corners && corners.id === e.pointerId)) selMove(e);
   if (ltDrag && ltDrag.id === e.pointerId) ltMove(e);
-  if (e.pointerType !== 'touch') moveRing(e);
+  if (e.pointerType !== 'touch' || stm.down === e.pointerId) moveRing(e);
 });
 function pointerEnd(e) {
   if (orbit.ptrs.has(e.pointerId) || held && held.id === e.pointerId) { orbitUp(e); return; }
@@ -340,19 +340,21 @@ function pointerEnd(e) {
   if (panDrag && panDrag.id === e.pointerId) { panDrag = null; board.classList.remove('grab'); endMove(); }
   if (drawing && drawing.id === e.pointerId) { if (e.type === 'pointercancel') cancelStroke(); else endStroke(); }
   if (refDrag && refDrag.id === e.pointerId) refUp(e);
-  if ((lasso && lasso.id === e.pointerId) || (selDrag && selDrag.id === e.pointerId)) selUp(e);
+  if ((lasso && lasso.id === e.pointerId) || (selDrag && selDrag.id === e.pointerId) || (corners && corners.id === e.pointerId)) selUp(e);
   if (ltDrag && ltDrag.id === e.pointerId) ltUp(e);
+  if (stm.down === e.pointerId) stampUp(e);
 }
 stage.addEventListener('pointerup', pointerEnd);
 stage.addEventListener('pointercancel', pointerEnd);
-stage.addEventListener('pointerleave', e => { if (!drawing) ring.classList.remove('on'); if (ui.tool === 'join') joinShow(null); });
+stage.addEventListener('pointerleave', e => { if (!drawing) ring.classList.remove('on'); if (ui.tool === 'stamp' && stm.down === null) { stm.at = null; ghostAt(); } });
 function moveRing(e) {
   if (ui.ref) { ring.classList.remove('on'); board.classList.remove('nocursor'); refHover(e); return; }
   board.classList.remove('refmove', 'refnw', 'refne');
-  if (ui.tool === 'join') { ring.classList.remove('on'); board.classList.remove('nocursor'); if (!spaceDown && !panDrag) joinShow(joinFind(e), e); return; }
   if (ui.tool === 'letters') { ring.classList.remove('on'); board.classList.remove('nocursor'); ltHover(e); return; }
+  if (ui.tool === 'stamp') { ring.classList.remove('on'); stampHover(e); return; }
   if (ui.tool === 'lasso') {
     ring.classList.remove('on'); board.classList.remove('nocursor');
+    if (corners && corners.id === null && !spaceDown && !panDrag) { corners.at = cornerAt(e); drawSel(); }
     board.classList.toggle('selmove', !!(sel.poly && inPoly(sel.poly, ...screenToDoc(e.clientX, e.clientY))));
     return;
   }
@@ -372,17 +374,25 @@ function moveRing(e) {
 /* Lasso: select and move. Circle something to select it (marching ants), drag inside to move it. A tap with
    nothing selected takes everything in scope (off the board too); a tap elsewhere lets go. Scope is every
    visible layer or just the active one (the chip over the tool). Each drag is one undo step; while the same
-   selection is held, drags keep refining one move op per layer instead of stacking new ones. */
+   selection is held, drags keep refining one move op per layer instead of stacking new ones.
+   Polygon (ui.selPoly) goes round with straight sides instead: each click sets a corner, and the first corner, a
+   double click, Enter or Close finishes it. ⇧ keeps a side to 45° steps; ⌫ or undo takes the last corner back. */
 const selg = $('#selg');
-const sel = { poly: null, layers: [], ops: new Map() };
-let lasso = null, selDrag = null;
+const sel = { poly: null, layers: [], ops: new Map(), to: null };      // to: the letter it could be added to (58-letter-pieces)
+let lasso = null, selDrag = null, corners = null;      // corners: a polygon under way { pts, at: the next corner, id: the pointer placing it, t }
 const polyD = (p, close) => p.length < 4 ? '' : 'M' + p.map((v, i) => (i % 2 ? ',' : i ? ' L' : '') + v.toFixed(1)).join('') + (close ? 'Z' : '');
 function drawSel(dx = 0, dy = 0) {
   let out = '';
   if (lasso) { const d = polyD(lasso.pts, false); out = `<path class="halo" d="${d}"/><path class="ants" d="${d}"/>`; }
+  else if (corners) {
+    const k = docPerPx(), p = corners.pts, d = polyD(corners.at ? [...p, ...corners.at] : p, false), shut = corners.at && closes(corners.at);
+    out = `<path class="halo" d="${d}"/><path class="ants" d="${d}"/>`;
+    for (let i = 0; i < p.length; i += 2) out += `<circle class="corner" cx="${p[i].toFixed(1)}" cy="${p[i + 1].toFixed(1)}" r="${((i ? 2.5 : shut ? 6 : 4) * k).toFixed(2)}" stroke-width="${k.toFixed(3)}"/>`;
+  }
   else if (sel.poly) {
     const d = polyD(sel.poly, true);
-    out = `<g transform="translate(${dx} ${dy})"><path class="tint" d="${d}"/><path class="halo" d="${d}"/><path class="ants" d="${d}"/></g>`;
+    if (sel.to && !selDrag) out = `<path class="goal" d="${clayOf(sel.to.L, sel.to.st).map(s => strokeShape(sel.to.L, sel.to.L.strokes.indexOf(s))).join('')}"/>`;
+    out += `<g transform="translate(${dx} ${dy})"><path class="tint" d="${d}"/><path class="halo" d="${d}"/><path class="ants" d="${d}"/></g>`;
   }
   selg.innerHTML = out;
 }
@@ -393,12 +403,12 @@ function hasInside(L, poly) {
   return hit;
 }
 function dropSel() {
-  if (!sel.poly && !lasso && !selDrag) return;
-  sel.poly = null; sel.layers = []; sel.ops.clear(); lasso = null; selDrag = null;
-  drawSel(); board.classList.remove('selmove');
+  if (!sel.poly && !lasso && !selDrag && !corners) return;
+  sel.poly = sel.to = corners = null; sel.layers = []; sel.ops.clear(); lasso = null; selDrag = null;
+  drawSel(); board.classList.remove('selmove', 'goal');
   updatePill();
 }
-function setSel(poly, layers) { sel.poly = poly; sel.layers = layers.map(L => L.id); sel.ops.clear(); drawSel(); updatePill(); }
+function setSel(poly, layers) { sel.poly = poly; sel.layers = layers.map(L => L.id); sel.ops.clear(); sel.to = letterPlan(); drawSel(); updatePill(); }
 function selectAll(ls = scopeLayers()) {
   const b = [Infinity, Infinity, -Infinity, -Infinity];
   for (const L of ls) eachPlaced(L, (x, y, r, erase) => {
@@ -422,11 +432,43 @@ function selDown(e) {
     selDrag = { id: e.pointerId, x0: x, y0: y, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, snap: null, base: null };
     return;
   }
+  if (ui.selPoly) {
+    if (!corners) { dropSel(); corners = { pts: [], at: null, id: null, t: 0 }; }
+    corners.id = e.pointerId; corners.touch = e.pointerType === 'touch'; corners.at = cornerAt(e); drawSel();
+    return;
+  }
   const had = !!sel.poly;
   dropSel();
   lasso = { id: e.pointerId, pts: [x, y], sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, far: 0, had };
 }
+// where the next corner goes: the pointer, or on a 45° step of the screen from the last corner with ⇧
+function cornerAt(e) {
+  const [x, y] = screenToDoc(e.clientX, e.clientY), p = corners.pts, n = p.length;
+  if (!e.shiftKey || !n || closes([x, y])) return [x, y];
+  const dx = x - p[n - 2], dy = y - p[n - 1], a = Math.round((Math.atan2(dy, dx) + view.r) / (Math.PI / 4)) * Math.PI / 4 - view.r, l = dx * Math.cos(a) + dy * Math.sin(a);
+  return [p[n - 2] + Math.cos(a) * l, p[n - 1] + Math.sin(a) * l];
+}
+const closes = ([x, y]) => corners.pts.length >= 6 && Math.hypot(x - corners.pts[0], y - corners.pts[1]) < (corners.touch ? 22 : 10) * docPerPx();
+function setCorner(e) {
+  const c = corners, n = c.pts.length, now = performance.now(), again = n && Math.hypot(c.at[0] - c.pts[n - 2], c.at[1] - c.pts[n - 1]) < (c.touch ? 14 : 4) * docPerPx();
+  c.id = null;
+  if (closes(c.at) || (again && now - c.t < 450 && n >= 6)) { closeCorners(); return; }
+  if (!again) c.pts.push(...c.at);
+  c.t = now;
+  if (c.touch) c.at = null;
+  drawSel(); updatePill();
+}
+function closeCorners() {
+  if (!corners || corners.pts.length < 6) return;
+  const p = corners.pts; corners = null;
+  takeInside(p); updatePill();
+}
+function cornerBack() {
+  corners.pts.length -= 2; corners.id = null;
+  if (!corners.pts.length) dropSel(); else { drawSel(); updatePill(); }
+}
 function selMove(e) {
+  if (corners) { corners.at = cornerAt(e); drawSel(); return; }
   if (lasso) {
     lasso.far = Math.max(lasso.far, Math.hypot(e.clientX - lasso.sx, e.clientY - lasso.sy));
     if (Math.hypot(e.clientX - lasso.lx, e.clientY - lasso.ly) < 3) return;
@@ -453,23 +495,28 @@ function selMove(e) {
   for (const id of sel.layers) dirty.add(id);
   drawSel(g.dx, g.dy); request();
 }
-function selUp() {
+function takeInside(poly) {
+  const ls = poly.length >= 6 ? scopeLayers().filter(L => hasInside(L, poly)) : [];
+  if (!ls.length) { drawSel(); toast(ui.selAll ? 'Nothing inside the selection' : `Nothing of ${activeLayer()?.name || 'this layer'} inside`); return; }
+  setSel(poly, ls);
+}
+function selUp(e) {
+  if (corners) { if (e && e.type !== 'pointercancel') setCorner(e); else selCancel(); return; }
   if (lasso) {
     const l = lasso; lasso = null;
     if (l.far < 6) { drawSel(); if (!l.had) selectAll(); return; }       // a tap
-    const poly = simplify(l.pts);
-    const ls = poly.length >= 6 ? scopeLayers().filter(L => hasInside(L, poly)) : [];
-    if (!ls.length) { drawSel(); toast(ui.selAll ? 'Nothing inside the lasso' : `Nothing of ${activeLayer()?.name || 'this layer'} inside`); return; }
-    setSel(poly, ls);
+    takeInside(simplify(l.pts));
     return;
   }
   const g = selDrag; selDrag = null;
   if (!g || !g.moved) return;
   sel.poly = sel.poly.map((v, i) => v + (i % 2 ? g.dy : g.dx));
-  drawSel();
+  sel.to = letterPlan();
+  drawSel(); updatePill();
   commit(g.snap); renderLayers();
 }
 function selCancel() {
+  if (corners) { corners.id = null; corners.at = null; if (corners.pts.length) drawSel(); else dropSel(); }      // a second finger is panning: the corners stay
   if (lasso) { lasso = null; drawSel(); }
   if (selDrag) selUp();
 }
@@ -489,43 +536,6 @@ function deleteSel() {
   toast('Selection deleted', { label: 'Undo', fn: undo });
 }
 
-/* Join: point at a stroke of the active layer to see it; a click unmerges it (it stacks, lying on what it
-   touched) or merges a stacked one back. Only strokes that touch something drawn before them offer either,
-   since one that touches nothing looks the same both ways. */
-const jtip = $('#jtip');
-let joinKey = '';
-function joinFind(e) {
-  const L = activeLayer();
-  if (!L || !L.visible || !L.strokes.length) return null;
-  const [x, y] = pointOn(L, e), i = strokeAt(L, x, y);
-  return i >= 0 && pileInfo(L).touch[i] ? { L, i, st: L.strokes[i] } : null;
-}
-function joinShow(hit, e) {
-  const key = hit ? `${hit.L.id}:${hit.i}:${!!hit.st.stack}:${hit.L.strokes.length}` : '';
-  if (key !== joinKey) {
-    joinKey = key;
-    selg.innerHTML = hit ? `<path class="join" d="${strokeShape(hit.L, hit.i)}"/>` : '';
-    if (hit) jtip.textContent = hit.st.stack ? 'Merge' : 'Unmerge';
-    jtip.classList.toggle('on', !!hit);
-  }
-  if (hit && e) jtip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 16}px)`;
-}
-function joinClear() { if (joinKey) { joinKey = ''; selg.innerHTML = ''; jtip.classList.remove('on'); } }
-function joinTap(e) {
-  const hit = joinFind(e);
-  if (!hit) { joinShow(null); return; }
-  const { L, i, st } = hit;
-  mutate(() => {
-    const n = { ...st };
-    if (st.stack) delete n.stack; else n.stack = true;
-    L.strokes[i] = n;                  // a new stroke object, so the snapshot undo restores keeps the old one
-    dirty.add(L.id);
-  });
-  gcTargets();                         // a pile merged away frees its field
-  joinShow(joinFind(e), e);
-  request();
-}
-
 addEventListener('keydown', e => { if (e.key === 'Shift') shiftDown = true; });
 addEventListener('keyup', e => { if (e.key === 'Shift') shiftDown = false; });
 addEventListener('keydown', e => {
@@ -534,10 +544,12 @@ addEventListener('keydown', e => {
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
   if (mod || e.altKey) return;
-  if (e.key === ' ') { e.preventDefault(); if (!spaceDown) { spaceDown = true; board.classList.add('grab'); ring.classList.remove('on'); } return; }
+  if (e.key === ' ') { e.preventDefault(); if (!spaceDown) { spaceDown = true; board.classList.add('grab'); ring.classList.remove('on'); ghostAt(); } return; }
   const k = e.key.toLowerCase();
+  if (ui.tool === 'stamp' && (k === 'q' || k === 'e')) { e.preventDefault(); turnStamp((k === 'e' ? 1 : -1) * (e.shiftKey ? TURN_FINE : TURN)); return; }
   if (k === '[' || k === ']') {
     const f = k === ']' ? 1.15 : 1 / 1.15;
+    if (ui.tool === 'stamp') { sizeStamp(f); return; }
     if (ui.tool === 'erase') ui.eraser = clamp(Math.round(ui.eraser * f), 4, 240);
     else if (MODS[ui.tool]) ui.mods[ui.tool].size = clamp(Math.round(ui.mods[ui.tool].size * f), 8, 240);
     else { const L = activeLayer(); if (L) setParam(L, 'size', clamp(Math.round(L.params.size * f), 2, 140)); }
@@ -547,12 +559,14 @@ addEventListener('keydown', e => {
   else if (k === 'e') setTool(ui.tool === 'erase' ? ui.brush : 'erase');
   else if (k === 'f') setTool(ui.tool === 'flatten' ? ui.brush : 'flatten');
   else if (k === 'r') setTool(ui.tool === 'roll' ? ui.brush : 'roll');
-  else if (k === '3') setTool(ui.tool === 'view' ? ui.brush : 'view');
+  else if (k === '3') toggle3D();
   else if (k === 's') togglePanel();
-  else if (k === 'escape') { if (ui.ref) selectRef(null); else if (sel.poly) dropSel(); else togglePanel(false); }
+  else if (k === 'escape') { if (ui.ref) selectRef(null); else if (sel.poly || corners) dropSel(); else if (ui.tool === 'stamp') setTool(ui.brush); else togglePanel(false); }
   else if (k === 'l') setTool(ui.tool === 'lasso' ? ui.brush : 'lasso');
+  else if (k === 'p') setTool(ui.tool === 'stamp' ? ui.brush : 'stamp');
   else if (k === 'a') { e.preventDefault(); setTool(ui.tool === 'letters' ? ui.brush : 'letters'); }
-  else if (k === 'j') setTool(ui.tool === 'join' ? ui.brush : 'join');
+  else if (k === 'enter' && corners) { e.preventDefault(); closeCorners(); }
+  else if ((k === 'backspace' || k === 'delete') && corners) { e.preventDefault(); cornerBack(); }
   else if ((k === 'backspace' || k === 'delete') && sel.poly) { e.preventDefault(); deleteSel(); }
   else if (k === '0') fitView();
   else if (k === 't' && !three.on) turnBy(e.shiftKey ? -QUARTER : QUARTER);
@@ -560,6 +574,6 @@ addEventListener('keydown', e => {
   else if (k === '=' || k === '+') zoomStep(1);
   else if (k === '-') zoomStep(-1);
 });
-addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; board.classList.remove('grab'); } });
+addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; board.classList.remove('grab'); if (ui.tool === 'stamp') ghostAt(); } });
 addEventListener('blur', () => { spaceDown = shiftDown = false; board.classList.remove('grab'); });
 

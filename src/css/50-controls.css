@@ -46,7 +46,7 @@
 .sec{font:600 12px/1 var(--font);color:var(--ink-3);padding:14px 4px 4px}
 .pane > .sec:first-child{padding-top:6px}
 .hint{color:var(--ink-3);padding:2px 4px;line-height:1.5;font-size:12px}
-.hint kbd{font:500 11px/1 var(--font);color:var(--ink-2);padding:2px 5px;border-radius:5px;background:var(--chip)}
+.hint kbd,.chint kbd{font:500 11px/1 var(--font);color:var(--ink-2);padding:2px 5px;border-radius:5px;background:var(--chip)}
 
 /* segmented control with a gliding thumb */
 .seg{position:relative;display:flex;background:var(--chip);border-radius:999px;padding:2px;height:34px;flex:none}

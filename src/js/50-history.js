@@ -5,15 +5,16 @@ const hist = { undo: [], redo: [] };
 const cloneAlt = a => a && Object.fromEntries(Object.entries(a).map(([k, v]) => [k, { ...v }]));
 const cloneLayers = ls => ls.map(L => ({ ...L, params: { ...L.params }, alt: cloneAlt(L.alt), strokes: L.strokes.slice(), ops: (L.ops || []).map(o => ({ ...o })) }));
 const cloneRefs = rs => (rs || []).map(r => ({ ...r }));
-const snapshot = () => ({ w: doc.w, h: doc.h, bg: doc.bg, bgImage: doc.bgImage, light: { ...doc.light }, active: doc.active, layers: cloneLayers(doc.layers), refs: cloneRefs(doc.refs) });
+const snapshot = () => ({ w: doc.w, h: doc.h, bg: doc.bg, light: { ...doc.light }, active: doc.active, layers: cloneLayers(doc.layers), refs: cloneRefs(doc.refs), chars, bin: binned });
 function commit(snap) {
   hist.undo.push(snap); if (hist.undo.length > 150) hist.undo.shift();
   hist.redo.length = 0; updUndo(); docDirty = true; save();
 }
-function mutate(fn) { const s = snapshot(); fn(); commit(s); }
+function mutate(fn) { endGlide(); const s = snapshot(); fn(); commit(s); }
 let editSnap = null;
-const beginEdit = () => { if (!editSnap) editSnap = snapshot(); };
-const endEdit = () => { if (editSnap) { commit(editSnap); editSnap = null; } };
+const beginEdit = () => { endGlide(); if (!editSnap) editSnap = snapshot(); };
+// tilt: the step only tilted a piece, so it's dropped when 3D is left (dropTilts)
+const endEdit = tilt => { if (editSnap) { if (tilt === true) editSnap.tilt = true; commit(editSnap); editSnap = null; } };
 const beginEditDoc = beginEdit, endEditDoc = endEdit;
 /* What a layer's field is built from: its strokes (as objects: an edit always makes a new one, so snapshots
    share the old), moves, brush and the geometry settings. A layer whose key is the same before and after an
@@ -32,9 +33,9 @@ function strokesBox(a, b, P) {
   return box;
 }
 function restore(s) {
-  dropSel();
+  dropSel(); setChars(s.chars); setBin(s.bin);
   const sized = s.w !== doc.w || s.h !== doc.h, was = new Map(doc.layers.map(L => [L.id, L]));
-  doc = withLight({ w: s.w, h: s.h, bg: s.bg, bgImage: s.bgImage, light: s.light, active: s.active, layers: cloneLayers(s.layers), refs: cloneRefs(s.refs) });
+  doc = withLight({ w: s.w, h: s.h, bg: s.bg, light: s.light, active: s.active, layers: cloneLayers(s.layers), refs: cloneRefs(s.refs) });
   if (ui.ref && !refById(ui.ref)) ui.ref = null;
   refDrag = null; ltDrag = null; ltNew = null;
   const changed = [];
@@ -56,8 +57,9 @@ function restore(s) {
   if (L) { ui.brush = L.brush; if (brushTool()) ui.tool = L.brush; }
   afterChange();
 }
-function undo() { if (drawing) return; const s = hist.undo.pop(); if (!s) return; hist.redo.push(snapshot()); restore(s); updUndo(); docDirty = true; save(); }
-function redo() { if (drawing) return; const s = hist.redo.pop(); if (!s) return; hist.undo.push(snapshot()); restore(s); updUndo(); docDirty = true; save(); }
+const stepBack = s => { const n = snapshot(); if (s.tilt) n.tilt = true; return n; };
+function undo() { if (drawing || held) return; if (corners) { cornerBack(); return; } endGlide(); const s = hist.undo.pop(); if (!s) return; hist.redo.push(stepBack(s)); restore(s); updUndo(); docDirty = true; save(); }
+function redo() { if (drawing || held) return; endGlide(); const s = hist.redo.pop(); if (!s) return; hist.undo.push(stepBack(s)); restore(s); updUndo(); docDirty = true; save(); }
 function updUndo() { $('#undo').disabled = !hist.undo.length; $('#redo').disabled = !hist.redo.length; }
 
 /* Sessions. Every drawing is a session in IndexedDB: 'meta' holds the list (name, dates, thumbnail),
@@ -114,16 +116,18 @@ async function blobCanvas(b) {
 }
 async function docRecord(d, id) {
   const layers = d.layers.map(L => ({ id: L.id, brush: L.brush, name: L.name, visible: L.visible, seed: L.seed, params: { ...L.params }, alt: cloneAlt(L.alt), ...(L.text ? { text: L.text } : {}), ...(L.place ? { place: L.place } : {}),
-    strokes: L.strokes.map(s => ({ ...s, pts: packPts(s.pts, s.of) })),
+    strokes: L.strokes.map(s => ({ ...s, pts: packPts(s.pts, s.of || s.shape === 'piece') })),
     ops: (L.ops || []).map(o => ({ ...o, poly: o.poly && o.poly.map(r1), dx: r1(o.dx || 0), dy: r1(o.dy || 0) })) }));
   const refs = await Promise.all((d.refs || []).map(async ({ img, ...r }) => ({ ...r, img: await canvasBlob(img) })));
-  return { id, v: SESSION_V, renderer: RENDERER, w: d.w, h: d.h, bg: d.bg, light: d.light, active: d.active, layers, refs,
-    bgImage: d.bgImage ? await canvasBlob(d.bgImage) : null };
+  return { id, v: SESSION_V, renderer: RENDERER, w: d.w, h: d.h, bg: d.bg, light: d.light, active: d.active, layers, refs };
 }
 async function docFromRecord(r) {
-  const d = withLight({ w: r.w, h: r.h, bg: r.bg, light: r.light, active: r.active, bgImage: r.bgImage ? await blobCanvas(r.bgImage).catch(() => null) : null,
-    layers: (r.layers || []).map(L => ({ ...L, params: { ...DEF[L.brush], ...ownLight(L, r.light) } })),
+  const d = withLight({ w: r.w, h: r.h, bg: r.bg, light: r.light, active: r.active,
+    layers: (r.layers || []).map(L => leveled(evenLayer({ ...L, params: { ...DEF[L.brush], ...ownLight(L, r.light) } }))),      // tilts used to be kept
     refs: (await Promise.all((r.refs || []).map(async x => ({ ...x, img: x.img ? await blobCanvas(x.img).catch(() => null) : null })))).filter(x => x.img) });
+  // an image used to be the board itself, filling the drawing's home with its average colour past the edges: now it's a layer
+  const was = r.bgImage && await blobCanvas(r.bgImage).catch(() => null);
+  if (was) { d.refs.unshift(newPic(was, { x: 0, y: 0, w: r.w, h: r.h }, 'Image')); d.bg = toHex(avgOfImage(was)); }
   if (!d.layers.some(L => L.id === d.active)) d.active = d.layers.length ? d.layers[d.layers.length - 1].id : null;
   return d;
 }
@@ -142,7 +146,7 @@ function savePrefs() {
   if (isLab || !prefsReady) return;
   try {
     localStorage.setItem(KEY, JSON.stringify({ v: 4, cur: session ? session.id : null, last: lastParams,
-      ui: { tool: ui.tool === 'view' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spinEase: ui.spinEase, selAll: ui.selAll, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
+      ui: { tool: ui.tool === 'view' || ui.tool === 'stamp' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spinEase: ui.spinEase, selAll: ui.selAll, selPoly: ui.selPoly, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
   } catch (e) {}
 }
 function save() {
@@ -156,6 +160,7 @@ function saveNow() {
   savePrefs();
   if (!docDirty || !session || !DB.ok) return saving;
   docDirty = false;
+  keepLetters();
   const s = session, d = doc;
   saving = saving.then(async () => {
     const rec = await docRecord(d, s.id);
@@ -185,6 +190,7 @@ async function flush() {
 }
 // a board opens on the material of the layer it was left on; one with no layer yet opens on OPEN_BRUSH
 function adoptBrush() {
+  if (activeLayer() && onlyStamps(activeLayer())) doc.active = null;      // (you draw beside stamps, not into them)
   const L = activeLayer();
   ui.brush = L ? L.brush : OPEN_BRUSH;
   if (brushTool() || (!L && (ui.tool === 'erase' || MODS[ui.tool]))) ui.tool = ui.brush;
@@ -218,7 +224,7 @@ async function startSession(d, name) {
 }
 const newSession = () => guarded(async () => {
   await flush();
-  await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, bgImage: null, light: { ...LIGHT_DEF }, layers: [], active: null });
+  await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, light: { ...LIGHT_DEF }, layers: [], active: null });
   toast(`${session.name} started`);
 });
 const deleteSession = id => guarded(async () => {
@@ -231,7 +237,7 @@ const deleteSession = id => guarded(async () => {
   if (session && session.id === id) {
     session = null;
     if (sessions.length) { const next = sessions[0]; session = next; setDocument(await docFromRecord(await DB.get('docs', next.id))); savePrefs(); }
-    else await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, bgImage: null, light: { ...LIGHT_DEF }, layers: [], active: null });
+    else await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, light: { ...LIGHT_DEF }, layers: [], active: null });
   }
   renderSessions();
   toast(`${meta.name} deleted`, { label: 'Undo', fn: async () => {
@@ -247,15 +253,14 @@ function renameSession(name) {
   renderSessions();
 }
 
-// a session file: the same record as on disk, with the background image inlined, for the Files app
+// a session file: the same record as on disk, with its pictures inlined, for the Files app
 async function saveSessionFile() {
   if (!session) return;
   await flush();
   const rec = await docRecord(doc, session.id);
   const dataOf = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
-  const bgImage = rec.bgImage ? await dataOf(rec.bgImage) : null;
   const refs = await Promise.all(rec.refs.map(async x => ({ ...x, img: await dataOf(x.img) })));
-  const out = { app: 'slip-metal', ...rec, bgImage, refs, name: session.name, created: session.created };
+  const out = { app: 'slip-metal', ...rec, refs, name: session.name, created: session.created };
   delete out.id;
   const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
   const slug = session.name.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'session';
@@ -301,7 +306,7 @@ function loadPrefs() {
   if (ui.tool !== 'erase' && !MODS[ui.tool] && !BRUSHES.includes(ui.tool)) ui.tool = ui.brush;
   if (d.ui && d.ui.panel === false) panel.setAttribute('hidden-state', '');
   // v1 kept the one drawing in localStorage; it becomes the first session
-  const legacy = d.v === 1 && Array.isArray(d.layers) ? { w: d.w, h: d.h, bg: d.bg, active: d.active, bgImage: null, layers: d.layers } : null;
+  const legacy = d.v === 1 && Array.isArray(d.layers) ? { w: d.w, h: d.h, bg: d.bg, active: d.active, layers: d.layers } : null;
   return { cur: d.cur, legacy };
 }
 

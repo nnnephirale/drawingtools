@@ -58,7 +58,7 @@
 }
 .ltfield::placeholder{color:var(--ink-3)}
 .ltfield:focus{background:var(--white);box-shadow:var(--float)}
-@media (pointer:coarse){ .ltfield{font-size:16px;width:180px} }
+@media (pointer:coarse){ .ltfield{font-size:16px;width:180px} .ctx .chfield{font-size:16px} }
 /* the versions of a letter, by the letter: the original, then the edited ones */
 .ltver{
   position:fixed;z-index:5;display:flex;align-items:center;gap:2px;padding:4px;border-radius:18px;max-width:min(420px,calc(100vw - 24px));overflow-x:auto;scrollbar-width:none;
@@ -83,6 +83,23 @@
 @media (hover:none){ .ltver .v button[aria-pressed="true"] + .x{opacity:1;pointer-events:auto;width:18px;height:18px;padding:5px} .ltver .v .x::after{inset:-5px} }
 .ltver svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
 @media (prefers-reduced-motion:reduce){ .ltver{transform:none;transition:opacity .16s ease} }
+/* the stickerbook: stamps, then letters, in a row that scrolls sideways */
+.stbook{display:flex;align-items:center;gap:2px;max-width:min(300px,40vw);overflow-x:auto;scrollbar-width:none;border-radius:14px}
+.stbook::-webkit-scrollbar{display:none}
+.stbook .csep{flex:none}
+.stbook .v{position:relative;flex:none;display:flex}
+.stbook button{appearance:none;border:0;background:transparent;cursor:pointer;color:var(--ink-3);transition:color .2s ease,background .2s ease,box-shadow .2s ease,transform .16s var(--ease-out)}
+.stbook .st{width:40px;height:40px;padding:5px;border-radius:12px}
+.stbook .st img{display:block;width:100%;height:100%;object-fit:contain;transition:transform .25s var(--ease)}
+.stbook button:active{transform:scale(.96)}
+.stbook .st[aria-pressed="true"]{color:var(--ink);background:var(--white);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.1)}
+.stbook svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.stbook .x{position:absolute;right:0;top:0;width:16px;height:16px;padding:4px;border-radius:50%;background:var(--btn);color:var(--ink-2);opacity:0;pointer-events:none}
+.stbook .x::after{content:'';position:absolute;inset:-2px}
+.stbook .x:focus-visible{opacity:1}
+@media (hover:hover){ .stbook .st:hover{color:var(--ink)} .stbook .st:hover img{transform:translateY(-1px)} .stbook .v:hover .x{opacity:1;pointer-events:auto} .stbook .x:hover{background:var(--btn-h);color:var(--ink)} }
+@media (hover:none){ .stbook .st[aria-pressed="true"] + .x{opacity:1;pointer-events:auto;width:18px;height:18px;padding:5px} }
+@media (max-width:1120px){ .chint.keys{display:none} }
 /* preset colours: each one a small ball of the material; the one in use is ringed */
 .pballs{display:flex;align-items:center;gap:1px}
 .pb{
@@ -101,6 +118,12 @@
 }
 .cbtn:hover{background:rgba(0,0,0,.045);color:var(--ink)}
 .cbtn:active{transform:scale(.97)}
+.chfield{width:34px;height:26px;margin:0 -6px 0 2px;border:0;outline:0;border-radius:999px;background:var(--chip);color:var(--ink);text-align:center;
+  font:500 13px/1 var(--font);transition:background .2s ease,box-shadow .2s ease}
+.chfield::placeholder{color:var(--ink-3)}
+.chfield:focus{background:#fff;box-shadow:var(--float)}
+.chfield:focus::placeholder{color:transparent}
+.cbtn:has(.chfield):active{transform:none}
 .cbtn.fill{background:var(--btn);color:var(--ink)}
 .cbtn.fill:hover{background:var(--btn-h)}
 .cbtn .ball{width:14px;height:14px}
@@ -109,12 +132,14 @@
 .cbtn .nm{max-width:120px;overflow:hidden;text-overflow:ellipsis}
 
 /* narrow windows: the shaping and view tools drop their words (titles keep them) */
-@media (max-width:1120px){ body:has(.panel:not([hidden-state])) .tools button:not([data-tool="clay"]):not([data-tool="stone"]) .lbl{display:none} }
-@media (max-width:860px){ .tools button:not([data-tool="clay"]):not([data-tool="stone"]) .lbl{display:none} .tools button{padding:0 11px} }
+@media (max-width:1270px){ body:has(.panel:not([hidden-state])) .tools button:not([data-tool="clay"]):not([data-tool="stone"]) .lbl{display:none} }
+@media (max-width:930px){ .tools button:not([data-tool="clay"]):not([data-tool="stone"]) .lbl{display:none} .tools button{padding:0 11px} }
+@media (min-width:780px) and (max-width:930px){ body:has(.panel:not([hidden-state])) .tools .lbl{display:none} body:has(.panel:not([hidden-state])) .tools button{padding:0 8px} body:has(.panel:not([hidden-state])) :is(.dsep,.psep){margin:0 1px} }
 @media (max-width:779px){
   body:has(.panel:not([hidden-state])) .dockwrap{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(12px)}
   .ctx{overflow-x:auto;scrollbar-width:none}
   .ctx .ctrl{width:150px}
+  .ctx .act{order:-1}      /* what to do next comes first, not past the edge */
 }
 @media (max-width:480px){
   .tools .lbl{display:none} .dsep,.psep{margin:0 1px}

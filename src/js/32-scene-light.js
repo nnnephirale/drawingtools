@@ -115,12 +115,21 @@ function sceneBegin(S, n) {
   gl.disable(gl.BLEND);
   gl.bindFramebuffer(gl.FRAMEBUFFER, S.hT.fb); gl.viewport(0, 0, S.w, S.h);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-  ensureImgTex();
   fullscreen(PR.scene, S.aT, u => {
-    bindTex(0, null); bindTex(1, doc.bgImage ? imgTex : null); bindTex(2, null);
+    bindTex(0, null); bindTex(1, null); bindTex(2, null);
     gl.uniform1i(u.uField, 0); gl.uniform1i(u.uTex, 1); gl.uniform1i(u.uBase, 2); gl.uniform1i(u.uMode, 2);
-    gl.uniform3f(u.uCol, ...(doc.bgImage ? pageRgb() : bgSrgb())); gl.uniform1i(u.uImg, doc.bgImage ? 1 : 0); gl.uniform4f(u.uImgR, ...homeUv());
+    gl.uniform3f(u.uCol, ...bgSrgb()); gl.uniform1i(u.uImg, 0);
   });
+  for (const r of groundPics()) {      // image layers at the bottom throw their colours back too
+    const tex = texOfRef(r);
+    gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    fullscreen(PR.scene, S.aT, u => {
+      bindTex(0, null); bindTex(1, tex); bindTex(2, null);
+      gl.uniform1i(u.uField, 0); gl.uniform1i(u.uTex, 1); gl.uniform1i(u.uBase, 2); gl.uniform1i(u.uMode, 2);
+      gl.uniform1i(u.uImg, 1); gl.uniform1f(u.uK, r.opacity); gl.uniform4f(u.uImgR, ...onTileUv(r));
+    });
+    gl.disable(gl.BLEND); bindTex(1, null);
+  }
 }
 function sceneAdd(S, L, tex, k) {
   // what it stands on: the heights so far, blurred over about its radius, into its channel of a base target
@@ -246,7 +255,7 @@ function updateScene() {
   if (!SC.ok) { freeScene(SC); SC.ok = false; return false; }
   const Lt = doc.light, steps = ui.previewShadows ? SHADOW_STEPS : 0;
   const vs = doc.layers.filter(L => L.visible).flatMap(texViews);     // a layer's piles each stand on what's under them
-  const lookOf = (id, builds = T.builds) => [SC.w, SC.h, tile.x, tile.y, tile.w, tile.h, doc.bg, imgId(doc.bgImage), Lt.angle, Lt.height, Lt.soft, steps, builds, id,
+  const lookOf = (id, builds = T.builds) => [SC.w, SC.h, tile.x, tile.y, tile.w, tile.h, doc.bg, picSig(groundPics()), Lt.angle, Lt.height, Lt.soft, steps, builds, id,
     ...vs.map(([L]) => `${L.id}:${L.params.vol}:${L.params.merge}:${L.params.edge}:${L.params.size}:${L.params.color || L.params.c1}`)].join('|');
   const look = lookOf(drawing ? drawing.L.id : '');
   const sig = fieldGen + '|' + look, was = SC.sig;
