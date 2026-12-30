@@ -18,7 +18,8 @@ function pieceStamps(st, P, out, minSig) {
   }
 }
 // stamps a (x, y, sigma, weight, r, …) of stroke st in layer L, as a stroke of layer to
-function asPiece(L, st, a, to) {
+function asPiece(L, st, a, to, d) {
+  if (st.fill) return shapePiece(L, st, d || [0, 0], to);
   const mask = isMask(st), A = mask ? ERASE_A : mergeA(L.params.merge), k = seenScale(L) / seenScale(to), pts = [];
   for (let i = 0; i < a.length; i += 5) {
     const [x, y] = L === to ? [a[i], a[i + 1]] : onto(to, ...seen(L, a[i], a[i + 1])), w = a[i + 3] / A, line = Math.abs(w) < DAB;
@@ -41,8 +42,9 @@ function picked(L, wide = 1) {
     PIECE.reset(); strokeStamps(st, L.params, PIECE, doc.w, doc.h, .7 / (T.S || 1));
     const was = PIECE.a.slice(0, PIECE.n), lab = moves ? placeStamps(L, i, PIECE, 0, tree) : null, a = PIECE.a, got = [];
     let whole = true, d = null;
+    const all = st.fill && !live && mostIn(poly, a, 0, PIECE.n);
     for (let k = 0, q = 0; k < PIECE.n; k += 5, q++) {
-      if (lab && lab[q] === -2 || !(live ? lab[q] === j : inPoly(poly, a[k], a[k + 1]))) { whole = false; continue; }
+      if (lab && lab[q] === -2 || !(live ? lab[q] === j : st.fill ? all : inPoly(poly, a[k], a[k + 1]))) { whole = false; continue; }
       const dx = a[k] - was[k], dy = a[k + 1] - was[k + 1];
       if (!d) d = [dx, dy]; else if (Math.hypot(dx - d[0], dy - d[1]) > .01) whole = false;
       got.push(a[k], a[k + 1], a[k + 2], a[k + 3], a[k + 4]);
@@ -59,6 +61,7 @@ function picked(L, wide = 1) {
     for (const w of ways) {
       const [dx, dy] = moves ? carriedBy(moves, tree.ways[w], i) : [0, 0], at = dx + ',' + dy;
       if (seenAt.has(at)) continue; seenAt.add(at);
+      if (st.fill) { out.push({ L, st, i, a: PIECE.a.slice(0, PIECE.n), whole: false, d: [dx, dy] }); continue; }
       for (let k = 0; k < PIECE.n; k += 5) {
         const x = a[k] + dx, y = a[k + 1] + dy, r = a[k + 4], e = r * wide;
         if (x + e > b[0] && x - e < b[2] && y + e > b[1] && y - e < b[3]) got.push(x, y, a[k + 2], a[k + 3], r);
@@ -74,7 +77,7 @@ function picked(L, wide = 1) {
    nothing else. Clay that is only letters is offered to another letter once it lies on it. */
 function letterPlan() {
   if (!sel.poly || !doc.layers.some(L => L.visible && L.text && L.strokes.some(s => s.lt))) return null;
-  const from = sel.layers.map(layerById).filter(Boolean).map(L => ({ L, ...picked(L) })), all = from.flatMap(f => f.list);
+  const from = sel.layers.map(layerById).filter(L => L && !L.params.slab).map(L => ({ L, ...picked(L) })), all = from.flatMap(f => f.list);
   const loose = all.some(p => !isMask(p.st) && !letterId(p.st)), moved = from.some(f => f.moved);
   for (const f of from) if (loose && !moved) { f.list = f.list.filter(p => !letterId(p.st)); if (f.list.every(p => isMask(p.st))) f.list = []; }
   const clay = from.flatMap(f => f.list).filter(p => !isMask(p.st)), P = [];
@@ -211,7 +214,7 @@ function setChars(c) {
 }
 function shapeFrom(ch) {
   let on = [];
-  const from = sel.layers.map(layerById).filter(L => L && L.visible).map(L => ({ L, list: picked(L).list })).filter(f => f.list.some(p => !isMask(p.st)));
+  const from = sel.layers.map(layerById).filter(L => L && L.visible && !L.params.slab).map(L => ({ L, list: picked(L).list })).filter(f => f.list.some(p => !isMask(p.st)));
   const to = { params: { size: 100, merge: 0 } }, b = [Infinity, Infinity, -Infinity, -Infinity];
   for (const { L, list } of from) {
     let out = [];

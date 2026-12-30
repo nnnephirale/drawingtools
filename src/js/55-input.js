@@ -62,7 +62,10 @@ function addSamples(e) {
 function startStroke(e) {
   keepTile();             // a pan just before may not have had its frame yet
   const snap = snapshot();
-  let L = activeLayer();
+  let L = activeLayer(), made = false;
+  const cut = ui.tool === 'shape' && (ui.shape.how === 'cut') !== e.altKey;      // ⌥ cuts, or adds when set to cut
+  if (ui.tool === 'shape') { [L, made] = shapeHome(screenToDoc(e.clientX, e.clientY), cut); if (!L) { toast('No relief here to cut'); return; } }
+  else if (L && L.params.slab && brushTool()) L = null;      // a brush doesn't draw into a layer of shapes: it goes over them
   if (!L) { L = newLayer(ui.brush); doc.layers.push(L); doc.active = L.id; renderLayers(); }
   if (!L.visible) { L.visible = true; renderLayers(); toast(`${L.name} shown`); }
   const erase = ui.tool === 'erase', mod = MODS[ui.tool];
@@ -71,8 +74,9 @@ function startStroke(e) {
   if (!hasP && e.pointerType === 'mouse') st.m = 1;
   if (erase) st.size = ui.eraser;
   if (mod) { st.erase = false; st.mod = mod; st.size = ui.mods[ui.tool].size; st.k = ui.mods[ui.tool].k; }
-  if (!erase && !mod && !!ui.stack !== e.altKey) st.stack = true;     // Stack lays it on top; ⌥ flips the switch for one stroke
-  drawing = { id: e.pointerId, L, st, snap, t0: e.timeStamp, lastMove: performance.now(), touch: e.pointerType === 'touch',
+  if (ui.tool === 'shape') { Object.assign(st, { fill: 1, raw: docPerPx() / seenScale(L), erase: cut }); if (cut) st.size = 1; }
+  else if (!erase && !mod && !!ui.stack !== e.altKey) st.stack = true;     // Stack lays it on top; ⌥ flips the switch for one stroke
+  drawing = { id: e.pointerId, L, st, snap, made, t0: e.timeStamp, lastMove: performance.now(), touch: e.pointerType === 'touch',
     still: { x: e.clientX, y: e.clientY, t: performance.now(), n: 1, tried: 0 }, shape: null,
     J: joinsApply(st) && L.strokes.length ? joinSnap(L) : null };      // what's there to join onto (27-piles)
   addSamples(e);
@@ -83,17 +87,22 @@ function endStroke() {
   // lifting with ⇧ held snaps too, with no hold at all; a shape still sliding in lands first
   if (shiftDown && !drawing.shape && drawing.still.tried < 2) { drawing.still.n = drawing.st.pts.length / 5; trySnap(true); }
   if (drawing.shape) layShape(drawing, 1);
-  const { L, st, snap, J } = drawing;
-  updateJoins(L, st, J); attach(L, st);
+  const { L, st, snap, J, made } = drawing;
+  updateJoins(L, st, J);
+  const parts = eraserParts(L, st);
+  if (parts.length < 2) attach(L, st);
   drawing = null; liveDone();
+  if (st.fill && !bakeShape(L, st)) { dropMade(L, made, snap); request(); toast('Draw all the way round it'); return; }
   if (!st.pts.length || (isMask(st) && !L.strokes.length)) { request(); return; }
-  L.strokes.push(st);
+  L.strokes.push(...parts);
+  if (parts.length > 1) dirty.add(L.id);
+  if (st.erase) dropErased(L);
   commitStroke(L, st);
   commit(snap);
   renderLayers();
   request();
 }
-function cancelStroke() { drawing = null; liveDone(); request(); }
+function cancelStroke() { const { L, made, snap } = drawing; drawing = null; liveDone(); dropMade(L, made, snap); request(); }
 
 /* Hold to snap (Procreate's QuickShape). Hold ⇧ and rest for a moment, or just lift: the stroke becomes the line, arc
    or circle it's nearest to. With no keyboard, a longer hold does it and the stroke has to be close already: one that ran nearly straight
@@ -175,7 +184,7 @@ function trySnap(loose) {
   const X = [], Y = [];
   for (let i = 0; i < n; i++) { X.push(p[i * 5]); Y.push(p[i * 5 + 1]); }
   const sh = fitShape(X, Y, cssW * view.z / doc.w, loose);
-  if (!sh) return;
+  if (!sh || (d.st.fill && sh.kind !== 'circle')) return;      // (a shape can only come round)
   if (sh.kind === 'line') settleLine(sh);
   const U = [0];
   for (let i = 1; i < n; i++) U.push(U[i - 1] + Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]));
@@ -298,6 +307,7 @@ stage.addEventListener('pointerdown', e => {
     if (ui.tool === 'lasso') selDown(e);
     else if (ui.tool === 'letters') ltDown(e);
     else if (ui.tool === 'stamp') stampDown(e);
+    else if (ui.tool === 'shape' && ui.shape.poly) selDown(e);
     else if (!drawing) startStroke(e);
     return;
   }
@@ -311,7 +321,7 @@ stage.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   if (e.pointerType === 'pen') { penSeen = true; touches.clear(); gesture = null; tapInfo = null; }
   if (ui.ref && refDown(e)) return;
-  if (ui.tool === 'lasso') selDown(e); else if (ui.tool === 'letters') ltDown(e); else if (ui.tool === 'stamp') stampDown(e); else startStroke(e);
+  if (ui.tool === 'lasso') selDown(e); else if (ui.tool === 'letters') ltDown(e); else if (ui.tool === 'stamp') stampDown(e); else if (ui.tool === 'shape' && ui.shape.poly) selDown(e); else startStroke(e);
 });
 stage.addEventListener('pointermove', e => {
   if (three.on) { orbitMove(e); return; }
@@ -352,7 +362,7 @@ function moveRing(e) {
   board.classList.remove('refmove', 'refnw', 'refne');
   if (ui.tool === 'letters') { ring.classList.remove('on'); board.classList.remove('nocursor'); ltHover(e); return; }
   if (ui.tool === 'stamp') { ring.classList.remove('on'); stampHover(e); return; }
-  if (ui.tool === 'lasso') {
+  if (ui.tool === 'lasso' || ui.tool === 'shape') {
     ring.classList.remove('on'); board.classList.remove('nocursor');
     if (corners && corners.id === null && !spaceDown && !panDrag) { corners.at = cornerAt(e); drawSel(); }
     board.classList.toggle('selmove', !!(sel.poly && inPoly(sel.poly, ...screenToDoc(e.clientX, e.clientY))));
@@ -396,8 +406,9 @@ function drawSel(dx = 0, dy = 0) {
   }
   selg.innerHTML = out;
 }
-const scopeLayers = () => doc.layers.filter(L => L.visible && L.strokes.length && (ui.selAll || L.id === doc.active));
+const scopeLayers = () => doc.layers.filter(L => L.visible && L.strokes.length && (ui.selAll || isPicked(L)));
 function hasInside(L, poly) {
+  if (L.params.slab) return shapesIn(L, poly);
   let hit = false;
   eachPlaced(L, (x, y, r, erase) => { if (!hit && !erase && inPoly(poly, ...seen(L, x, y))) hit = true; });
   return hit;
@@ -406,9 +417,9 @@ function dropSel() {
   if (!sel.poly && !lasso && !selDrag && !corners) return;
   sel.poly = sel.to = corners = null; sel.layers = []; sel.ops.clear(); lasso = null; selDrag = null;
   drawSel(); board.classList.remove('selmove', 'goal');
-  updatePill();
+  updateTools();
 }
-function setSel(poly, layers) { sel.poly = poly; sel.layers = layers.map(L => L.id); sel.ops.clear(); sel.to = letterPlan(); drawSel(); updatePill(); }
+function setSel(poly, layers) { sel.poly = poly; sel.layers = layers.map(L => L.id); sel.ops.clear(); sel.to = letterPlan(); drawSel(); updateTools(); }
 function selectAll(ls = scopeLayers()) {
   const b = [Infinity, Infinity, -Infinity, -Infinity];
   for (const L of ls) eachPlaced(L, (x, y, r, erase) => {
@@ -432,8 +443,8 @@ function selDown(e) {
     selDrag = { id: e.pointerId, x0: x, y0: y, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, snap: null, base: null };
     return;
   }
-  if (ui.selPoly) {
-    if (!corners) { dropSel(); corners = { pts: [], at: null, id: null, t: 0 }; }
+  if (ui.tool === 'shape' || ui.selPoly) {
+    if (!corners) { dropSel(); corners = { pts: [], at: null, id: null, t: 0, cut: ui.tool === 'shape' && (ui.shape.how === 'cut') !== e.altKey }; }
     corners.id = e.pointerId; corners.touch = e.pointerType === 'touch'; corners.at = cornerAt(e); drawSel();
     return;
   }
@@ -456,16 +467,17 @@ function setCorner(e) {
   if (!again) c.pts.push(...c.at);
   c.t = now;
   if (c.touch) c.at = null;
-  drawSel(); updatePill();
+  drawSel(); updateTools();
 }
 function closeCorners() {
   if (!corners || corners.pts.length < 6) return;
-  const p = corners.pts; corners = null;
-  takeInside(p); updatePill();
+  const c = corners, p = c.pts; corners = null;
+  if (ui.tool === 'shape') { addShape(p, c.cut); return; }
+  takeInside(p); updateTools();
 }
 function cornerBack() {
   corners.pts.length -= 2; corners.id = null;
-  if (!corners.pts.length) dropSel(); else { drawSel(); updatePill(); }
+  if (!corners.pts.length) dropSel(); else { drawSel(); updateTools(); }
 }
 function selMove(e) {
   if (corners) { corners.at = cornerAt(e); drawSel(); return; }
@@ -497,7 +509,7 @@ function selMove(e) {
 }
 function takeInside(poly) {
   const ls = poly.length >= 6 ? scopeLayers().filter(L => hasInside(L, poly)) : [];
-  if (!ls.length) { drawSel(); toast(ui.selAll ? 'Nothing inside the selection' : `Nothing of ${activeLayer()?.name || 'this layer'} inside`); return; }
+  if (!ls.length) { drawSel(); toast(ui.selAll ? 'Nothing inside the selection' : pickedLayers().length > 1 ? 'Nothing of the picked layers inside' : `Nothing of ${activeLayer()?.name || 'this layer'} inside`); return; }
   setSel(poly, ls);
 }
 function selUp(e) {
@@ -512,7 +524,7 @@ function selUp(e) {
   if (!g || !g.moved) return;
   sel.poly = sel.poly.map((v, i) => v + (i % 2 ? g.dy : g.dx));
   sel.to = letterPlan();
-  drawSel(); updatePill();
+  drawSel(); updateTools();
   commit(g.snap); renderLayers();
 }
 function selCancel() {
@@ -550,19 +562,21 @@ addEventListener('keydown', e => {
   if (k === '[' || k === ']') {
     const f = k === ']' ? 1.15 : 1 / 1.15;
     if (ui.tool === 'stamp') { sizeStamp(f); return; }
+    if (ui.tool === 'shape') { setShape(shapeLayer(), { h: clamp(Math.round(shapeForm(shapeLayer()).h * f + (f > 1 ? .5 : -.5)), 2, 90) }, true); refreshControls(); return; }
     if (ui.tool === 'erase') ui.eraser = clamp(Math.round(ui.eraser * f), 4, 240);
     else if (MODS[ui.tool]) ui.mods[ui.tool].size = clamp(Math.round(ui.mods[ui.tool].size * f), 8, 240);
     else { const L = activeLayer(); if (L) setParam(L, 'size', clamp(Math.round(L.params.size * f), 2, 140)); }
     refreshControls(); return;
   }
   if (k === 'b') setTool(!brushTool() ? ui.brush : TOOLS[(TOOLS.indexOf(ui.tool) + 1) % TOOLS.length]);
-  else if (k === 'e') setTool(ui.tool === 'erase' ? ui.brush : 'erase');
-  else if (k === 'f') setTool(ui.tool === 'flatten' ? ui.brush : 'flatten');
-  else if (k === 'r') setTool(ui.tool === 'roll' ? ui.brush : 'roll');
+  else if (k === 'e') setTool(ui.tool === 'erase' ? backTool() : 'erase');
+  else if (k === 'f') setTool(ui.tool === 'flatten' ? backTool() : 'flatten');
+  else if (k === 'r') setTool(ui.tool === 'roll' ? backTool() : 'roll');
+  else if (k === 'u') setTool(ui.tool === 'shape' ? ui.brush : 'shape');
   else if (k === '3') toggle3D();
   else if (k === 's') togglePanel();
-  else if (k === 'escape') { if (ui.ref) selectRef(null); else if (sel.poly || corners) dropSel(); else if (ui.tool === 'stamp') setTool(ui.brush); else togglePanel(false); }
-  else if (k === 'l') setTool(ui.tool === 'lasso' ? ui.brush : 'lasso');
+  else if (k === 'escape') { if (ui.ref) selectRef(null); else if (sel.poly || corners) dropSel(); else if (ui.tool === 'stamp') setTool(ui.brush); else closeTop(); }
+  else if (k === 'l') setTool(ui.tool === 'lasso' ? backTool() : 'lasso');
   else if (k === 'p') setTool(ui.tool === 'stamp' ? ui.brush : 'stamp');
   else if (k === 'a') { e.preventDefault(); setTool(ui.tool === 'letters' ? ui.brush : 'letters'); }
   else if (k === 'enter' && corners) { e.preventDefault(); closeCorners(); }

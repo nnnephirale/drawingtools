@@ -118,6 +118,38 @@ void main(){
   for (int i = -6; i <= 6; i++) { float w = exp(-.5 * float(i * i) / 9.); a += w * texture(uSrc, vUv + uDir * float(i)); ws += w; }
   o = a / ws;
 }`;
+/* Shapes (28-shapes.js): an outline filled as a flat slab. Two draws measure it into one target: each piece of the
+   outline as a quad, writing how far every texel near it is from it (red, kept with MIN), and the inside as a fan of
+   triangles adding +1 or -1 by which way they face (alpha), so a texel is inside where that isn't 0. */
+const VS_EDGE = `#version 300 es
+layout(location=0) in vec2 aCorner; layout(location=1) in vec4 aSeg;
+uniform vec4 uRect; uniform vec2 uOff; uniform float uReach; out vec2 vP; flat out vec4 vS;
+void main(){
+  vec2 a = aSeg.xy + uOff, b = aSeg.zw + uOff, d = b - a; float l = length(d); d = l > 1e-4 ? d / l : vec2(1., 0.);
+  vP = mix(a, b, aCorner.x * .5 + .5) + (d * aCorner.x + vec2(-d.y, d.x) * aCorner.y) * uReach; vS = vec4(a, b);
+  vec2 c = (vP - uRect.xy) / uRect.zw * 2. - 1.; gl_Position = vec4(c.x, -c.y, 0., 1.);
+}`;
+const FS_EDGE = `#version 300 es
+precision highp float; in vec2 vP; flat in vec4 vS; out vec4 o;
+void main(){ vec2 p = vP - vS.xy, d = vS.zw - vS.xy; o = vec4(vec3(length(p - d * clamp(dot(p, d) / max(dot(d, d), 1e-8), 0., 1.))), 0.); }`;
+const VS_FAN = `#version 300 es
+layout(location=0) in vec2 aP; uniform vec4 uRect; uniform vec2 uOff;
+void main(){ vec2 c = (aP + uOff - uRect.xy) / uRect.zw * 2. - 1.; gl_Position = vec4(c.x, -c.y, 0., 1.); }`;
+const FS_FAN = `#version 300 es
+precision highp float; out vec4 o; void main(){ o = vec4(vec3(1e4), gl_FrontFacing ? 1. : -1.); }`;
+/* That distance as a field like any stroke's: the density a bead uRad in radius would have so far in from its rim, held
+   at the ridge past it, so the bevel (GL_H) runs round the rim and the rest is level. Laid over what's there, the
+   higher of the two wins and nothing adds up; a cut (uCut) is the same with inside and outside swapped, the lower winning. */
+const FS_SLAB = `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc, uE; uniform float uInv, uA, uRad; uniform int uCut; out vec4 o;
+void main(){
+  vec4 f = texture(uSrc, vUv), e = texture(uE, vUv);
+  float d = abs(e.a) > .5 ? e.r : -e.r, Rf = f.r * uInv;
+  if (uCut == 1) d = -d;
+  float q = 1. - clamp(d / uRad, -1.2, 1.), R = d < -1.2 * uRad ? 0. : pow(uA, 1. - q * q);
+  if (uCut == 1) { o = R < Rf ? f * (R / Rf) : f; return; }
+  o = R > 0. && R >= Rf ? vec4(1., uRad / 64., uRad * uRad / 4096., .5) * (R / uInv) : f;
+}`;
 /* Scene light. Everything on the board shares one key light and one sky. Three small buffers (half the field's
    resolution, in the board's uv) carry what a single layer can't know on its own:
    - heights: every visible layer's height summed (doc px), mipmapped, so blurred heights are one fetch away;
@@ -272,6 +304,7 @@ const GL_H = `
 precision highp sampler2D;
 uniform sampler2D uField;
 uniform float uInv, uA, uBevel, uBulge, uPipe;
+uniform float uFlat;      // 1 for a layer of shapes (28-shapes.js): level on top, standing on the board with no hidden lower half
 uniform vec2 uDoc;
 // x = summed density R, y = the local radius (doc px)
 // z = form, -1 (flattened) .. 0 (as drawn) .. 1 (rolled); a small dead zone absorbs half-float rounding, so
@@ -284,6 +317,7 @@ vec3 F3(vec2 uv){
   vec4 t = texture(uField, uv);
   float fm = t.r > 1e-6 ? clamp(t.a / t.r * 2. - 1., -1., 1.) : 0.;
   fm = sign(fm) * max(abs(fm) - .03, 0.) / .97;
+  if (uFlat > .5) fm = min(fm, 0.);      // a slab has no round to be rolled to
   // rolled clay stands a little taller: up to 22% at full Roll, read from the form so it can't build up pass on pass
   return vec3(t.r * uInv, t.b / max(t.g, 1e-7) * 64. * (1. + .22 * max(fm, 0.)), fm); }
 vec2 F(vec2 uv){ return F3(uv).xy; }
@@ -773,7 +807,7 @@ void main(){
     float k3 = uVol * uDepth;
     float cl = Hc(uv - vec2(t.x, 0.)), cr = Hc(uv + vec2(t.x, 0.)), cu = Hc(uv + vec2(0., t.y)), cd = Hc(uv - vec2(0., t.y));
     N0 = normalize(vec3(-(cr - cl) / tDoc * k3, -(cd - cu) / tDoc * k3, uSide));
-    if (uBrush == 3 && uMetal > 0.) N0 = normalize(mix(N0, roundN(uv, c, k3, uSide), uMetal * min(bev(c.y, F3(uv).z) / c.y, 1.)));
+    if (uBrush == 3 && uMetal > 0. && uFlat < .5) N0 = normalize(mix(N0, roundN(uv, c, k3, uSide), uMetal * min(bev(c.y, F3(uv).z) / c.y, 1.)));
     N0 = OW(N0);
     // off the canvas, the last cells before the seam are flat triangles standing in for a steep curve: there the
     // slope is read from the height the surface really has, which is the same on both sides of every triangle.
@@ -791,7 +825,7 @@ void main(){
     }
 #endif
 #ifndef MESH
-    if (uBrush == 3 && uMetal > 0.) N0 = normalize(mix(N0, roundN(uv, c, uVol, 1.), uMetal * min(bev(c.y, F3(uv).z) / c.y, 1.)));
+    if (uBrush == 3 && uMetal > 0. && uFlat < .5) N0 = normalize(mix(N0, roundN(uv, c, uVol, 1.), uMetal * min(bev(c.y, F3(uv).z) / c.y, 1.)));
     // laid over other layers, it drapes (see FS_SCENE): tilt it by the slope of what it stands on, so it turns
     // from the light as it climbs down rather than staying flat and meeting a hard shadow there
     if (uLit > 0 && dot(uBaseCh, uBaseCh) > 0.) {
@@ -815,7 +849,7 @@ void main(){
     if (uLit > 0) {
       // this point's height in the scene: its own (clay stands on its hidden lower half, see FS_SCENE, so its
       // visible rim is the equator, a radius up) on top of the layers below it
-      float zs = (H(uv) + (uBrush == 3 ? rad : 0.)) * uVol + dot(texture(uBase, uv), uBaseCh);
+      float zs = (H(uv) + (uBrush == 3 && uFlat < .5 ? rad : 0.)) * uVol + dot(texture(uBase, uv), uBaseCh);
       if (uLit == 1) sVis = keyVis(uLB, uv, zs);
       sAo = mix(1., sceneAO(uv, zs), uShade);
       envG = textureLod(uSA, uv, uEnvLod).rgb;
@@ -1132,5 +1166,5 @@ void main(){
   o = vec4(0., 0., 0., uAmt * (1. - v / (33. * uQ)));
 }`;
 
-return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_GEO, FS_NONE, VS_MESH, FS_DEPTH, FS_HGT, FS_GROUND };
+return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, VS_EDGE, FS_EDGE, VS_FAN, FS_FAN, FS_SLAB, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_GEO, FS_NONE, VS_MESH, FS_DEPTH, FS_HGT, FS_GROUND };
 })();

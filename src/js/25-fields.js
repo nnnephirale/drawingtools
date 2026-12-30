@@ -36,6 +36,7 @@ function eraseInto(src, eTarget, dst) {
    Strokes stay raw either way, so every slider still retunes the material they pressed. */
 const isMask = st => !!(st && (st.erase || st.mod));
 function maskInto(src, eTarget, dst, st, P, box) {
+  if (st && st.fill) { slabInto(src, eTarget, dst, st, P); return; }
   if (st && st.lv) { levelInto(src, eTarget, dst, P, box, st.lv === 2); return; }
   if (!st || !st.mod) { eraseInto(src, eTarget, dst); return; }
   fieldGen++;
@@ -82,11 +83,11 @@ function levelInto(src, eTarget, dst, P, box, join) {
   });
   gl.disable(gl.SCISSOR_TEST);
 }
-function addInto(src, dst) {
+function addInto(src, dst, over) {      // over: the higher of the two instead (shapes never add up)
   fieldGen++;
-  gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.enable(gl.BLEND); gl.blendEquation(over ? gl.MAX : gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE);
   fullscreen(PR.copy, dst, u => { bindTex(0, src.tex); gl.uniform1i(u.uSrc, 0); });
-  gl.disable(gl.BLEND);
+  gl.blendEquation(gl.FUNC_ADD); gl.disable(gl.BLEND);
 }
 // ctx = { field, scratch, erase, group, minSig } (group only needed once the layer has moves). L may be one
 // pile of a layer (27-piles.js): then only that pile's strokes are drawn, and the masks that came after it began.
@@ -100,11 +101,12 @@ function buildLayer(L, ctx, bounds) {
   for (let i = 0; i < L.strokes.length; i++) {
     const st = L.strokes[i];
     if (skipIn(P, st, i)) continue;
-    if (isMask(st) || st.lv) {
+    if (isMask(st) || st.lv || st.fill) {
       drawStamps(ctx.field, BUF, ctx.minSig); BUF.reset();
       clearTarget(ctx.erase); EBUF.reset();
       strokeStamps(st, L.params, EBUF, doc.w, doc.h, ctx.minSig);
-      drawStamps(ctx.erase, EBUF, ctx.minSig);
+      if (bounds && st.fill && !st.erase) growBounds(bounds, EBUF, 0);
+      layMask(ctx.erase, st, EBUF, L.params, ctx.minSig);
       maskInto(ctx.field, ctx.erase, ctx.scratch, st, L.params, st.lv && stampBox(EBUF, ctx.minSig, [Infinity, Infinity, -Infinity, -Infinity]));
       swapTarget(ctx.field, ctx.scratch);
     } else {
@@ -147,11 +149,13 @@ function inPoly(poly, x, y) {
 // moved it (-1: never moved, -2: deleted). tree (opTree): also which run of moves each one took, as lab.way
 function opTree() { return { to: new Map(), ways: [[]] }; }
 function placeStamps(L, i, buf, from, tree) {
+  const whole = L.strokes[i].fill;      // a shape is never cut through: it goes whole, with whatever holds most of it
   const a = buf.a, lab = new Int16Array((buf.n - from) / 5).fill(-1), way = tree && (lab.way = new Int32Array(lab.length));
   L.ops.forEach((op, j) => {
     if (op.at <= i || (op.only && !op.only.includes(L.strokes[i].id))) return;
+    if (whole && op.poly && !mostIn(op.poly, a, from, buf.n)) return;
     for (let k = from, q = 0; k < buf.n; k += 5, q++) {
-      if (lab[q] === -2 || (op.poly && !inPoly(op.poly, a[k], a[k + 1]))) continue;
+      if (lab[q] === -2 || (op.poly && !whole && !inPoly(op.poly, a[k], a[k + 1]))) continue;
       if (op.del) lab[q] = -2;
       else {
         a[k] += op.dx; a[k + 1] += op.dy; lab[q] = j;
@@ -180,21 +184,21 @@ function buildMoved(L, ctx, bounds) {
   clearTarget(ctx.field); BUF.reset();
   const flush = () => { drawStamps(ctx.field, BUF, ctx.minSig); BUF.reset(); };
   const eraseWith = (t, stamps) => {
-    clearTarget(ctx.erase); drawStamps(ctx.erase, stamps, ctx.minSig);
+    clearTarget(ctx.erase); layMask(ctx.erase, stamps.st, stamps, L.params, ctx.minSig);
     maskInto(t, ctx.erase, ctx.scratch, stamps.st, L.params, stamps.st && stamps.st.lv && stampBox(stamps, ctx.minSig, none())); swapTarget(t, ctx.scratch);
   };
   const place = j => {
     for (const g of groups.values()) if (g.last === j) {
       flush(); clearTarget(ctx.group);
       for (const p of g.list) p.erase ? eraseWith(ctx.group, p) : drawStamps(ctx.group, p, ctx.minSig);
-      addInto(ctx.group, ctx.field);
+      addInto(ctx.group, ctx.field, L.params.slab);
     }
   };
   let oi = 0;
   for (let i = 0; i <= L.strokes.length; i++) {
     while (oi < ops.length && ops[oi].at <= i) place(oi++);
     if (i === L.strokes.length) break;
-    const st = L.strokes[i], erase = !!st.lv;     // (a levelling stroke is clay, laid over like a mask)
+    const st = L.strokes[i], erase = !!(st.lv || st.fill);     // (a levelling stroke or a shape is clay, laid over like a mask)
     if (skipIn(L.pile, st, i)) continue;
     PIECE.reset(); strokeStamps(st, L.params, PIECE, doc.w, doc.h, ctx.minSig);
     const a = PIECE.a;
@@ -205,14 +209,14 @@ function buildMoved(L, ctx, bounds) {
         if (g.last < oi) continue;                // already back in the field
         const [dx, dy] = carriedBy(ops, tree.ways[g.way], i), b = g.b;
         if (mb[0] + dx > b[2] || mb[2] + dx < b[0] || mb[1] + dy > b[3] || mb[3] + dy < b[1]) continue;
-        const m = new FBuf(PIECE.n + 5); m.erase = true; m.st = st;
+        const m = new FBuf(PIECE.n + 5); m.erase = true; m.st = st; m.off = [dx, dy];
         for (let k = 0; k < PIECE.n; k += 5) m.p(a[k] + dx, a[k + 1] + dy, a[k + 2], a[k + 3], a[k + 4]);
         g.list.push(m);
       }
       flush(); PIECE.st = st; eraseWith(ctx.field, PIECE);
       continue;
     }
-    const lab = placeStamps(L, i, PIECE, 0, tree);
+    const x0 = a[0], y0 = a[1], lab = placeStamps(L, i, PIECE, 0, tree);
     if (erase) { flush(); EBUF.reset(); EBUF.st = st; }
     const stay = erase ? EBUF : BUF, n0 = stay.n, mine = new Map();
     for (let k = 0, q = 0; k < PIECE.n; k += 5, q++) {
@@ -226,15 +230,15 @@ function buildMoved(L, ctx, bounds) {
           let g = groups.get(w);
           if (!g) groups.set(w, g = { way: w, last: j, list: [], b: none() });
           out = g.list[g.list.length - 1];
-          if (!out || erase || out.erase) { out = new FBuf(1024); out.erase = erase; out.st = st; g.list.push(out); }   // draws pool; masks keep their place
+          if (!out || erase || out.erase) { out = new FBuf(1024); out.erase = erase; out.st = st; out.off = [PIECE.a[0] - x0, PIECE.a[1] - y0]; g.list.push(out); }   // draws pool; masks keep their place
           out.from = out.n; mine.set(w, out);
         }
       }
       out.p(a[k], a[k + 1], a[k + 2], a[k + 3], a[k + 4]);
-      if (bounds && !erase && j >= 0) growBounds(bounds, out, out.n - 5);
+      if (bounds && (!erase || st.fill) && j >= 0) growBounds(bounds, out, out.n - 5);
     }
     for (const [w, out] of mine) reach(groups.get(w).b, out, out.from);
-    if (erase) { if (EBUF.n) eraseWith(ctx.field, EBUF); }
+    if (erase) { if (EBUF.n) { if (bounds && st.fill) growBounds(bounds, EBUF, 0); eraseWith(ctx.field, EBUF); } }
     else if (bounds) growBounds(bounds, BUF, n0);
   }
   flush();

@@ -1,63 +1,53 @@
-/* ── the inspector ─────────────────────────────────
-   Docked right, under the top bar, so the button that opens it never moves. Frosted glass over the artboard
-   (it doesn't push the board aside); when what sits behind it is dark it turns to smoky glass with light text. */
-.panel{
-  position:absolute;
-  --pglass:rgba(250,250,250,.7);
-  background:var(--pglass);
-  backdrop-filter:blur(28px) saturate(1.7) contrast(.86) brightness(1.06);-webkit-backdrop-filter:blur(28px) saturate(1.7) contrast(.86) brightness(1.06);
-  border-radius:var(--r);
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.55),0 0 0 .5px rgba(0,0,0,.07),0 1px 2px rgba(0,0,0,.04),0 24px 60px -22px rgba(0,0,0,.24);
-  display:flex;flex-direction:column;overflow:hidden;
-  transition:transform .45s var(--ease),opacity .25s ease;
-}
+/* ── the panel: Layers and Board ───────────────────
+   It's the part beside the column, the tool's settings over it in a share of the height that's the same for every tool
+   that adds clay, so Layers holds still between them. On a phone it's a sheet over the dock. */
+.panel{display:flex;flex-direction:column;overflow:hidden}
+.setslot{flex:0 0 54%;min-height:0;box-shadow:0 1px 0 var(--line);overflow:hidden}
+/* tools that work on what's there have less to set: Layers, which says what they work on, moves up under it */
+.hug .setslot{flex:0 0 auto;max-height:54%;display:flex;flex-direction:column}
+.hug .setslot .set{height:auto}
+.look{padding-top:4px}
+.look.at-panel{height:auto}
+.phead .all{height:30px;color:var(--ink-3)}
+.phead .all[aria-pressed="true"]{background:var(--mark);color:var(--ink)}
+.phead .all.off{visibility:hidden}
 @media (min-width:780px){
-  .panel{top:calc(var(--top) + 6px + var(--safe-t));right:calc(12px + var(--safe-r));bottom:calc(12px + var(--safe-b));width:var(--rail)}
-  .panel[hidden-state]{transform:translateX(calc(100% + 24px));opacity:0;pointer-events:none}
+  .files{top:calc(var(--top) + var(--safe-t));left:calc(12px + var(--safe-l));width:var(--panel);max-height:calc(100vh - var(--top) - 12px - var(--safe-b))}
 }
+:is(body[data-form="bottom"] .panel,.files){transition:opacity .16s ease,transform .22s var(--ease-out),visibility 0s}
+.files{position:absolute;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--r);transform-origin:20px 0}
+:is(body[data-form="bottom"] .panel[hidden-state],.files:not(.on)){opacity:0;transform:translateY(-6px) scale(.98);pointer-events:none!important;visibility:hidden;transition-delay:0s,0s,.2s}
 @media (max-width:779px){
-  .panel{left:8px;right:8px;bottom:calc(8px + var(--safe-b));height:min(60vh,460px);border-radius:24px}
-  .panel[hidden-state]{transform:translateY(calc(100% + 24px));opacity:0;pointer-events:none}
+  /* a sheet over the dock, where the tray was, so the tools stay in reach */
+  .rail{position:static}
+  :is(.panel,.files){position:absolute;left:8px;right:8px;bottom:calc(8px + 52px + 8px + var(--safe-b));height:min(56vh,440px);border-radius:var(--r);pointer-events:auto}
+  :is(body[data-form="bottom"] .panel[hidden-state],.files:not(.on)){transform:translateY(8px)}
+  .dock .toolbox{height:52px}
 }
-.panel.dark{
-  --pglass:rgba(28,28,28,.5); --chip:rgba(255,255,255,.1); --chip-h:rgba(255,255,255,.14); --btn:rgba(255,255,255,.14); --btn-h:rgba(255,255,255,.22);
-  --fill:rgba(255,255,255,.2); --card:rgba(255,255,255,.08);
-  --ink:#f5f5f5; --ink-2:#dedede; --ink-3:#a8a8a8; --ink-4:#7a7a7a; --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.18); --white:rgba(255,255,255,.22);
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),0 1px 2px rgba(0,0,0,.1),0 24px 60px -20px rgba(0,0,0,.45);
-  backdrop-filter:blur(28px) saturate(1.4) contrast(.82) brightness(.9);-webkit-backdrop-filter:blur(28px) saturate(1.4) contrast(.82) brightness(.9);
-}
-.panel.dark .sdel{background:rgba(0,0,0,.45)}
 
-.phead{display:flex;align-items:center;gap:4px;padding:10px 10px 4px 12px}
-.tabs{position:relative;display:flex;gap:0;flex:1;height:32px;padding:2px;border-radius:999px;background:var(--chip)}
-.tabs .thumb{
-  position:absolute;top:2px;bottom:2px;left:0;width:0;border-radius:999px;background:var(--white);
-  box-shadow:0 0 0 .5px rgba(0,0,0,.05),0 1px 3px rgba(0,0,0,.08);
-  transition:transform .4s var(--ease),width .4s var(--ease);
+.phead{display:flex;align-items:center;gap:4px;padding:8px 8px 0 8px;flex:none}
+/* a choice of a few words on one line; the ink line under the chosen one glides to the next */
+.words{position:relative;display:flex;height:34px;flex:none}
+.words::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:1px;background:var(--line-2);pointer-events:none}
+.words .thumb{position:absolute;left:0;bottom:0;height:1.5px;width:0;border-radius:1px;background:var(--ink);z-index:1;transition:transform .36s var(--ease),width .36s var(--ease),opacity .2s ease}
+.words button{
+  appearance:none;border:0;background:transparent;cursor:pointer;height:34px;padding:0 8px;border-radius:8px;
+  font:500 13px/1 var(--font);letter-spacing:-.01em;color:var(--ink-3);display:flex;align-items:center;justify-content:center;transition:color .2s ease;
 }
-.tab{
-  position:relative;flex:1;appearance:none;border:0;background:transparent;cursor:pointer;
-  font:500 13px/1 var(--font);letter-spacing:-.01em;color:var(--ink-3);padding:0 6px;border-radius:999px;
-  transition:color .2s ease;
-}
-.tab:hover{color:var(--ink-2)}
-.tab[aria-selected="true"]{color:var(--ink)}
+@media (hover:hover){ .words button:hover{color:var(--ink-2)} }
+.words button:is([aria-pressed="true"],[aria-selected="true"]){color:var(--ink)}
+.words svg.i{width:17px;height:17px}
+.tabs{flex:1}
+body[data-form="bottom"] .tab[aria-selected="false"],body[data-form="bottom"] .tabs .thumb,body[data-form="bottom"] .tabs::after{display:none}      /* on a phone the two buttons in the top bar switch it: this is its title */
 .xbtn{appearance:none;border:0;background:transparent;color:var(--ink-3);width:32px;height:32px;border-radius:999px;display:grid;place-items:center;cursor:pointer;flex:none;
   transition:color .2s ease,background .2s ease,transform .16s var(--ease-out)}
-.xbtn:hover{color:var(--ink);background:var(--chip)}
+.xbtn:hover{color:var(--ink);background:var(--hover)}
 .xbtn:active{transform:scale(.94)}
 .xbtn svg.i{width:16px;height:16px}
-.pbody{flex:1;overflow-y:auto;overflow-x:hidden;padding:8px 12px 16px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin}
+.pbody{flex:1;overflow-y:auto;overflow-x:hidden;padding:10px 12px 16px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin}
 .pane{display:none;flex-direction:column;gap:6px}
 .pane.on{display:flex;animation:paneIn .22s var(--ease-out)}
 @keyframes paneIn{from{opacity:0;transform:translateY(4px)}}
-
-/* the material's header: its ball, preset and brush, and the colour beside it */
-.mhead{display:flex;align-items:center;gap:12px;padding:10px 4px 6px}
-.mhead .ball{width:36px;height:36px}
-.mhead .t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-.mhead .t b{font-weight:600;font-size:15px;letter-spacing:-.015em;color:var(--ink)}
-.mhead .t small{font-size:12px;color:var(--ink-3)}
 
 /* disclosure groups: a quiet row with a chevron; tools you tune rarely stay folded */
 .grp{display:flex;flex-direction:column;gap:6px}

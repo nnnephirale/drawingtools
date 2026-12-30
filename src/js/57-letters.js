@@ -118,6 +118,80 @@ function attach(L, st) {
   for (const pad of isMask(st) ? [0, st.size * .5] : [0]) for (const i of order) { const k = strokeAt(L, st.pts[i * 5], st.pts[i * 5 + 1], pad); if (k >= 0 && letterId(L.strokes[k])) { st.of = letterId(L.strokes[k]); dropPref(L, st.of); return; } }
 }
 
+/* An eraser drawn over several letters is parted between them, each part belonging to the letter it cuts, so every one
+   of them is an edited letter and keeps its own cut wherever it goes. The parting falls midway between two letters. */
+function eraserParts(L, st) {
+  if (!st.erase || st.fill || (st.sym && st.sym !== 'off') || !L.text || st.pts.length < 10) return [st];
+  const p = st.pts, at = [], mix = (i, f) => [0, 1, 2, 3, 4].map(k => lerp(p[i * 5 + k], p[Math.min(p.length - 5, i * 5 + 5) + k], f));
+  const whose = (x, y) => { for (const pad of [0, .25, .5]) { const k = strokeAt(L, x, y, st.size * pad), id = k >= 0 && letterId(L.strokes[k]); if (id) return id; } return null; };
+  for (let i = 0; i < p.length / 5; i++) {      // (looked at between samples too: a quick sweep has them far apart)
+    const n = i * 5 + 5 < p.length ? Math.max(1, Math.ceil(Math.hypot(p[i * 5 + 5] - p[i * 5], p[i * 5 + 6] - p[i * 5 + 1]) / Math.max(2, st.size * .35))) : 1;
+    for (let j = 0; j < n; j++) { const q = mix(i, j / n), id = whose(q[0], q[1]); if (id) at.push([i + j / n, id]); }
+  }
+  const cuts = [];
+  for (let k = 1; k < at.length; k++) if (at[k][1] !== at[k - 1][1]) cuts.push([(at[k - 1][0] + at[k][0]) / 2, at[k][1]]);
+  if (!cuts.length) return [st];
+  let from = 0, id = at[0][1];
+  return [...cuts, [p.length / 5 - 1, null]].map(([to, next]) => {
+    const pts = mix(Math.floor(from), from % 1);
+    for (let i = Math.floor(from) + 1; i < to; i++) pts.push(...p.slice(i * 5, i * 5 + 5));
+    pts.push(...mix(Math.floor(to), to % 1));
+    const part = { ...st, id: uid(), seed: Math.random() * 1000, pts, of: id, sweep: st.id };
+    dropPref(L, id); from = to; id = next;
+    return part;
+  });
+}
+// how much of a letter's clay is there once the erasers among its strokes have cut it, 0 to 1; any: stops at the first bit found
+function clayLeft(L, list, id, any) {
+  const stamps = list.map(s => { if (s.mod || (!s.erase && letterId(s) !== id)) return null; PIECE.reset(); strokeStamps(s, L.params, PIECE, doc.w, doc.h, .7 / (T.S || 1)); return PIECE.a.slice(0, PIECE.n); });
+  let left = 0, all = 0;
+  list.forEach((s, i) => {
+    if (s.erase || !stamps[i]) return;
+    const cuts = stamps.filter((e, j) => e && j > i && list[j].erase && !list[j].grp);
+    for (let k = 0; k < stamps[i].length; k += 5) {
+      let a = Array.from(stamps[i].slice(k, k + 5)); const r = a[4]; all++;
+      for (const e of cuts) if (a.length) a = cutWith(a, e);
+      if (a.length && a[4] > r * .36) { left++; if (any) return; }      // (a thinner sliver doesn't show)
+    }
+  });
+  return all ? left / all : 1;
+}
+/* A letter with nothing left of it leaves the word, as one deleted with Select does. If it had been worked on, what it was
+   before it was rubbed out is kept as one of its versions; the half-erased states on the way aren't. */
+function dropErased(L) {
+  if (!L.text || (L.ops && L.ops.length)) return;
+  const gone = L.strokes.filter(s => s.lt && !s.lt.cut && !clayLeft(L, L.strokes, s.lt.i, true));
+  if (!gone.length) return;
+  const ids = new Set(gone.map(s => s.lt.i)), was = wordName(L.text.str);
+  let shapes = L.text.shapes || {};
+  for (const st of gone) {
+    const on = L.strokes.filter(o => o.of === st.lt.i), { i: id, ch } = st.lt;
+    // the sweep that finished it, all its parts, then any before it that had already taken a good deal
+    for (let first = true; on.length && on[on.length - 1].erase && (first || clayLeft(L, [st, ...on], id) < .8); first = false) {
+      const { sweep } = on.pop();
+      while (sweep && on.length && on[on.length - 1].sweep === sweep) on.pop();
+    }
+    const v = on.length || Object.keys(st.lt.mv || {}).length ? { st, on } : null;
+    if (v) shapes = keepVersion(shapes, v);
+    if (keptOf(ch).some(o => o.by === id) || v) editBook(b => { const list = (b.letters[ch] || []).filter(o => o.by !== id), { [ch]: _, ...rest } = b.letters; if (v && !list.some(o => sameVersion(o, v))) list.push({ ...v, by: id }); return { ...b, letters: list.length ? { ...rest, [ch]: list } : rest }; });
+  }
+  // an eraser that was on it goes too, unless it also reaches clay that stays
+  const thin = L.strokes.map((s, i) => isMask(s) ? null : thinStamps(L, i, PIECE).slice());
+  L.strokes = L.strokes.flatMap((s, i) => {
+    if (!ids.has(letterId(s))) return [s];
+    if (!isMask(s)) return [];
+    PIECE.reset(); strokeStamps(s, L.params, PIECE, doc.w, doc.h, .7 / (T.S || 1));
+    const e = PIECE.a, n = PIECE.n, k = L.strokes.findIndex((o, j) => { if (j >= i || !thin[j] || ids.has(letterId(o))) return false; const t = thin[j]; for (let a = 0; a < t.length; a += 4) for (let b = 0; b < n; b += 5) if (Math.hypot(t[a] - e[b], t[a + 1] - e[b + 1]) < t[a + 2] + e[b + 4]) return true; return false; });
+    if (k < 0) return [];
+    const { of, ...rest } = s, to = letterId(L.strokes[k]);
+    return [to ? { ...rest, of: to } : rest];
+  });
+  const chars = [...L.text.str], keep = chars.map((c, i) => !ids.has(L.text.ids[i])), any = L.strokes.some(s => s.lt);
+  L.text = { ...L.text, str: any ? chars.filter((c, i) => keep[i]).join('') : '', ids: any ? L.text.ids.filter((c, i) => keep[i]) : [], ...(Object.keys(shapes).length ? { shapes } : {}) };
+  if (L.name === was) L.name = wordName(L.text.str) || newLayer(L.brush).name;
+  dirty.add(L.id); gcTargets();
+}
+
 /* Laying the words out. Letters that were there before keep their shape and what was drawn on them, and glide to
    their new places; a newly typed one takes the shape that letter was last given anywhere in the drawing, so an A
    worked on once comes back that way in every word, until another version of it is picked. A character given a drawn
@@ -155,7 +229,8 @@ function keepVersion(shapes, v) {
 function versionsOf(ch) {
   const all = [...(chars[ch] ? [chars[ch]] : []), ...doc.layers.flatMap(L => savedShapes(L.text, ch))];
   for (const L of doc.layers) for (const st of L.strokes) { const v = st.lt && st.lt.ch === ch && !st.lt.cut && versionOf(L, st); if (v) all.push(v); }
-  all.push(...keptOf(ch));      // and from other drawings (59-stickerbook)
+  // and from other drawings (59-stickerbook); one kept of a letter that's here is that letter as it was a moment ago
+  all.push(...keptOf(ch).filter(o => !doc.layers.some(L => L.strokes.some(s => s.lt && s.lt.i === o.by && !s.lt.cut))));
   return all.filter((v, i) => !all.slice(0, i).some(o => sameVersion(o, v)));
 }
 // what was drawn on a version, drawn again on the letter st
@@ -209,8 +284,8 @@ function dropPref(L, id) {
 }
 // the part of the window nothing floats over, in doc px: centre and size
 function openArea() {
-  const R = stage.getBoundingClientRect(), rail = innerWidth >= 780 && !panel.hasAttribute('hidden-state') ? 328 : 0, k = docPerPx();
-  const w = Math.max(120, R.width - rail - 48), hh = Math.max(120, R.height - 72 - 150), [x, y] = screenToDoc(R.left + 24 + w / 2, R.top + 72 + hh / 2);
+  const R = stage.getBoundingClientRect(), right = roomRight(), below = form === 'side' ? roomBelow() + 12 : 150, k = docPerPx();
+  const w = Math.max(120, R.width - right - 48), hh = Math.max(120, R.height - 72 - below), [x, y] = screenToDoc(R.left + 24 + w / 2, R.top + 72 + hh / 2);
   return { x, y, w: w * k, h: hh * k };
 }
 function setText(L, str, { s, plain } = {}) {
@@ -320,11 +395,11 @@ function settleMoves(L) {
   dirty.add(L.id); if (L.strokes.length !== n) gcTargets();
 }
 
-/* The Letters tool. The field above the dock holds the words of the layer you're on; the board shows each letter's
+/* The Letters tool. The field in its settings holds the words of the layer you're on; the board shows each letter's
    points. Pull a point to bend the letter, drag a letter by its body to move it, tap a letter to edit its words,
    tap empty board to start new ones there. New words get a layer of their own, so their size is theirs. */
 let ltNew = null, ltDrag = null, ltHot = null, ltSel = null;      // ltSel: the letter last tapped or pulled, whose versions show
-let ltFull = false, ltKeep = false;      // whether the context bar was built with words to size; it's being rebuilt round the field
+let ltFull = false, ltKeep = false;      // whether the settings were built with words to size; they're being rebuilt round the field
 const textLayer = () => { const L = activeLayer(); return !ltNew && L && L.visible && L.text && L.text.str && L.strokes.some(s => s.lt) ? L : null; };
 const ltField = h('textarea', { class: 'ltfield', rows: '1', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', placeholder: 'Type a word', 'aria-label': 'Letters' });
 const fieldRows = () => { ltField.rows = clamp(ltField.value.split('\n').length, 1, 4); };
@@ -340,20 +415,40 @@ ltField.addEventListener('input', () => {
   beginEdit();
   if (!L) {
     L = activeLayer();
-    if (!L || L.strokes.length || L.text) { L = newLayer(ui.brush); doc.layers.push(L); doc.active = L.id; }
+    if (!L || L.strokes.length || L.text || L.params.slab) { L = newLayer(ui.brush); doc.layers.push(L); doc.active = L.id; }
     L.visible = true;
   }
   const auto = /^(Slip|Metal|Stone|Clay)( \d+)?$/.test(L.name) || L.name === wordName(L.text?.str);
   setText(L, ltField.value); ltNew = null; ltSel = null;
   if (auto) L.name = wordName(L.text.str) || newLayer(L.brush).name;
+  clearTimeout(ltPause); ltPause = setTimeout(endTyping, 700);
   renderLayers(); updateEmpty(); drawNodes();
   if (!!textLayer() !== ltFull) { ltKeep = true; renderPanel(); ltKeep = false; } else refreshControls();
 });
 const wordName = s => (s || '').trim().replace(/\s+/g, ' ').slice(0, 24);
-ltField.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); ltField.blur(); } });
-ltField.addEventListener('blur', () => { if (ltKeep) return; endEdit(); syncField(); });
+/* Undo while the field has the cursor is the drawing's, not the browser's: that one only knows the field, and does nothing
+   once the letters were changed any other way. Typing is one step up to each pause. */
+let ltPause = 0;
+const wordsNow = ls => JSON.stringify(ls.map(L => [L.id, L.text && L.text.str, L.text && L.text.ids]));
+function endTyping() {
+  clearTimeout(ltPause);
+  if (editSnap && wordsNow(editSnap.layers) === wordsNow(doc.layers)) editSnap = null; else endEdit();      // (typed and taken back: no step)
+}
+function fieldBack(step) {
+  endTyping(); step();
+  if (ui.tool !== 'letters') return;
+  ltField.value = textLayer()?.text.str || ''; focusField();
+}
+ltField.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.stopPropagation(); ltField.blur(); return; }
+  const k = e.key.toLowerCase();
+  if (e.isComposing || !(e.metaKey || e.ctrlKey) || (k !== 'z' && k !== 'y')) return;
+  e.preventDefault(); e.stopPropagation(); fieldBack(k === 'y' || e.shiftKey ? redo : undo);
+});
+ltField.addEventListener('beforeinput', e => { if (/^history(Undo|Redo)$/.test(e.inputType)) { e.preventDefault(); fieldBack(e.inputType === 'historyRedo' ? redo : undo); } });      // (the Edit menu, or a shake)
+ltField.addEventListener('blur', () => { if (ltKeep) return; endTyping(); syncField(); });
 // a press anywhere else finishes the typing first, so it's its own undo step
-addEventListener('pointerdown', e => { if (e.target !== ltField && document.activeElement === ltField) ltField.blur(); }, true);
+addEventListener('pointerdown', e => { if (e.target !== ltField && document.activeElement === ltField) { ltField.blur(); endTyping(); } }, true);      // (said outright: a window without the focus sends no blur)
 function focusField() { syncField(); ltField.focus({ preventScroll: true }); ltField.setSelectionRange(ltField.value.length, ltField.value.length); }
 function lettersOn() {
   ltNew = null;
@@ -361,7 +456,7 @@ function lettersOn() {
   afterChange();
   if (!isTouchUI || !textLayer()) focusField();
 }
-function lettersOff() { if (document.activeElement === ltField) ltField.blur(); ltCancel(); ltNew = null; ltHot = null; ltSel = null; showVersions(null); selg.innerHTML = ''; board.classList.remove('ltpull', 'ltmove'); }
+function lettersOff() { if (document.activeElement === ltField) ltField.blur(); endTyping(); ltCancel(); ltNew = null; ltHot = null; ltSel = null; showVersions(null); selg.innerHTML = ''; board.classList.remove('ltpull', 'ltmove'); }
 
 const letterNodes = lt => { if (lt.own) return []; const g = glyphOf(lt.ch), u = lt.s / 100, [ox, oy] = origin(lt), mv = lt.mv || {}; return g.nodes.map(([x, y], i) => [ox + (x + (mv[i] ? mv[i][0] : 0)) * u, oy + (y + (mv[i] ? mv[i][1] : 0)) * u]); };
 function drawNodes() {
@@ -386,17 +481,60 @@ const ltVer = $('#ltver');
 let ltVerKey = '';
 function versionThumb(ch, v) {
   const A = { ch, x: 0, y: 100, s: 100, ...(v && v.st.lt.mv ? { mv: v.st.lt.mv } : {}) }, box = [Infinity, Infinity, -Infinity, -Infinity];
-  const line = (P, w, closed) => {
+  const line = ({ P, w, closed }) => {
     for (const [x, y] of P) { box[0] = Math.min(box[0], x - w / 2); box[1] = Math.min(box[1], y - w / 2); box[2] = Math.max(box[2], x + w / 2); box[3] = Math.max(box[3], y + w / 2); }
     return `<path stroke-width="${w.toFixed(1)}" d="M${P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L')}${closed ? 'Z' : P.length < 2 ? 'h.01' : ''}"/>`;
   };
-  const drawn = v && v.st.lt.own;
-  let out = drawn ? '' : letterPaths(A).map(p => line(p.X.map((x, i) => [x, p.Y[i]]), 13, p.closed)).join('');
+  const drawn = v && v.st.lt.own, id = 'cut' + uid();
+  // the lines there so far, and between them what an eraser took: that comes out of what was there before it
+  const lines = drawn ? [] : letterPaths(A).map(p => ({ P: p.X.map((x, i) => [x, p.Y[i]]), w: 13, closed: p.closed }));
   if (v) {
     const [ox, oy] = origin(v.st.lt), u = 100 / v.st.lt.s;
-    for (const o of v.on) if (!isMask(o)) { const P = []; if (o.shape === 'piece') { for (let i = 0; i < o.pts.length; i += 10) out += line([[(o.pts[i] - ox) * u, (o.pts[i + 1] - oy) * u + 100]], drawn ? Math.max(2, o.pts[i + 2] * 26 / o.bs) : 10); continue; } for (let i = 0; i < o.pts.length; i += 5) P.push([(o.pts[i] - ox) * u, (o.pts[i + 1] - oy) * u + 100]); if (P.length) out += line(P, 10); }
+    for (const o of v.on) {
+      const P = [], dots = o.shape === 'piece';
+      for (let i = 0; i < o.pts.length; i += 5) P.push([(o.pts[i] - ox) * u, (o.pts[i + 1] - oy) * u + 100]);
+      if (!P.length) continue;
+      if (o.erase) lines.push({ cut: 'M' + P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(dots ? 'h.01M' : 'L') + (dots || P.length < 2 ? 'h.01' : ''), w: Math.max(3, o.size * u) });
+      else if (o.mod) for (const l of lines) { if (!l.cut) pressLine(l, P, dots, o.size * u / 2, o.mod === 'roll' ? -1 : 1, o.k ?? .5); }
+      else if (dots) for (let i = 0; i < P.length; i += 2) lines.push({ P: [P[i]], w: drawn ? Math.max(2, o.pts[i * 5 + 2] * 26 / o.bs) : 10 });
+      else lines.push({ P, w: 10 });
+    }
+  }
+  let cuts = 0, out = '';
+  for (const l of lines) {
+    if (l.cut) { cuts++; out = `<mask id="${id}-${cuts}" maskUnits="userSpaceOnUse" x="-900" y="-900" width="2000" height="2000"><path style="fill:#fff;stroke:none" d="M-900-900h2000v2000h-2000z"/><path style="stroke:#000" stroke-width="${l.w.toFixed(1)}" d="${l.cut}"/></mask><g mask="url(#${id}-${cuts})">${out}</g>`; }
+    else out += pressedRuns(l).map(line).join('');
   }
   return `<svg viewBox="${box[0]} ${box[1]} ${box[2] - box[0]} ${box[3] - box[1]}" aria-hidden="true">${out}</svg>`;
+}
+/* Flatten and Roll in those pictures: the line runs wider where it was flattened and thinner where it was rolled, more
+   than the clay itself does, so it shows at 30 px. l.F: how far each point has gone, 1 flat to -1 rolled; each pass
+   takes it part of the way that's left, as on the clay. (M: the tool's path, or its dots; r: its reach) */
+function pressLine(l, M, dots, r, to, k) {
+  const near = (x, y) => {
+    let d = Infinity;
+    M.forEach((q, i) => {
+      const [ax, ay] = dots || !i ? q : M[i - 1], dx = q[0] - ax, dy = q[1] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      d = Math.min(d, Math.hypot(ax + dx * t - x, ay + dy * t - y));
+    });
+    return d;
+  };
+  if (!l.F) {      // (points close enough together to change width between them)
+    const P = l.closed ? [...l.P, l.P[0]] : l.P, Q = [P[0]];
+    for (let i = 1; i < P.length; i++) { const [a, b] = [P[i - 1], P[i]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5)); for (let j = 1; j <= n; j++) Q.push([lerp(a[0], b[0], j / n), lerp(a[1], b[1], j / n)]); }
+    l.Q = Q; l.F = Q.map(() => 0);
+  }
+  l.Q.forEach(([x, y], i) => { l.F[i] = lerp(l.F[i], to, (1 - sstep(r * .7, r + 3, near(x, y))) * clamp(.35 + .6 * k, 0, 1)); });
+}
+// a line as pieces of one width each; one that was never pressed stays whole
+function pressedRuns(l) {
+  if (!l.F || l.F.every(f => Math.abs(f) < .04)) return [l];
+  const W = l.F.map(f => Math.round(l.w * (f > 0 ? 1 + .7 * f : 1 + .65 * f) * 2) / 2), out = [];
+  for (let i = 0; i < W.length; i++) {
+    if (i && W[i] === W[i - 1]) out[out.length - 1].P.push(l.Q[i]);
+    else out.push({ P: i ? [l.Q[i - 1], l.Q[i]] : [l.Q[i]], w: W[i] });
+  }
+  return out;
 }
 function showVersions(L) {
   const st = L && ltSel && L.strokes.find(s => s.lt && s.lt.i === ltSel && !s.lt.cut), all = st ? versionsOf(st.lt.ch) : [];
@@ -406,9 +544,9 @@ function showVersions(L) {
   if (key !== ltVerKey) {
     ltVerKey = key;
     const btn = (v, i) => h('button', { type: 'button', title: v ? `Version ${i + 1}` : 'Original', 'aria-label': `${st.lt.ch}, ${v ? `version ${i + 1}` : 'original'}`, 'aria-pressed': String(i === at), html: versionThumb(st.lt.ch, v),
-      onclick: () => { if (i === at) return; mutate(() => wearVersion(L, st.lt.i, v)); renderCtx(false); drawNodes(); } });
+      onclick: () => { if (i === at) return; mutate(() => wearVersion(L, st.lt.i, v)); renderSettings(false); drawNodes(); } });
     const bin = (v, i) => h('button', { type: 'button', class: 'x', title: 'Delete this version', 'aria-label': `Delete version ${i + 1}`, html: '<svg viewBox="0 0 8 8" aria-hidden="true"><path stroke-width="1.3" d="M1.5 1.5l5 5M6.5 1.5l-5 5"/></svg>',
-      onclick: () => { mutate(() => dropVersion(v)); renderCtx(false); drawNodes(); toast('Version deleted', { label: 'Undo', fn: undo }); } });
+      onclick: () => { mutate(() => dropVersion(v)); renderSettings(false); drawNodes(); toast('Version deleted', { label: 'Undo', fn: undo }); } });
     ltVer.replaceChildren(...(glyphOf(st.lt.ch) ? [btn(null, -1), h('span', { class: 'csep' })] : []), ...all.map((v, i) => h('span', { class: 'v' }, btn(v, i), glyphOf(st.lt.ch) ? bin(v, i) : null)));
   }
   // over the letter, or under it when there's no room; always inside the open part of the window. Measured round
@@ -419,8 +557,8 @@ function showVersions(L) {
     const [vx, vy] = seen(L, v, p.Y[j]), dx = (vx - doc.w / 2) / k, dy = (vy - doc.h / 2) / k, x = cx + view.x + dx * c - dy * sn, y = cy + view.y + dx * sn + dy * c;
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
   });
-  const w = ltVer.offsetWidth, hh = ltVer.offsetHeight, pad = L.params.size / k * .6 + 12, top = 66, low = $('#ctx').getBoundingClientRect().top - 10 - hh;
-  const right = innerWidth - (innerWidth >= 780 && !panel.hasAttribute('hidden-state') ? 328 : 12) - w;
+  const w = ltVer.offsetWidth, hh = ltVer.offsetHeight, pad = L.params.size / k * .6 + 12, top = 66, low = innerHeight - roomBelow() - 10 - hh;
+  const right = innerWidth - Math.max(12, roomRight()) - w;
   const y = y0 - pad - hh >= top ? y0 - pad - hh : y1 + pad <= low ? y1 + pad : top;
   ltVer.style.left = clamp((x0 + x1 - w) / 2, 12, Math.max(12, right)) + 'px'; ltVer.style.top = Math.max(top, Math.min(low, y)) + 'px';
   ltVer.classList.add('on'); ltVer.inert = false;
@@ -478,9 +616,9 @@ function ltUp(e) {
   const g = ltDrag; ltDrag = null;
   if (!g) return;
   if (e.type === 'pointercancel') { ltDrag = g; ltCancel(); return; }
-  if (g.moved) { if (g.snap && g.hit) { if (g.hit.n !== undefined) dropPref(g.hit.L, g.hit.i); ltSel = g.hit.i; commit(g.snap); renderCtx(false); } drawNodes(); return; }
-  if (g.hit) { ltNew = null; ltSel = g.hit.i; renderCtx(false); drawNodes(); if (g.hit.n === undefined || e.pointerType !== 'touch') focusField(); return; }
-  ltNew = { x: g.x, y: g.y }; ltHot = null; ltSel = null; ltField.value = ''; renderCtx(false); drawNodes(); focusField();
+  if (g.moved) { if (g.snap && g.hit) { if (g.hit.n !== undefined) dropPref(g.hit.L, g.hit.i); ltSel = g.hit.i; commit(g.snap); renderSettings(false); } drawNodes(); return; }
+  if (g.hit) { ltNew = null; ltSel = g.hit.i; renderSettings(false); drawNodes(); if (g.hit.n === undefined || e.pointerType !== 'touch') focusField(); return; }
+  ltNew = { x: g.x, y: g.y }; ltHot = null; ltSel = null; ltField.value = ''; renderSettings(false); drawNodes(); focusField();
 }
 function ltCancel() {
   const g = ltDrag; ltDrag = null;
@@ -496,18 +634,18 @@ function plainLetters() {
   const L = textLayer();
   if (!L) return;
   mutate(() => setText(L, L.text.str, { plain: true, s: L.text.auto ? 0 : L.text.s }));
-  renderCtx(false); drawNodes();
+  renderSettings(false); drawNodes();
   toast('Letters reset', { label: 'Undo', fn: undo });
 }
-// what the context bar holds for the tool
-function lettersCtx() {
-  const L = textLayer(), px = v => Math.round(v);
+// the words' layer, or the empty one the next words would go into
+const wordLayer = () => { const L = activeLayer(); return textLayer() || (!ltNew && L && !L.strokes.length && !L.params.slab ? L : null); };
+function lettersSettings() {
+  const L = textLayer(), px = v => Math.round(v), K = look(wordLayer);
   syncField(); ltFull = !!L;
-  const items = [ltField];
-  if (!L) return [...items, h('span', { class: 'chint' }, 'Each letter becomes something you can pull and draw on')];
-  items.push(
-    slider({ label: 'Height', min: 40, max: Math.max(400, px(doc.h * .9)), step: 2, get: () => px((textLayer() || L).text.s), set: v => { const A = textLayer(); if (A) { setText(A, A.text.str, { s: v }); drawNodes(); refreshControls(); } } }),
-    slider({ label: 'Size', title: 'How thick the clay is', min: 2, max: 140, step: 1, get: () => (textLayer() || L).params.size, set: v => { const A = textLayer(); if (A) { setParam(A, 'size', v); setText(A, A.text.str, { s: A.text.s }); drawNodes(); } } }));
-  if (L.strokes.some(s => s.lt ? pulled(s.lt) : s.of)) items.push(h('button', { type: 'button', class: 'cbtn', title: 'Every letter back to its original; tap a letter to get an edited version back', onclick: plainLetters }, 'Reset'));
-  return items;
+  if (!L) return { key: [K.presets, K.color], main: [[ltField, h('span', { class: 'chint' }, 'Each letter becomes something you can pull and draw on')]], more: [K.finish, K.form, K.light, K.flow(false)] };
+  return { chip: layerChip(), quietChip: true, key: [
+    slider({ label: 'Size', title: 'How thick the clay is', min: 2, max: 140, step: 1, get: () => (textLayer() || L).params.size, set: v => { const A = textLayer(); if (A) { setParam(A, 'size', v); setText(A, A.text.str, { s: A.text.s }); drawNodes(); } } }),
+    slider({ label: 'Height', min: 40, max: Math.max(400, px(doc.h * .9)), step: 2, get: () => px((textLayer() || L).text.s), set: v => { const A = textLayer(); if (A) { setText(A, A.text.str, { s: v }); drawNodes(); refreshControls(); } } }), K.presets, K.color],
+    main: [[ltField], [L.strokes.some(s => s.lt ? pulled(s.lt) : s.of) ? h('button', { type: 'button', class: 'cbtn', title: 'Every letter back to its original; tap a letter to get an edited version back', onclick: plainLetters }, 'Reset') : null]],
+    more: [K.finish, K.form, K.light, K.flow(false)] };
 }

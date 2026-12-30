@@ -78,8 +78,8 @@ function stampFrom() {
   for (const L of doc.layers) if (L.visible && sel.layers.includes(L.id)) {
     const { list } = picked(L, 2.6);
     if (!list.some(p => !isMask(p.st))) continue;
-    const params = { ...L.params, size: L.params.size * seenScale(L) };
-    parts.push({ brush: L.brush, params, seed: L.seed, strokes: list.map(p => asPiece(L, p.st, p.a, { params })) });
+    const k = seenScale(L), params = { ...L.params, size: L.params.size * k, ...(L.params.slab ? { edge: L.params.edge * k } : {}) };
+    parts.push({ brush: L.brush, params, seed: L.seed, strokes: list.map(p => asPiece(L, p.st, p.a, { params }, p.d)) });
   }
   return parts.length ? centred(parts) : null;
 }
@@ -102,7 +102,7 @@ function takeStamp() {
 // a stamp turned by deg and f times its size, its middle at (x, y): each part as { brush, params, seed, strokes }
 function laidOut(s, deg, f, x, y) {
   const c = Math.cos(deg * Math.PI / 180) * f, n = Math.sin(deg * Math.PI / 180) * f, g = uid();
-  return s.parts.map(p => ({ ...p, params: { ...p.params, size: p.params.size * f }, strokes: p.strokes.map(t => {
+  return s.parts.map(p => ({ ...p, params: { ...p.params, size: p.params.size * f, ...(p.params.slab ? { edge: p.params.edge * f } : {}) }, strokes: p.strokes.map(t => {
     const pts = t.pts.slice();
     for (let i = 0; i < pts.length; i += 5) { const u = pts[i], v = pts[i + 1]; pts[i] = x + u * c - v * n; pts[i + 1] = y + u * n + v * c; pts[i + 2] *= f; pts[i + 3] *= f; }
     return { ...t, id: uid(), pts, bs: t.bs * f, ...(t.size ? { size: t.size * f } : {}), grp: g + (t.grp ? '/' + t.grp : '') };
@@ -236,7 +236,7 @@ function pressStamp() {
   renderLayers(); request();
 }
 
-/* The book in the bar: your stamps, newest first, then your letters. */
+/* The book in the settings: your stamps, newest first, then your letters. */
 const strip = h('div', { class: 'stbook', role: 'group', 'aria-label': 'Stamps' });
 strip.addEventListener('scroll', () => { if (strip.isConnected) stm.scroll = strip.scrollLeft; });
 const lettersKept = () => [...new Set([...Object.keys(chars), ...Object.keys(book.letters)])].sort().flatMap(ch => {
@@ -246,12 +246,12 @@ const lettersKept = () => [...new Set([...Object.keys(chars), ...Object.keys(boo
 const isHeld = it => !!stm.item && (it.id ? it.id === stm.item.id : !!stm.item.v && it.v.st.lt.ch === stm.item.v.st.lt.ch && sameVersion(it.v, stm.item.v));
 function fillStrip() {
   if (ui.tool !== 'stamp') return;
-  const cell = (it, title, pic, x) => { const b = h('button', { type: 'button', class: 'st', title, 'aria-label': title, 'aria-pressed': String(isHeld(it)), onclick: () => { if (isHeld(it)) return; inHand(it); refreshControls(); } }, ...pic); b._it = it; return h('span', { class: 'v' }, b, x); };
+  const cell = (it, title, pic, x) => { const b = h('button', { type: 'button', class: 'st', 'data-tip': title, 'aria-label': title, 'aria-pressed': String(isHeld(it)), onclick: () => { if (isHeld(it)) return; inHand(it); renderSettings(false); } }, ...pic); b._it = it; return h('span', { class: 'v' }, b, x); };
   const stamps = book.stamps.map((s, i) => cell({ id: s.id }, `Stamp ${book.stamps.length - i}`, [h('img', { src: s.thumb, alt: '', draggable: 'false' })],
     h('button', { type: 'button', class: 'x', title: 'Delete this stamp', 'aria-label': 'Delete this stamp', html: '<svg viewBox="0 0 8 8" aria-hidden="true"><path stroke-width="1.3" d="M1.5 1.5l5 5M6.5 1.5l-5 5"/></svg>', onclick: () => deleteStamp(s) })));
   const letters = lettersKept().map(v => { const c = cell({ v }, `Your ${v.st.lt.ch}, in the brush you're on`, [], null); c.firstChild.innerHTML = versionThumb(v.st.lt.ch, v); return c; });
   strip.replaceChildren(...stamps, ...(stamps.length && letters.length ? [h('span', { class: 'csep' })] : []), ...letters);
-  if (!!strip.childElementCount !== strip.isConnected) renderCtx(false);
+  if (!!strip.childElementCount !== strip.isConnected) renderSettings(false);
   strip.scrollLeft = stm.scroll;
 }
 function markStrip() { $$('.st', strip).forEach(b => b.setAttribute('aria-pressed', String(isHeld(b._it)))); }
@@ -264,11 +264,13 @@ function deleteStamp(s) {
 function stampOn() {
   if (!stampNow()) { const v = !book.stamps.length && lettersKept()[0]; inHand(book.stamps.length ? { id: book.stamps[0].id } : v ? { v } : null); }
 }
-function stampCtx() {
-  if (!book.stamps.length && !lettersKept().length) return [h('span', { class: 'chint' }, 'No stamps yet. Select something, then press Stamp'), h('button', { type: 'button', class: 'cbtn', onclick: () => setTool('lasso') }, 'Select')];
+function stampSettings() {
+  if (!book.stamps.length && !lettersKept().length) return { main: [[h('span', { class: 'chint' }, 'No stamps yet. Select something, then press Stamp'), h('button', { type: 'button', class: 'cbtn', onclick: () => setTool('lasso') }, 'Select')]] };
   requestAnimationFrame(() => { strip.scrollLeft = stm.scroll; });
-  return [strip, h('span', { class: 'csep' }),
-    slider({ label: 'Size', cls: 'axis', min: 20, max: 400, step: 1, suf: '%', hist: false, get: () => stm.k, set: v => changeStamp({ k: v }) }),
-    slider({ label: 'Angle', min: -180, max: 180, step: TURN_FINE, hist: false, fmt: v => +v.toFixed(1) + '°', title: 'Q and E turn it 15°, with ⇧ half a degree', get: () => stm.a, set: v => changeStamp({ a: v }) }),
-    isTouchUI ? null : h('span', { class: 'chint keys', html: '<kbd>Q</kbd> <kbd>E</kbd> turn' })];
+  const K = stm.item && stm.item.v ? look(() => null) : null;      // a stamp keeps its look; a kept letter takes the brush's
+  return { key: [
+    slider({ label: 'Size', min: 20, max: 400, step: 1, suf: '%', hist: false, get: () => stm.k, set: v => changeStamp({ k: v }) }),
+    slider({ label: 'Angle', min: -180, max: 180, step: TURN_FINE, hist: false, fmt: v => +v.toFixed(1) + '°', title: 'Q and E turn it 15°, with ⇧ half a degree', get: () => stm.a, set: v => changeStamp({ a: v }) }), ...(K ? [K.presets, K.color] : [])],
+    main: [[strip, isTouchUI ? null : h('span', { class: 'chint keys', html: '<kbd>Q</kbd> <kbd>E</kbd> turn' })]],
+    more: K ? [K.finish, K.form, K.light] : [] };
 }

@@ -54,8 +54,9 @@ function hUniforms(u, L, tex) {
   if (fr) gl.uniform4f(u.uFRect, fr[0], fr[1], fr[2], fr[3]); else gl.uniform4f(u.uFRect, 0, 0, 0, 0);
   gl.uniform1f(u.uInv, 1 / FIELD.scale); gl.uniform2f(u.uDoc, tile.w, tile.h);
   gl.uniform1f(u.uA, mergeA(P.merge));
-  gl.uniform1f(u.uBevel, P.edge ?? 40); gl.uniform1f(u.uBulge, L.brush === 'metal' ? 0 : L.brush === 'stone' ? .3 : .5);
-  gl.uniform1f(u.uPipe, L.brush === 'clay' ? P.pipe ?? 1.2 : 0);
+  gl.uniform1f(u.uBevel, P.edge ?? 40); gl.uniform1f(u.uBulge, P.slab || L.brush === 'metal' ? 0 : L.brush === 'stone' ? .3 : .5);
+  gl.uniform1f(u.uFlat, P.slab ? 1 : 0);
+  gl.uniform1f(u.uPipe, L.brush === 'clay' && !P.slab ? P.pipe ?? 1.2 : 0);
 }
 function drawLayer(L, tex, target, tw, th, view = target ? WHOLE : closeup.uv) {
   const fr = tex && tex._fr, P = L.params;
@@ -82,7 +83,7 @@ function layerUniforms(u, L, tex, tw, th) {
   gl.uniform3f(u.uL, Ld[0], Ld[1], Ld[2]);
   gl.uniform1i(u.uBrush, metal ? 1 : stone ? 2 : clay ? 3 : 0);
   gl.uniform1f(u.uPits, stone ? P.pits : 0); gl.uniform1f(u.uFacets, stone ? P.facets : 0);
-  gl.uniform1f(u.uDScale, clay ? clamp(P.size / 46, .4, 2.5) : P.scale ?? 1); gl.uniform1f(u.uMetal, clay ? P.metal ?? 0 : 0);      // clay's dents grow with the rope
+  gl.uniform1f(u.uDScale, clay ? P.slab ? 1 : clamp(P.size / 46, .4, 2.5) : P.scale ?? 1); gl.uniform1f(u.uMetal, clay ? P.metal ?? 0 : 0);      // clay's dents grow with the rope
   gl.uniform1f(u.uRelief, P.relief ?? 1);
   const c0 = lin(hexRgb(metal ? P.c0 : P.color)), c1 = metal ? lin(hexRgb(P.c1)) : [0, 0, 0], c2 = metal ? lin(hexRgb(P.c2)) : [0, 0, 0];
   gl.uniform3f(u.uC0, ...c0); gl.uniform3f(u.uC1, ...c1); gl.uniform3f(u.uC2, ...c2);

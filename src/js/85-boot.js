@@ -33,6 +33,7 @@ async function boot() {
   adoptBrush();
   updUndo();
   frameHome();
+  arrange();
   renderPanel();
   afterChange();
   if (document.fonts) document.fonts.ready.then(refreshSegs);
@@ -44,7 +45,7 @@ setTimeout(() => { for (const b of TOOLS) meshFor(b); }, 1500);
 addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 addEventListener('pagehide', () => saveNow());
 window.__sm = { doc: () => doc, ui, request, setTool, exportPNG, export3DPNG, exportModel, T, tile: () => tile, view, applyView, eased, fitView, inkBox, step3D, zoomToPct, dirty, renderPanel, three, animate3D, heightGrid, render3D,
-  pickPiece, arrows, seen, onto, shownBox, setPlace, newPlace, qTurn, layFlat, levelAll, hist, closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, letterPlan, addToLetter, useAs, chars: () => chars, book: () => book, stm, takeStamp, stampNow, turnStamp, pressStamp, drawStamp, screenToDoc, SC, lightOf, ownLight, fitShape, renderCanvas, compositeScreen, viewsOf, pileInfo, frame,
+  pickPiece, arrows, seen, onto, shownBox, setPlace, newPlace, qTurn, layFlat, levelAll, hist, closeup, placeCanvas, sel, selectAll, deleteSel, dropSel, letterPlan, addToLetter, useAs, chars: () => chars, book: () => book, stm, takeStamp, stampNow, turnStamp, pressStamp, drawStamp, screenToDoc, SC, lightOf, ownLight, fitShape, renderCanvas, compositeScreen, viewsOf, pileInfo, frame, addShape, outlineOf, onShape,
   stamps(st, P) { const b = new FBuf(); strokeStamps(st, P, b, doc.w, doc.h, .5); return Array.from(b.a.subarray(0, b.n)); },
   glyphOf, GLYPHS, setText, versionsOf, wearVersion, letterNodes, textLayer, joinSnap, joinR, joinLen, beadUnder, newLayer, liveDone, undo, redo, hist, refsOf, loadRefFile, selectRef, stackItems, moveItem, docRecord, docFromRecord,
   setDoc(d) { doc = withLight(d); gcTargets(); for (const L of doc.layers) dirty.add(L.id); frameHome(); afterChange(); },

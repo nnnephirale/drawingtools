@@ -53,13 +53,14 @@ function restore(s) {
   undoDamage = !d ? null : !u ? d : u.id === d.id ? { ...u, box: [Math.min(u.box[0], d.box[0]), Math.min(u.box[1], d.box[1]), Math.max(u.box[2], d.box[2]), Math.max(u.box[3], d.box[3])] } : null;
   gcTargets();
   if (sized) frameHome();
+  if (brushTool() && shapeLayer()) doc.active = null;      // (a brush goes over shapes, not into them: it stays in hand)
   const L = activeLayer();
   if (L) { ui.brush = L.brush; if (brushTool()) ui.tool = L.brush; }
   afterChange();
 }
 const stepBack = s => { const n = snapshot(); if (s.tilt) n.tilt = true; return n; };
-function undo() { if (drawing || held) return; if (corners) { cornerBack(); return; } endGlide(); const s = hist.undo.pop(); if (!s) return; hist.redo.push(stepBack(s)); restore(s); updUndo(); docDirty = true; save(); }
-function redo() { if (drawing || held) return; endGlide(); const s = hist.redo.pop(); if (!s) return; hist.undo.push(stepBack(s)); restore(s); updUndo(); docDirty = true; save(); }
+function undo() { if (drawing || held) return; if (corners) { cornerBack(); return; } endGlide(); endEdit(); const s = hist.undo.pop(); if (!s) return; hist.redo.push(stepBack(s)); restore(s); updUndo(); docDirty = true; save(); }
+function redo() { if (drawing || held) return; endGlide(); endEdit(); const s = hist.redo.pop(); if (!s) return; hist.undo.push(stepBack(s)); restore(s); updUndo(); docDirty = true; save(); }
 function updUndo() { $('#undo').disabled = !hist.undo.length; $('#redo').disabled = !hist.redo.length; }
 
 /* Sessions. Every drawing is a session in IndexedDB: 'meta' holds the list (name, dates, thumbnail),
@@ -146,7 +147,7 @@ function savePrefs() {
   if (isLab || !prefsReady) return;
   try {
     localStorage.setItem(KEY, JSON.stringify({ v: 4, cur: session ? session.id : null, last: lastParams,
-      ui: { tool: ui.tool === 'view' || ui.tool === 'stamp' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spinEase: ui.spinEase, selAll: ui.selAll, selPoly: ui.selPoly, stack: ui.stack, snap: ui.snap, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: !panel.hasAttribute('hidden-state') } }));
+      ui: { tool: ui.tool === 'view' || ui.tool === 'stamp' ? ui.brush : ui.tool, brush: ui.brush, depth: ui.depth, spinEase: ui.spinEase, spinAt: ui.spinAt, selAll: ui.selAll, selPoly: ui.selPoly, stack: ui.stack, snap: ui.snap, shape: ui.shape, previewShadows: ui.previewShadows, sym: ui.sym, eraser: ui.eraser, mods: ui.mods, open: ui.open, tab: ui.tab, exp: ui.exp, panel: ui.panel, bar: ui.bar } }));
   } catch (e) {}
 }
 function save() {
@@ -193,7 +194,8 @@ function adoptBrush() {
   if (activeLayer() && onlyStamps(activeLayer())) doc.active = null;      // (you draw beside stamps, not into them)
   const L = activeLayer();
   ui.brush = L ? L.brush : OPEN_BRUSH;
-  if (brushTool() || (!L && (ui.tool === 'erase' || MODS[ui.tool]))) ui.tool = ui.brush;
+  if (brushTool() && L) ui.tool = toolOf(L);
+  else if (brushTool() || (!L && (ui.tool === 'erase' || MODS[ui.tool]))) ui.tool = ui.brush;
 }
 function setDocument(d) {
   doc = withLight(d);
@@ -296,15 +298,18 @@ function loadPrefs() {
   // saved before brushes had their own light, when the board's did it: start from the new defaults, once
   if (!(d.v >= 4)) for (const b of BRUSHES) lastParams[b].light = DEF[b].light;
   const mods = ui.mods;
-  if (d.ui) delete d.ui.canvas3d;
+  if (d.ui) { delete d.ui.canvas3d; delete d.ui.layout; }
   if (d.ui) Object.assign(ui, d.ui, { exp: { ...ui.exp, ...(d.ui.exp || {}) }, spin: ui.spin });      // (older ones saved the turntable's switch, which is gone)
   ui.mods = { flatten: { ...mods.flatten, ...(d.ui?.mods?.flatten || {}) }, roll: { ...mods.roll, ...(d.ui?.mods?.roll || {}) } };
+  ui.shape = { ...SHAPE_DEF, ...(ui.shape || {}) };
   ui.open = { ...(ui.open || {}) };
   if (!BRUSHES.includes(ui.brush)) ui.brush = OPEN_BRUSH;
-  if (!['brush', 'layers', 'board', 'files'].includes(ui.tab)) ui.tab = 'brush';
+  if (!['layers', 'board'].includes(ui.tab)) ui.tab = 'layers';      // (Brush and Files were tabs once)
+  ui.panel = ui.panel !== false;
+  ui.spinAt = clamp(+ui.spinAt || 0, -TILT, TILT);
+  ui.bar = { x: clamp(+(ui.bar?.x ?? .5), 0, 1) || 0, y: clamp(+(ui.bar?.y ?? 1), 0, 1) || 0 };
   ui.depth = clamp(+ui.depth || 1, .3, 1.2);
-  if (ui.tool !== 'erase' && !MODS[ui.tool] && !BRUSHES.includes(ui.tool)) ui.tool = ui.brush;
-  if (d.ui && d.ui.panel === false) panel.setAttribute('hidden-state', '');
+  if (ui.tool !== 'shape' && ui.tool !== 'erase' && !MODS[ui.tool] && !BRUSHES.includes(ui.tool)) ui.tool = ui.brush;
   // v1 kept the one drawing in localStorage; it becomes the first session
   const legacy = d.v === 1 && Array.isArray(d.layers) ? { w: d.w, h: d.h, bg: d.bg, active: d.active, layers: d.layers } : null;
   return { cur: d.cur, legacy };

@@ -1,0 +1,70 @@
+/* A choice of a few: tiles with a picture that acts out what each one does (29-pictures), one soft tile gliding to the one in use */
+.picks{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:none;
+  --face:#fcfcfc;--side:#cdcdcd;--dark:#8f8f8f}
+body.ondark .picks{--face:#6c6c6c;--side:#474747;--dark:#242424}
+.picks .thumb{position:absolute;left:0;top:0;height:100%;border-radius:14px;background:var(--mark);transition:transform .36s var(--ease),width .36s var(--ease),opacity .2s ease}
+.picks button{position:relative;appearance:none;border:0;background:transparent;cursor:pointer;min-width:0;height:72px;padding:6px 2px 7px;border-radius:14px;font:500 12px/1 var(--font);letter-spacing:inherit;color:var(--ink-3);
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;transition:color .2s ease,transform .16s var(--ease-out)}
+.picks button:active{transform:scale(.97)}
+.picks button[aria-pressed="true"]{color:var(--ink)}
+@media (hover:hover){ .picks button:hover{color:var(--ink-2)} .picks button[aria-pressed="true"]:hover{color:var(--ink)} }
+.picks .art{height:40px;display:grid;place-items:center}
+.picks .ball{width:28px;height:28px;border-radius:50%}
+.asked{flex:1 1 100%;display:flex;flex-direction:column;gap:6px;min-width:0}
+.asked > span{font-size:12px;color:var(--ink-3);padding:0 4px}
+.asked + .asked{margin-top:6px}
+/* a phone's tray: narrow tiles side by side, the two questions told apart by a gap */
+.at-tray .picks{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:60px;gap:0}
+.at-tray .smore .picks{justify-content:start}
+.at-tray .asked{flex:none} .at-tray .asked > span{display:none} .at-tray .asked + .asked{margin:0 0 0 auto}
+.at-tray .picks .pic{width:54px;height:34px}
+
+/* the pictures */
+.pic{width:64px;height:40px;display:block;overflow:visible;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.pic *{transform-box:fill-box;transform-origin:center}
+.pic .ln{stroke:currentColor;stroke-width:2.5;fill:currentColor} .pic .ln2{stroke:currentColor;stroke-width:1.25}
+.pic .sd{fill:var(--side)} .pic .fc{fill:var(--face)} .pic .dk{fill:var(--dark)}
+.pic .hl{stroke:currentColor;stroke-width:1.25} .pic .ar{stroke:currentColor;stroke-width:1.25}
+.pic .tl{stroke:currentColor;stroke-width:11} .pic .tf{stroke:var(--face);stroke-width:8.5}
+.pic .nd{fill:var(--face);stroke:currentColor;stroke-width:1.25} .pic .mk,.pic .bl{fill:currentColor} .pic .dt{fill:currentColor;opacity:.45}
+.pic :is(.trace,.step,.draw){stroke-dasharray:1 1.2}
+.pic .lift{opacity:0}
+.pic .tilt{transform:skewY(-10deg) scaleX(.8)}
+.pic :is(.ry.even,.ry.slow){transform:translateY(11px)}
+
+/* They run 2.6s, all of them, so a tile's parts stay together and end where they rest */
+.go .pic *{animation:0s var(--ease) infinite;animation-duration:2.6s}
+.go .pic .land{animation-name:p-land;animation-timing-function:cubic-bezier(.4,0,.2,1)} .go .pic .slide{animation-name:p-slide;animation-timing-function:cubic-bezier(.4,0,.2,1)}
+.go .hole{animation-name:p-hole} .go .lift{animation-name:p-lift}
+.go .pic .trace{animation-name:p-trace;animation-timing-function:cubic-bezier(.45,.05,.4,1)} .go .step{animation-name:p-step}
+.go .fill{animation-name:p-fill} .go .mk{animation-name:p-mark}
+.go .n0{animation-name:p-n0} .go .n1{animation-name:p-n1} .go .n2{animation-name:p-n2} .go .n3{animation-name:p-n3} .go .n4{animation-name:p-n4}
+.go .pic .draw{animation-name:p-draw;animation-timing-function:cubic-bezier(.45,.05,.4,1)} .go .melt{animation-name:p-melt} .go .swell{animation-name:p-melt}
+.go .grow{animation-name:p-grow;transform-origin:left center}
+.go .pic .tilt{animation-name:p-tilt;animation-timing-function:cubic-bezier(.37,0,.63,1)} .go .pic .roam{animation-name:p-roam;animation-timing-function:cubic-bezier(.65,0,.35,1)}
+.go .pic .spin{animation-name:p-spin;animation-timing-function:cubic-bezier(.37,0,.63,1)}
+.go .rx.even{animation-name:p-rx} .go .pic .ry.even{animation-name:p-spin-y;animation-timing-function:cubic-bezier(.37,0,.63,1)}
+.go .rx.slow{animation-name:p-rx-slow} .go .ry.slow{animation-name:p-ry-slow}
+@keyframes p-land{0%{opacity:1;transform:none}10%{opacity:0;transform:none}11%{opacity:0;transform:translateY(-13px)}24%{opacity:1}55%,100%{opacity:1;transform:none}}
+@keyframes p-slide{0%{opacity:1;transform:none}10%{opacity:0;transform:none}11%{opacity:0;transform:translateX(15px)}24%{opacity:1}60%,100%{opacity:1;transform:none}}
+@keyframes p-hole{0%{opacity:1}10%,24%{opacity:0}26%,100%{opacity:1}}
+@keyframes p-lift{0%{opacity:0;transform:none}10%,24%{opacity:1;transform:none}52%{opacity:1}66%{opacity:0;transform:translateY(-15px)}67%,100%{opacity:0;transform:none}}
+@keyframes p-trace{0%{stroke-dashoffset:0;opacity:1}8%{stroke-dashoffset:0;opacity:0}9%{stroke-dashoffset:1;opacity:0}12%{stroke-dashoffset:1;opacity:1}62%,100%{stroke-dashoffset:0;opacity:1}}
+@keyframes p-step{0%{stroke-dashoffset:0;opacity:1}8%{stroke-dashoffset:0;opacity:0}9%{stroke-dashoffset:1;opacity:0}13%{stroke-dashoffset:1;opacity:1}23%{stroke-dashoffset:.791}33%{stroke-dashoffset:.56}43%{stroke-dashoffset:.384}53%{stroke-dashoffset:.195}63%,100%{stroke-dashoffset:0;opacity:1}}
+@keyframes p-fill{0%{opacity:1}8%,62%{opacity:0}76%,100%{opacity:1}}
+@keyframes p-mark{0%{opacity:1}8%,62%{opacity:.3}74%,100%{opacity:1}}
+@keyframes p-n0{0%{opacity:1}7%,8%{opacity:0}12%,100%{opacity:1}}
+@keyframes p-n1{0%{opacity:1}7%,17%{opacity:0}22%,100%{opacity:1}}
+@keyframes p-n2{0%{opacity:1}7%,27%{opacity:0}32%,100%{opacity:1}}
+@keyframes p-n3{0%{opacity:1}7%,37%{opacity:0}42%,100%{opacity:1}}
+@keyframes p-n4{0%{opacity:1}7%,47%{opacity:0}52%,100%{opacity:1}}
+@keyframes p-draw{0%{stroke-dashoffset:0;opacity:1}8%{stroke-dashoffset:0;opacity:0}9%{stroke-dashoffset:1;opacity:0}12%{stroke-dashoffset:.98;opacity:1}55%,100%{stroke-dashoffset:0;opacity:1}}
+@keyframes p-melt{0%{opacity:1;transform:none}8%{opacity:0;transform:none}9%,46%{opacity:0;transform:scale(.5)}47%{opacity:1;transform:scale(.6)}72%,100%{opacity:1;transform:none}}
+@keyframes p-grow{0%{opacity:1;transform:none}8%{opacity:0;transform:none}9%{opacity:0;transform:scaleX(.1)}14%{opacity:1}62%,100%{opacity:1;transform:none}}
+@keyframes p-tilt{0%,100%{transform:skewY(-10deg) scaleX(.8)}50%{transform:skewY(10deg) scaleX(.8)}}
+@keyframes p-roam{0%,100%{transform:none}14%,24%{transform:translateX(12px)}38%,48%{transform:none}62%,72%{transform:translateY(-8px)}86%{transform:none}}
+@keyframes p-spin{0%,100%{transform:none}50%{transform:scaleX(-1)}}
+@keyframes p-spin-y{0%,100%{transform:translateY(11px)}50%{transform:translateY(-11px)}}
+@keyframes p-rx{0%{transform:none;animation-timing-function:cubic-bezier(.61,1,.88,1)}25%{transform:translateX(22px);animation-timing-function:cubic-bezier(.37,0,.63,1)}75%{transform:translateX(-22px);animation-timing-function:cubic-bezier(.12,0,.39,0)}100%{transform:none}}
+@keyframes p-rx-slow{0%{transform:none;animation-timing-function:cubic-bezier(.4,.2,.6,1)}38%{transform:translateX(22px);animation-timing-function:cubic-bezier(.37,0,.63,1)}62%{transform:translateX(-22px);animation-timing-function:cubic-bezier(.4,0,.6,.8)}100%{transform:none}}
+@keyframes p-ry-slow{0%{transform:translateY(11px);animation-timing-function:cubic-bezier(.5,0,.8,.6)}38%{transform:none;animation-timing-function:cubic-bezier(.3,.6,.6,1)}50%{transform:translateY(-11px);animation-timing-function:cubic-bezier(.4,0,.7,.4)}62%{transform:none;animation-timing-function:cubic-bezier(.2,.4,.5,1)}100%{transform:translateY(11px)}}

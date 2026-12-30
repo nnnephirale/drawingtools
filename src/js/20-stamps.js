@@ -3,7 +3,7 @@
    ════════════════════════════════════════════════════════════════════ */
 class FBuf {
   constructor(cap = 1 << 15) { this.a = new Float32Array(cap); this.n = 0; }
-  reset() { this.n = 0; }
+  reset() { this.n = 0; this.off = null; }
   p(x, y, s, w, r) {
     if (this.n + 5 > this.a.length) { const b = new Float32Array(this.a.length * 2); b.set(this.a); this.a = b; }
     const a = this.a, n = this.n; a[n] = x; a[n + 1] = y; a[n + 2] = s; a[n + 3] = w; a[n + 4] = r; this.n = n + 5;
@@ -46,6 +46,7 @@ function beadsOf(st, P, W, H, minSig) { const b = []; BEADBUF.reset(); strokeSta
 function strokeStamps(st, P, out, W, H, minSig, beads) {
   const pts = st.pts, n = pts.length / 5;
   if (!n) return;
+  if (st.fill) { shapeStamps(st, P, out); return; }                   // a filled shape (28-shapes)
   if (st.lt) { letterStamps(st, P, out, W, H, minSig); return; }      // a typed letter (57-letters)
   if (st.shape === 'piece') { pieceStamps(st, P, out, minSig); return; }      // clay added to a letter (58-letter-pieces)
   const erase = isMask(st), mouse = !!st.m && !erase;

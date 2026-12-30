@@ -28,6 +28,7 @@ const STONE_PRESETS = [
   { name: 'Comet Pit', color: '#8E8B86', pits: .85, facets: 0,   grit: .75, scale: 1,   relief: 1,   gloss: .06, shine: .6 },
   { name: 'Ketchup',   color: '#6F0000', pits: 0,   facets: .43, grit: .39, scale: .9,  relief: .39, gloss: 1,   shine: .22 },
   { name: 'Pumice',    color: '#CDC6B8', pits: 1,   facets: 0,   grit: .9,  scale: .5,  relief: .8,  gloss: 0,   shine: .4 },
+  { name: 'Plaster',   color: '#E9E6E0', pits: 0,   facets: 0,   grit: .15, scale: 1,   relief: .3,  gloss: 0,   shine: .4 },
   { name: 'Moon',      color: '#B7B4AE', pits: .6,  facets: 0,   grit: .45, scale: 1.7, relief: .7,  gloss: .03, shine: .5 },
   { name: 'Basalt',    color: '#3C3B3A', pits: .26, facets: .65, grit: .85, scale: 1.1, relief: 1.18, gloss: .05, shine: 1.06 },
   { name: 'Meteorite', color: '#2A2725', pits: .7,  facets: .35, grit: .3,  scale: 1.2, relief: 1,   gloss: .6,  shine: 1 },
@@ -68,16 +69,18 @@ const DEF = {
     color: '#C9452F', gloss: .35, shine: 1, grain: .3, glow: .6, metal: 0, vol: 1, edge: 160, pipe: 1.2, light: 135, lh: 38, lf: .32, shadow: 0, preset: 'Coral',
   },
 };
+// the Relief drawing tool ('shape' in the code): a new shape's height and edge (doc px), how it lands (on top / join / cut), and freehand or corner to corner
+const SHAPE_DEF = { h: 16, e: 7, how: 'top', poly: false };
 const GEOM = new Set(['size', 'pressure', 'speed', 'tilt', 'vary', 'merge', 'pool', 'smooth', 'end', 'taper', 'pipe']);
 const BRUSHES = ['slip', 'metal', 'stone', 'clay'];
 const OPEN_BRUSH = 'stone';           // what a new browser and every new board start on
-const TOOLS = ['clay', 'stone'];      // brushes offered in the dock (v2: Slip and Metal are retired from it, but their layers still render and stay editable)
+const TOOLS = ['clay', 'stone'];      // brushes offered among the tools (Slip and Metal are retired, but their layers still render, and a drawing that has one gets its tool back)
 // shaping tools: a stroke of one reshapes the active layer's material (FS_MOD), like the eraser cuts it
 const MODS = { flatten: 'flat', roll: 'roll' };
 const NAMES = { slip: 'Slip', metal: 'Metal', stone: 'Stone', clay: 'Clay' };
 const PRESETS = { slip: SLIP_PRESETS, metal: METAL_PRESETS, stone: STONE_PRESETS, clay: CLAY_PRESETS };
 const BGS = [['Paper', '#F4F2EE'], ['Stone', '#E2DFD8'], ['Sand', '#CDBFAD'], ['Sage', '#7F9A7E'], ['Slate', '#6F747B'], ['Ink', '#161616'], ['Clear', 'none']];
-/* Each layer is lit by its own params: light (direction), lh (height, degrees) and lf (fill), in Brush → Light.
+/* Each layer is lit by its own params: light (direction), lh (height, degrees) and lf (fill), in the material's Light.
    The board's light (see 32-scene-light.js), kept with the drawing, casts the shadows and lights the paper. New drawings get real shadows on paper;
    drawings from before scene light keep the look they were made with until it's turned on. */
 const LIGHT_DEF = { shadows: true, angle: 135, height: 38, soft: .45, fill: .32, shade: 1, paper: 'paper' };

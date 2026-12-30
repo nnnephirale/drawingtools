@@ -11,7 +11,8 @@
 @@ css/00-tokens.css
 @@ css/10-stage.css
 @@ css/20-chrome.css
-@@ css/30-tool-pill.css
+@@ css/30-tools.css
+@@ css/35-pictures.css
 @@ css/40-panel.css
 @@ css/50-controls.css
 @@ css/60-sessions-overlays.css
@@ -36,7 +37,7 @@
 <div class="chrome">
   <header class="topbar">
     <div class="docbar">
-      <button class="iconbtn" id="btnFiles" title="Files">
+      <button type="button" class="iconbtn" id="btnFiles" aria-label="Files" data-tip="Files" aria-expanded="false" aria-controls="files">
         <svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>
       </button>
       <div class="docmeta">
@@ -47,84 +48,84 @@
 
     <div class="topright">
       <div class="zoombar" id="zoombar">
-        <button class="zstep" data-z="out" title="Zoom out (−)">−</button>
-        <button class="zpct" data-z="pct" title="Zoom presets">100%</button>
-        <button class="zstep" data-z="in" title="Zoom in (+)">+</button>
+        <button type="button" class="zstep" data-z="out" aria-label="Zoom out" data-tip="Zoom out" data-key="−">−</button>
+        <button type="button" class="zpct" data-z="pct" aria-label="Zoom presets" data-tip="Zoom presets">100%</button>
+        <button type="button" class="zstep" data-z="in" aria-label="Zoom in" data-tip="Zoom in" data-key="+">+</button>
         <div class="zsep"></div>
-        <button class="zfit" data-z="fit" title="Fit (0)">Fit</button>
+        <button type="button" class="zfit" data-z="fit" data-tip="Fit" data-key="0">Fit</button>
         <div class="zmenu" data-z="menu"></div>
       </div>
-      <button class="iconbtn" id="btnImage" title="Add an image">
-        <svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17.5l4.5-4.5 3 3 2.5-2.5 4 4"/></svg>
-      </button>
       <div class="expwrap">
-        <button class="btn primary expbtn" id="btnExport" title="Export" aria-expanded="false">
-          <svg class="i" viewBox="0 0 24 24"><path d="M12 3.5v11M8 7.5l4-4 4 4"/><path d="M8.5 10.5H7.5a3 3 0 00-3 3v4a3 3 0 003 3h9a3 3 0 003-3v-4a3 3 0 00-3-3h-1"/></svg>Export
+        <button type="button" class="btn primary expbtn" id="btnExport" aria-label="Export" aria-expanded="false">
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 3.5v11M8 7.5l4-4 4 4"/><path d="M8.5 10.5H7.5a3 3 0 00-3 3v4a3 3 0 003 3h9a3 3 0 003-3v-4a3 3 0 00-3-3h-1"/></svg><span class="lbl">Export</span>
         </button>
         <div class="menu" id="expMenu" role="dialog" aria-label="Export"></div>
       </div>
-      <button class="iconbtn" id="btnPanel" title="Inspector (S)" aria-pressed="true">
+      <button type="button" class="iconbtn onlybottom" id="btnLayers" aria-label="Layers" data-tip="Layers" data-key="S" aria-pressed="false" aria-controls="panel">
+        <svg class="i" viewBox="0 0 24 24"><path d="M12 4.5l8 4.3-8 4.3-8-4.3z"/><path d="M4 13l8 4.3 8-4.3"/></svg>
+      </button>
+      <button type="button" class="iconbtn onlybottom" id="btnBoard" aria-label="Board" data-tip="Board" aria-pressed="false" aria-controls="panel">
+        <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M6 18l1.4-1.4M16.6 7.4L18 6"/></svg>
+      </button>
+      <button type="button" class="iconbtn onlyside" id="btnPanel" aria-label="Panel" data-tip="Panel" data-key="S" aria-pressed="true" aria-controls="panel">
         <svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><path d="M14.5 4.5v15"/></svg>
       </button>
     </div>
   </header>
 
-  <div class="dockwrap" id="dockwrap">
-    <div class="ctx" id="ctx"></div>
-    <nav class="dock" id="pill" aria-label="Tools">
+  <!-- the column of tools and the panel, one object. On a phone the tools are on the dock and the panel is a sheet -->
+  <div class="rail" id="rail">
+    <nav class="toolbox" id="toolbox" role="toolbar" aria-label="Tools">
       <div class="tools" id="tools">
         <i class="thumb"></i>
-        <button data-tool="clay" title="Clay (B)"><span class="ball" id="ballClay"></span><span class="lbl">Clay</span></button>
-        <button data-tool="stone" title="Stone (B)"><span class="ball" id="ballStone"></span><span class="lbl">Stone</span></button>
-        <button data-tool="letters" title="Letters: type a word, then pull and draw on it (A)">
-          <svg class="i" viewBox="0 0 24 24"><path d="M5.5 18.5L12 5l6.5 13.5M8 13.8h8"/></svg><span class="lbl">Letters</span>
-        </button>
-        <span class="dsep"></span>
-        <button data-tool="flatten" title="Flatten: press it down (F)">
-          <svg class="i" viewBox="0 0 24 24"><path d="M12 3.5v6.5M9.2 7.4L12 10.2l2.8-2.8"/><path d="M4 16.5c0-1.7 3.6-2.8 8-2.8s8 1.1 8 2.8-3.6 2.8-8 2.8-8-1.1-8-2.8z"/></svg><span class="lbl">Flatten</span>
-        </button>
-        <button data-tool="roll" title="Roll: rounder and slimmer (R)">
-          <svg class="i" viewBox="0 0 24 24"><rect x="4.5" y="9.5" width="15" height="5" rx="2.5"/><path d="M8 5.5h8M14 3.5l2 2-2 2M16 18.5H8M10 16.5l-2 2 2 2"/></svg><span class="lbl">Roll</span>
-        </button>
-        <button data-tool="erase" title="Erase (E)">
-          <svg class="i" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4-8.5 8.5H6l-1.5-1.5a1.5 1.5 0 010-2.1z"/><path d="M10 18h9"/></svg><span class="lbl">Erase</span>
-        </button>
-        <span class="dsep"></span>
-        <button data-tool="lasso" title="Select and move (L)">
-          <svg class="i" viewBox="0 0 24 24"><path d="M8.6 15.2C6 14.3 4.5 12.5 4.5 10.5c0-3.3 3.4-6 7.5-6s7.5 2.7 7.5 6-3.4 6-7.5 6c-.8 0-1.6-.1-2.3-.3"/><path d="M9.7 16.2c-.9.8-1.4 1.7-1.2 2.6.2 1 1.3 1.7 2.6 1.7"/></svg><span class="lbl">Select</span>
-        </button>
-        <button data-tool="stamp" title="Stamp: press down what you've kept (P)">
-          <svg class="i" viewBox="0 0 24 24"><path d="M10 13.5v-2.6a3.7 3.7 0 114 0v2.6h3.2a2 2 0 012 2v1.6H4.8v-1.6a2 2 0 012-2z"/><path d="M6 20.2h12"/></svg><span class="lbl">Stamp</span>
-        </button>
-        <button data-tool="view" title="3D view, and back (3)">
-          <svg class="i" viewBox="0 0 24 24"><path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/></svg><span class="lbl">3D</span>
-        </button>
+        <button type="button" data-tool="clay" aria-label="Clay" data-tip="Clay" data-key="B" aria-keyshortcuts="B"><span class="ball" id="ballClay"></span></button>
+        <button type="button" data-tool="stone" aria-label="Stone" data-tip="Stone" data-key="B" aria-keyshortcuts="B"><span class="ball" id="ballStone"></span></button>
+        <button type="button" data-tool="shape" aria-label="Relief drawing" data-tip="Relief drawing" data-key="U" aria-keyshortcuts="U"><svg class="i" viewBox="0 0 24 24"><path d="M7.2 6.1c3-2.2 6.3.3 9 .6 3.2.4 4.6 3.4 3.4 6.3-.9 2.2-3 2.3-4.3 4-1.5 2-4 3-6.6 1.9-3.3-1.4-2.6-4-3.7-6.3-1-2.2.3-5.1 2.2-6.5z"/></svg></button>
+        <button type="button" data-tool="letters" aria-label="Letters" data-tip="Letters" data-key="A" aria-keyshortcuts="A"><svg class="i" viewBox="0 0 24 24"><path d="M5.5 18.5L12 5l6.5 13.5M8 13.8h8"/></svg></button>
+        <button type="button" data-tool="stamp" aria-label="Stamp" data-tip="Stamp" data-key="P" aria-keyshortcuts="P"><svg class="i" viewBox="0 0 24 24"><path d="M10 13.5v-2.6a3.7 3.7 0 114 0v2.6h3.2a2 2 0 012 2v1.6H4.8v-1.6a2 2 0 012-2z"/><path d="M6 20.2h12"/></svg></button>
+        <span class="tsep"></span>
+        <button type="button" data-tool="flatten" aria-label="Flatten" data-tip="Flatten" data-key="F" aria-keyshortcuts="F"><svg class="i" viewBox="0 0 24 24"><path d="M12 3.5v6.5M9.2 7.4L12 10.2l2.8-2.8"/><path d="M4 16.5c0-1.7 3.6-2.8 8-2.8s8 1.1 8 2.8-3.6 2.8-8 2.8-8-1.1-8-2.8z"/></svg></button>
+        <button type="button" data-tool="roll" aria-label="Roll" data-tip="Roll" data-key="R" aria-keyshortcuts="R"><svg class="i" viewBox="0 0 24 24"><rect x="4.5" y="9.5" width="15" height="5" rx="2.5"/><path d="M8 5.5h8M14 3.5l2 2-2 2M16 18.5H8M10 16.5l-2 2 2 2"/></svg></button>
+        <button type="button" data-tool="erase" aria-label="Erase" data-tip="Erase" data-key="E" aria-keyshortcuts="E"><svg class="i" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4-8.5 8.5H6l-1.5-1.5a1.5 1.5 0 010-2.1z"/><path d="M10 18h9"/></svg></button>
+        <span class="tsep"></span>
+        <button type="button" data-tool="lasso" aria-label="Select" data-tip="Select" data-key="L" aria-keyshortcuts="L"><svg class="i" viewBox="0 0 24 24"><path d="M8.6 15.2C6 14.3 4.5 12.5 4.5 10.5c0-3.3 3.4-6 7.5-6s7.5 2.7 7.5 6-3.4 6-7.5 6c-.8 0-1.6-.1-2.3-.3"/><path d="M9.7 16.2c-.9.8-1.4 1.7-1.2 2.6.2 1 1.3 1.7 2.6 1.7"/></svg></button>
+        <span class="tsep"></span>
+        <button type="button" data-tool="view" aria-label="3D" data-tip="3D" data-key="3" aria-keyshortcuts="3"><svg class="i" viewBox="0 0 24 24"><path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/></svg></button>
       </div>
-      <span class="psep"></span>
-      <button class="pi" id="undo" title="Undo (⌘Z)"><svg class="i" viewBox="0 0 24 24"><path d="M9 7L5 11l4 4"/><path d="M5 11h9a5 5 0 010 10h-2"/></svg></button>
-      <button class="pi" id="redo" title="Redo (⇧⌘Z)"><svg class="i" viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11h-9a5 5 0 000 10h2"/></svg></button>
+      <span class="tsep"></span>
+      <div class="past">
+        <button type="button" id="undo" aria-label="Undo" data-tip="Undo" data-key="⌘Z"><svg class="i" viewBox="0 0 24 24"><path d="M9 7L5 11l4 4"/><path d="M5 11h9a5 5 0 010 10h-2"/></svg></button>
+        <button type="button" id="redo" aria-label="Redo" data-tip="Redo" data-key="⇧⌘Z"><svg class="i" viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11h-9a5 5 0 000 10h2"/></svg></button>
+      </div>
     </nav>
-  </div>
-
-  <aside class="panel" id="panel" aria-label="Inspector">
-    <div class="phead">
-      <div class="tabs" role="tablist">
-        <i class="thumb"></i>
-        <button class="tab" data-tab="brush" role="tab">Brush</button>
-        <button class="tab" data-tab="layers" role="tab">Layers</button>
-        <button class="tab" data-tab="board" role="tab">Board</button>
-        <button class="tab" data-tab="files" role="tab">Files</button>
+    <aside class="panel" id="panel" aria-label="Panel">
+      <div class="setslot onlyside" id="setslot"></div>
+      <div class="phead">
+        <div class="words tabs" role="tablist" aria-label="Panel">
+          <i class="thumb"></i>
+          <button type="button" class="tab" data-tab="layers" role="tab" aria-controls="paneLayers">Layers</button>
+          <button type="button" class="tab" data-tab="board" role="tab" aria-controls="paneBoard">Board</button>
+        </div>
+        <button type="button" class="xbtn onlybottom" id="closePanel" aria-label="Close" data-tip="Close" data-key="Esc"><svg class="i" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
       </div>
-      <button class="xbtn" id="closePanel" title="Close (Esc)"><svg class="i" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
-    </div>
-    <div class="pbody" id="pbody">
-      <div class="pane" data-pane="brush"></div>
-      <div class="pane" data-pane="layers"></div>
-      <div class="pane" data-pane="board"></div>
-      <div class="pane" data-pane="files"></div>
-    </div>
+      <div class="pbody" id="pbody">
+        <div class="pane" data-pane="layers" id="paneLayers" role="tabpanel" aria-label="Layers"></div>
+        <div class="pane" data-pane="board" id="paneBoard" role="tabpanel" aria-label="Board"></div>
+      </div>
+    </aside>
+  </div>
+  <!-- what matters most for the tool in hand, on a bar over the board that can be moved -->
+  <div class="keys onlyside" id="keys" role="group" aria-label="Key settings" inert></div>
+  <!-- the tool settings live in the panel, in a popover beside the column when the panel is closed, or on a phone's dock -->
+  <div class="setpop" id="setpop" inert></div>
+  <div class="cpop" id="cpop" role="dialog" inert></div>
+  <div class="dock" id="dock"></div>
+
+  <aside class="files" id="files" aria-label="Files" inert>
+    <div class="pbody"><div class="pane on" data-pane="files"></div></div>
   </aside>
 </div>
+<div class="nametip" id="tip" aria-hidden="true"></div>
 
 <div class="veil" id="veil">Drop an image to add it as a layer</div>
 <div class="toast" id="toast"></div>
@@ -140,6 +141,8 @@
 @@ js/20-stamps.js
 @@ js/25-fields.js
 @@ js/27-piles.js
+@@ js/28-shapes.js
+@@ js/29-pictures.js
 @@ js/30-compositing.js
 @@ js/32-scene-light.js
 @@ js/35-view-3d.js
@@ -154,6 +157,7 @@
 @@ js/58-letter-pieces.js
 @@ js/59-stickerbook.js
 @@ js/60-ui.js
+@@ js/61-tool-settings.js
 @@ js/62-references.js
 @@ js/65-images-in.js
 @@ js/70-export-png.js

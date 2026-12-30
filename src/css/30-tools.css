@@ -1,0 +1,218 @@
+/* ── the tools and their settings ──────────────────
+   The tools are one strip of icons, a column beside the panel or, on a phone, the foot of the dock, in one order:
+   what adds clay, what works it, picking it up, looking at it, going back. A soft tile glides to the one in hand. */
+.rail{position:absolute;top:calc(var(--top) + var(--safe-t));right:calc(12px + var(--safe-r));pointer-events:none}
+.toolbox{display:flex;align-items:center;gap:2px;flex:none;color:var(--ink-3)}
+.tools,.past{position:relative;display:flex;align-items:center;gap:2px}
+.toolbox button{
+  appearance:none;border:0;background:transparent;cursor:pointer;color:inherit;position:relative;padding:0;flex:none;
+  width:44px;height:40px;border-radius:12px;display:grid;place-items:center;
+  transition:color .2s ease,background .2s ease,transform .16s var(--ease-out),opacity .2s ease;
+}
+.toolbox svg.i{width:19px;height:19px}
+@media (hover:hover){ .toolbox button:hover{color:var(--ink)} .past button:hover{background:var(--hover)} }
+.toolbox button[aria-pressed="true"]{color:var(--ink)}
+.toolbox button:active{transform:scale(.96)}
+.toolbox button:disabled{opacity:.35;pointer-events:none}
+.tools .thumb{
+  position:absolute;left:0;top:0;height:40px;width:0;border-radius:12px;background:var(--mark);
+  transition:transform .32s var(--ease),opacity .2s ease;
+}
+.tsep{background:var(--line-2);flex:none}
+.ball{width:18px;height:18px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.1),0 1px 2px rgba(0,0,0,.14)}
+.tools .ball{width:20px;height:20px}
+
+/* the column and the panel are one sheet of glass. Closing the panel draws its left edge in until the column is
+   all that's left, at the window's edge */
+body[data-form="side"] .rail{
+  --tall:calc(100vh - var(--top) - 12px - var(--safe-t) - var(--safe-b));
+  width:calc(var(--col) + var(--panel));height:var(--tall);overflow:hidden;pointer-events:auto;border-radius:var(--r);
+  transition:width .42s var(--ease),height .42s var(--ease);
+}
+@supports (height:100dvh){ body[data-form="side"] .rail{--tall:calc(100dvh - var(--top) - 12px - var(--safe-t) - var(--safe-b))} }
+body[data-form="side"] .rail:has(.panel[hidden-state]){width:var(--col);height:min(var(--tall),var(--strip))}
+body[data-form="side"] .toolbox{position:absolute;left:0;top:0;width:var(--col);max-height:100%;padding:6px 0;flex-direction:column}
+body[data-form="side"] :is(.tools,.past){flex-direction:column}
+body[data-form="side"] .tools{min-height:0;overflow-y:auto;scrollbar-width:none;width:100%}
+body[data-form="side"] .toolbox .tsep{width:20px;height:1px;margin:4px 0}
+body[data-form="side"] .panel{position:absolute;left:var(--col);top:0;width:var(--panel);height:var(--tall);box-shadow:inset 1px 0 0 var(--line);transition:opacity .22s ease}
+body[data-form="side"] .panel[hidden-state]{opacity:0;pointer-events:none;transition-duration:.12s}
+@media (max-height:640px){ body[data-form="side"] .toolbox button{height:34px} body[data-form="side"] .tools .thumb{height:34px} body[data-form="side"] .toolbox .tsep{margin:2px 0} }
+
+/* What matters most for a tool that adds clay, on a bar over the board: size, the presets, the colour. It goes where its grip
+   is dragged (placeBar, 60-ui) */
+.keys{
+  position:absolute;left:0;top:0;width:max-content;max-width:calc(100vw - var(--room-r) - 12px);padding:7px 10px 7px 4px;border-radius:var(--r);display:flex;align-items:center;gap:2px;
+  opacity:0;visibility:hidden;pointer-events:none!important;transition:opacity .16s ease,box-shadow .2s ease,visibility 0s .16s;
+}
+.keys.on{opacity:1;visibility:visible;pointer-events:auto!important;transition-delay:0s}
+.keys.held{box-shadow:var(--float-h)}
+.grip{appearance:none;border:0;background:transparent;color:var(--ink-4);width:24px;align-self:stretch;min-height:34px;padding:0;border-radius:10px;display:grid;place-items:center;flex:none;cursor:grab;touch-action:none;transition:color .2s ease}
+.keys.held .grip{cursor:grabbing;color:var(--ink)}
+@media (hover:hover){ .grip:hover{color:var(--ink-2)} }
+.kin{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
+.kin .ctrl{width:156px;flex:0 1 auto;min-width:110px}
+.kin .pballs{flex:none}
+.kin .pb{flex:none;width:28px}
+.kin .row.color{padding:0;min-height:0}
+.kin .row.color > :not(.swatch){display:none}
+.kin .swatch{width:26px;height:26px}
+.tune{appearance:none;border:0;background:transparent;cursor:pointer;color:var(--ink-3);width:36px;height:34px;border-radius:12px;padding:0;margin-right:-4px;display:grid;place-items:center;flex:none;transition:color .2s ease,background .2s ease,transform .16s var(--ease-out)}
+.tune:active{transform:scale(.96)}
+.tune[aria-expanded="true"]{color:var(--ink);background:var(--mark)}
+@media (hover:hover){ .tune:hover{color:var(--ink)} }
+
+/* the settings beside the column while the panel is closed */
+.setpop{
+  position:absolute;right:calc(12px + var(--col) + 8px + var(--safe-r));top:var(--top);width:292px;max-height:calc(100vh - var(--top) - 12px);border-radius:var(--r);
+  display:flex;flex-direction:column;overflow:hidden;opacity:0;transform:translateX(6px) scale(.98);transform-origin:right 26px;pointer-events:none!important;
+  visibility:hidden;transition:opacity .14s ease,transform .2s var(--ease-out),visibility 0s .14s;
+}
+.setpop.on{opacity:1;visibility:visible;transition-delay:0s;transform:none;pointer-events:auto!important}
+body[data-form="bottom"] .setpop{display:none}
+
+/* A phone: the dock, its tools at the foot and the tray of settings on top of them, as one piece. It's as wide as the
+   window lets it be; the tools slide sideways under a finger, undo and redo stay put */
+.dock{position:absolute;left:8px;right:8px;bottom:calc(8px + var(--safe-b));border-radius:var(--r);display:flex;flex-direction:column}
+body[data-form="side"] .dock{display:none}
+.dock .toolbox{padding:6px;gap:0}
+.dock .tsep{width:1px;height:20px;margin:0 4px}
+.dock .set{width:0;min-width:100%}
+.dock.folded .set{display:none}
+:is(body[data-form="side"] .rail,.keys,.setpop,.dock,.files,body[data-form="bottom"] .panel){
+  background:var(--glass);backdrop-filter:blur(28px) saturate(1.7);-webkit-backdrop-filter:blur(28px) saturate(1.7);box-shadow:var(--float);
+}
+
+/* ── the settings themselves, the same wherever they are ── */
+.set{display:flex;flex-direction:column;min-height:0;flex:0 1 auto;color:var(--ink-2)}
+.shead{display:flex;align-items:center;gap:8px;height:46px;padding:4px 6px 0 16px;flex:none}
+.shead b{font-weight:500;color:var(--ink)}
+.shead small{font-size:12px;color:var(--ink-3)}
+.shead .chip{margin-left:auto}
+.smain,.smore{display:flex;flex-direction:column;gap:8px}
+.srow{display:flex;align-items:center;gap:8px;min-width:0;min-height:34px}
+.srow .ctrl{flex:1 1 120px;min-width:0}
+.seg{margin:0 -4px}      /* words start where the labels do; boxes stand 4px further out */
+.smore .srow .seg{flex:none}
+.at-panel{height:100%}
+:is(.at-panel,.at-pop) .sbody{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;padding:4px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.at-panel .sbody{padding-bottom:22px;-webkit-mask-image:linear-gradient(#000 calc(100% - 22px),transparent);mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}
+:is(.at-panel,.at-pop) .srow{flex-wrap:wrap}
+:is(.at-panel,.at-pop) .srow > :is(.ctrl:not(.axis),.seg,.pballs,.row.color,.ltfield){flex:1 1 100%}
+:is(.at-panel,.at-pop) .srow > .ctrl.axis{flex:1 1 78px;padding:0 10px}
+:is(.at-panel,.at-pop) .srow > .ltfield{flex-basis:100%}
+/* the tray: rows across the dock; the rest rises above them */
+.at-tray .smain{padding:10px 10px 8px;box-shadow:inset 0 -1px 0 var(--line)}
+.at-tray .srow > .ctrl.axis{flex:1 1 84px;padding:0 10px}
+.at-tray .srow > .seg{flex:none}
+.at-tray .srow > .row.color{flex:none;padding:0 0 0 2px} .at-tray .srow > .row.color .lab{display:none}
+.at-tray .srow > .pballs{flex:none}
+.at-tray .srow > .pballs .pb{flex:0 0 28px}
+.at-tray .srow > .chip{margin-left:auto;flex:0 1 auto;min-width:0}
+.at-tray .srow > .chint{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.at-tray .sbody{order:-1;max-height:min(44vh,360px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:10px 10px 12px;box-shadow:inset 0 -1px 0 var(--line)}
+.morebtn{margin-left:auto}
+.chip ~ .morebtn{margin-left:0}
+.morebtn svg.i{transition:transform .25s var(--ease)}
+.morebtn[aria-expanded="true"] svg.i{transform:rotate(180deg)}
+.at-pop .morebtn svg.i{transform:rotate(180deg)}
+.morebtn span{display:flex}
+.chint{font-size:12px;color:var(--ink-3);padding:0 4px}
+
+/* Letters: the words, in a field that grows a line at a time */
+.ltfield{
+  appearance:none;border:0;outline:0;resize:none;flex:1 1 200px;min-width:0;padding:8px 12px;border-radius:12px;background:var(--chip);color:var(--ink);
+  font:500 13px/18px var(--font);letter-spacing:-.01em;scrollbar-width:none;user-select:text;-webkit-user-select:text;
+  transition:background .2s ease,box-shadow .2s ease;
+}
+.ltfield::placeholder{color:var(--ink-3)}
+.ltfield:focus{background:var(--white);box-shadow:var(--float)}
+@media (pointer:coarse){ .ltfield{font-size:16px} .chfield{font-size:16px} }
+/* the versions of a letter, by the letter: the original, then the edited ones */
+.ltver{
+  position:fixed;z-index:5;display:flex;align-items:center;gap:2px;padding:4px;border-radius:18px;max-width:min(420px,calc(100vw - 24px));overflow-x:auto;scrollbar-width:none;
+  background:var(--glass);backdrop-filter:blur(24px) saturate(1.7);-webkit-backdrop-filter:blur(24px) saturate(1.7);box-shadow:var(--float);
+  opacity:0;transform:translateY(4px) scale(.98);pointer-events:none;transition:opacity .16s ease,transform .3s var(--ease);
+}
+.ltver.on{opacity:1;transform:none;pointer-events:auto}
+.ltver .csep{width:1px;height:20px;background:var(--line-2);margin:0 3px;flex:none}
+.ltver button{
+  appearance:none;border:0;background:transparent;cursor:pointer;width:44px;height:44px;padding:8px;border-radius:14px;flex:none;color:var(--ink-3);
+  transition:color .2s ease,background .2s ease,box-shadow .2s ease,transform .16s var(--ease-out);
+}
+.ltver button:active{transform:scale(.96)}
+.ltver button[aria-pressed="true"]{color:var(--ink);background:var(--white);box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.08)}
+@media (hover:hover){ .ltver button:hover{color:var(--ink)} }
+/* delete: on hover, or on the version in use where there's no hover; the press area is larger than the dot */
+.ltver .v{position:relative;flex:none;display:flex}
+.ltver .v .x{position:absolute;right:1px;top:1px;width:16px;height:16px;padding:4px;border-radius:50%;background:var(--btn);color:var(--ink-2);opacity:0;pointer-events:none;transition:opacity .16s ease,background .2s ease,transform .16s var(--ease-out)}
+.ltver .v .x::after{content:'';position:absolute;inset:-3px}
+.ltver .v .x:focus-visible{opacity:1}
+@media (hover:hover){ .ltver .v:hover .x{opacity:1;pointer-events:auto} .ltver .v .x:hover{background:var(--btn-h);color:var(--ink)} }
+@media (hover:none){ .ltver .v button[aria-pressed="true"] + .x{opacity:1;pointer-events:auto;width:18px;height:18px;padding:5px} .ltver .v .x::after{inset:-5px} }
+.ltver svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){ .ltver{transform:none;transition:opacity .16s ease} }
+/* the stickerbook: stamps, then letters; in the tray a row that scrolls sideways, elsewhere as many rows as it takes */
+.stbook{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:0;overflow-x:auto;scrollbar-width:none;border-radius:12px}
+.at-panel .stbook,.at-pop .stbook{flex-wrap:wrap;flex-basis:100%}
+.stbook::-webkit-scrollbar{display:none}
+.stbook .csep{flex:none}
+.stbook .v{position:relative;flex:none;display:flex}
+.stbook button{appearance:none;border:0;background:transparent;cursor:pointer;color:var(--ink-3);transition:color .2s ease,background .2s ease,box-shadow .2s ease,transform .16s var(--ease-out)}
+.stbook .st{width:40px;height:40px;padding:5px;border-radius:12px}
+.stbook .st img{display:block;width:100%;height:100%;object-fit:contain;transition:transform .25s var(--ease)}
+.stbook button:active{transform:scale(.96)}
+.stbook .st[aria-pressed="true"]{color:var(--ink);background:var(--white);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.1)}
+.stbook svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.stbook .x{position:absolute;right:0;top:0;width:16px;height:16px;padding:4px;border-radius:50%;background:var(--btn);color:var(--ink-2);opacity:0;pointer-events:none}
+.stbook .x::after{content:'';position:absolute;inset:-2px}
+.stbook .x:focus-visible{opacity:1}
+@media (hover:hover){ .stbook .st:hover{color:var(--ink)} .stbook .st:hover img{transform:translateY(-1px)} .stbook .v:hover .x{opacity:1;pointer-events:auto} .stbook .x:hover{background:var(--btn-h);color:var(--ink)} }
+@media (hover:none){ .stbook .st[aria-pressed="true"] + .x{opacity:1;pointer-events:auto;width:18px;height:18px;padding:5px} }
+.at-tray .chint.keys{padding-right:0}
+/* preset colours: each one a small ball of the material; the one in use is ringed */
+.pballs{display:flex;align-items:center}
+.pb{
+  appearance:none;border:0;background:transparent;padding:0;flex:0 1 30px;min-width:0;height:34px;border-radius:12px;cursor:pointer;
+  display:grid;place-items:center;transition:transform .16s var(--ease-out);
+}
+.pb .ball{width:20px;height:20px;transition:box-shadow .2s ease}
+:is(.at-panel,.at-pop) .pb .ball{width:18px;height:18px}
+@media (hover:hover){ .pb:hover .ball{box-shadow:0 0 0 2px var(--card),0 0 0 3px var(--ink-4)} }
+.pb:active{transform:scale(.96)}
+.pb[aria-pressed="true"] .ball{box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--ink-2)}
+/* a plain action among the settings: the layer it acts on, Close, Delete, More */
+.cbtn{
+  appearance:none;border:0;background:transparent;height:34px;border-radius:12px;padding:0 10px;flex:none;cursor:pointer;
+  display:flex;align-items:center;gap:7px;color:var(--ink-2);font:500 13px/1 var(--font);letter-spacing:-.01em;
+  transition:background .2s ease,color .2s ease,transform .16s var(--ease-out);
+}
+.cbtn:hover{background:var(--hover);color:var(--ink)}
+.cbtn:active{transform:scale(.97)}
+.chfield{width:34px;height:26px;margin:0 -6px 0 2px;border:0;outline:0;border-radius:999px;background:var(--chip);color:var(--ink);text-align:center;
+  font:500 13px/1 var(--font);transition:background .2s ease,box-shadow .2s ease}
+.chfield::placeholder{color:var(--ink-3)}
+.chfield:focus{background:var(--white);box-shadow:var(--float)}
+.chfield:focus::placeholder{color:transparent}
+.cbtn:has(.chfield):active{transform:none}
+.cbtn .ball{width:14px;height:14px}
+.cbtn svg.i{width:16px;height:16px}
+.cbtn .nm{max-width:130px;overflow:hidden;text-overflow:ellipsis}
+
+@media (max-width:779px){
+  .dock .tools{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;gap:0;scroll-padding:0 24px;
+    --m:linear-gradient(90deg,transparent,#000 var(--fade-l,0px),#000 calc(100% - var(--fade-r,0px)),transparent);-webkit-mask-image:var(--m);mask-image:var(--m)}      /* a faded end says there's more that way */
+  .dock .tools::-webkit-scrollbar{display:none}
+  .dock .past{gap:0} .dock .past button{width:40px}
+  .at-tray .srow{flex-wrap:wrap}
+  .at-tray .srow > .ctrl:not(.axis){flex-basis:140px}
+  .at-tray .srow > .ltfield{flex-basis:100%}
+  .at-tray .srow > .ctrl.axis{flex-basis:28%}
+  .at-tray .srow > .pballs{flex:1 1 100%;justify-content:space-between;order:1}      /* size and colour share the first line, the presets take the next */
+  body.sheet .dock .set{display:none}      /* Layers, Board or Files is open in the tray's place */
+}
+@media (pointer:coarse){
+  .chrome :is(.ctrl:not(.cbar),.srow .cbtn,.srow .words,.srow .words button,.pb){height:40px}
+  .cpop .cbar{height:32px} .kin .pb{width:34px} .grip{width:32px}
+  :is(.at-panel,.at-pop) .pballs{flex-wrap:wrap} :is(.at-panel,.at-pop) .pb{flex:0 0 40px}
+}

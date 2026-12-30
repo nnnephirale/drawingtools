@@ -38,7 +38,7 @@ function moveItem(id, d) {
     [items[i], items[j]] = [items[j], items[i]];
     setStack(items);
   });
-  renderLayers(); request();
+  glideRows(renderLayers); request();
 }
 
 // pic: as an image layer, ready to be drawn on; otherwise as a reference, framed so it can be placed first
@@ -73,10 +73,9 @@ function loadRefFile(file, pic) {
   img.onerror = () => { URL.revokeObjectURL(url); toast("That image couldn't be read"); };
   img.src = url;
 }
-// the board's part on screen (doc px), left of the inspector when it's open
+// the board's part on screen (doc px), left of the panel
 function seenBox() {
-  const R = stage.getBoundingClientRect(), P = panel.hasAttribute('hidden-state') ? null : panel.getBoundingClientRect();
-  const right = P && P.width && P.left > R.left + R.width / 2 ? P.left : R.right;
+  const R = stage.getBoundingClientRect(), right = R.right - roomRight();
   const pts = [[R.left, R.top], [right, R.top], [right, R.bottom], [R.left, R.bottom]].map(([x, y]) => screenToDoc(x, y));
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];

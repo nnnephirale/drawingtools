@@ -3,7 +3,6 @@
    ════════════════════════════════════════════════════════════════════ */
 // picked, dropped or pasted, an image comes in as a layer of its own (62-references)
 const loadImageFile = file => loadRefFile(file, true);
-$('#btnImage').onclick = () => $('#file').click();
 $('#file').onchange = e => { loadImageFile(e.target.files[0]); e.target.value = ''; };
 {
   const veil = $('#veil'); let depth = 0;

@@ -1,4 +1,4 @@
-/* sessions (Files tab): image-first cards, the thumbnail inside a grey tile, the name and time under it */
+/* sessions (Files): image-first cards, the thumbnail inside a grey tile, the name and time under it */
 .sname{flex:1;min-width:0}
 .sess{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}
 .scard{position:relative;cursor:pointer;color:var(--ink-2);min-width:0;outline:none}
@@ -17,7 +17,7 @@
 .smeta small{color:var(--ink-3);font-size:12px}
 .sdel{
   position:absolute;top:6px;right:6px;width:24px;height:24px;border:0;border-radius:999px;padding:0;cursor:pointer;
-  background:rgba(255,255,255,.9);color:var(--ink-2);display:grid;place-items:center;opacity:0;
+  background:var(--menu);color:var(--ink-2);display:grid;place-items:center;opacity:0;
   box-shadow:0 1px 3px rgba(0,0,0,.1);transition:opacity .2s ease,color .2s ease;
 }
 .sdel svg.i{width:13px;height:13px}
@@ -33,7 +33,7 @@
 .veil.on{display:grid}
 /* the status pill: dark, floating, from the bottom centre */
 .toast{
-  position:fixed;left:50%;bottom:calc(150px + var(--safe-b));transform:translateX(-50%) translateY(8px);
+  position:fixed;left:calc((100% - var(--room-r)) / 2);bottom:calc(var(--room-b) + 16px + var(--safe-b));transform:translateX(-50%) translateY(8px);
   background:var(--toast);color:#fff;border-radius:999px;padding:9px 9px 9px 16px;min-height:36px;
   font-size:13px;font-weight:500;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
   box-shadow:0 10px 30px -10px rgba(0,0,0,.35);
@@ -45,5 +45,5 @@
 .toast button{appearance:none;border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:999px;height:26px;padding:0 12px;font:500 12px/1 var(--font);cursor:pointer;transition:background .2s ease}
 .toast button:hover{background:rgba(255,255,255,.26)}
 .fatal{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--ink-2);line-height:1.6}
-@media (hover:none){.iconbtn:hover,.btn:hover,.mat:hover{transform:none}}
+@media (hover:none){.iconbtn:hover,.btn:hover{transform:none}}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important;animation-duration:.01s!important}}

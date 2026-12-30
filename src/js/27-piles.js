@@ -261,7 +261,7 @@ function liveRect(id, t) {
    re-measured every frame as the stroke grows, so the live stroke and the committed one match. Kept on the stroke,
    so rebuilds don't depend on what was there; strokes drawn before this have neither and build as they did. */
 let joinT = null;
-const joinsApply = st => !isMask(st) && !st.stack && (!st.sym || st.sym === 'off');
+const joinsApply = st => !st.fill && !isMask(st) && !st.stack && (!st.sym || st.sym === 'off');
 function joinSnap(L) {
   const w = Math.max(1, Math.ceil(T.w / 4)), hh = Math.max(1, Math.ceil(T.h / 4));
   if (!joinT || joinT.w !== w || joinT.h !== hh) { freeTarget(joinT); joinT = makeTarget(w, hh, FIELD); }
@@ -493,21 +493,21 @@ function renderLive(L, st) {
   liveAll = stampBox(buf, minSig, again && liveAll ? liveAll : [Infinity, Infinity, -Infinity, -Infinity]);
   if (!again) livePrevN = 0;
   liveBox = liveChanged(buf, minSig);
-  if (!again || st.lv) liveBox = liveAll;     // levelling blurs the pile over the whole reach, which grows with it
+  if (!again || st.lv || st.fill) liveBox = liveAll;     // levelling blurs the pile over the whole reach, which grows with it
   const clip = again ? liveBox : null;
   if (mask) {
     liveViews = views.map(V => {
       const t = fieldOf(V), c = t.rect ? rectCtx(t) : null, e = c ? c.erase : T.erase, out = c ? liveRect(V.id, t) : T.live;
-      clipTo(e, clip); clearTarget(e); drawStamps(e, EBUF, minSig);
+      clipTo(e, clip); clearTarget(e); layMask(e, st, EBUF, L.params, minSig);
       clipTo(out, clip); maskInto(t, e, out, st, L.params);
       gl.disable(gl.SCISSOR_TEST);
       return [V, out.tex, true];
     });
     return;
   }
-  if (st.lv) {               // levelling: the stroke drawn on its own, then laid over its pile (FS_LEVEL)
+  if (st.lv || st.fill) {    // levelling, or a shape: the stroke drawn on its own, then laid over its pile (FS_LEVEL)
     const V = views[j], t = fieldOf(V), c = t.rect ? rectCtx(t) : null, e = c ? c.erase : T.erase, out = c ? liveRect(V.id, t) : T.live;
-    clipTo(e, clip); clearTarget(e); drawStamps(e, BUF, minSig);
+    clipTo(e, clip); clearTarget(e); layMask(e, st, BUF, L.params, minSig);
     clipTo(out, clip); maskInto(t, e, out, st, L.params, liveAll);
     gl.disable(gl.SCISSOR_TEST); BUF.reset();
     liveViews = views.map((W, k) => k === j ? [W, out.tex, true] : [W, fieldOf(W).tex]);
@@ -537,14 +537,14 @@ function commitStroke(L, st) {
   }
   const src = layerTarget(L), last = liveLastN, from = liveLastFrom;
   liveLastN = 0; liveAdopt = null;
-  const same = buf => { if (src.rect || st.lv || buf.n !== last) return false; for (let k = 0; k < buf.n; k++) if (buf.a[k] !== livePrev[k]) return false; return true; };
+  const same = buf => { if (src.rect || st.lv || st.fill || buf.n !== last) return false; for (let k = 0; k < buf.n; k++) if (buf.a[k] !== livePrev[k]) return false; return true; };
   const gen = fieldGen;
   let adopt;
-  if (isMask(st) || st.lv) {
+  if (isMask(st) || st.lv || st.fill) {
     clearTarget(T.erase); EBUF.reset();
     strokeStamps(st, L.params, EBUF, doc.w, doc.h, minSig);
     adopt = same(EBUF);
-    drawStamps(T.erase, EBUF, minSig);
+    layMask(T.erase, st, EBUF, L.params, minSig);
     maskInto(src, T.erase, T.scratch, st, L.params, st.lv && stampBox(EBUF, minSig, [Infinity, Infinity, -Infinity, -Infinity]));
     swapTarget(src, T.scratch);
   } else {

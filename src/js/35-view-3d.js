@@ -4,7 +4,7 @@
 // Object space is doc px (x right, y down) with z towards the viewer; the camera sees it through a y flip.
 // At rx = ry = 0 the drawing lands exactly where it sits in 2D, so entering and leaving can glide. It turns about its own
 // middle (px, py): the centre of what's drawn, halfway through its thickness (z = 0, where its two halves meet).
-const three = { hand: 'tilt', px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, dk: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
+const three = { hand: 'tilt', px: 800, py: 600, spinning: false, spinRes: 1, on: false, leaving: false, rx: 0, ry: 0, zoom: 1, panX: 0, panY: 0, dk: 0, level: 0, vrx: 0, vry: 0, anim: null, t: 0, touched: 0 };
 const POSE = { rx: -.62, ry: .38, zoom: .8, panX: 0, panY: 0 };
 // the pose 3D opens on: the drawing in the middle, filling zoom .8 of the window, but never larger than 2D's Fit shows it
 const pose0 = () => { const b = inkBox() || homeBox(), sw = stage.clientWidth || 1, sh = stage.clientHeight || 1, k = Math.max(1, cssW) / doc.w;
@@ -69,6 +69,7 @@ let grid = null;
 const GRID_STEPS = [96, 128, 192, 256, 384, 512, 768];
 function ensureGrid(ppd, thin, many) {
   // a thin rope (small letters) gets finer cells, down to 4 px, so its round side isn't cut from two or three
+  // (a slab's size is only its edge, which the shading rounds: it goes by four times that)
   const want = Math.max(tile.w, tile.h) * ppd / clamp(thin * ppd / 7, 3.2, 6), top = many ? 384 : 768, cells = GRID_STEPS.find(n => n >= want && n <= top) || top;
   const cell = Math.max(tile.w, tile.h) / cells, nx = Math.ceil(tile.w / cell), ny = Math.ceil(tile.h / cell);
   if (grid && grid.nx === nx && grid.ny === ny) return grid;
@@ -266,7 +267,7 @@ function buildGeo(layers, g, stacks) {
 // everything a 3D pass needs: the views to draw (pieces that were moved last, each on its own), the camera, their points
 function scene3D(w, hgt, cam = camera3D(w, hgt)) {
   const vis = doc.layers.filter(inked), views = [...vis.filter(L => !L.place), ...vis.filter(isPlaced)].flatMap(liveMesh ? L => texViews(L).map(v => v[0]) : viewsOf);
-  const g = ensureGrid(cam.ppd, views.length ? Math.min(...views.map(L => L.params.size)) : 40, vis.length > 6);
+  const g = ensureGrid(cam.ppd, views.length ? Math.min(...views.map(L => L.params.size * (L.params.slab ? 4 : 1))) : 40, vis.length > 6);
   buildGeo(views, g, buildStacks(views));
   // which layer each view belongs to: a layer's piles share its lift, plus a hair each so they never z-fight
   let li = -1;
@@ -392,7 +393,8 @@ function animate3D(to, done, dur = 850) {
 }
 /* Turntable: the drawing turns on its own upright axis, one turn every TURN_MS, at an even speed or (Ease) lingering
    while it faces you, front or back, and moving quickly past its sides. The speed comes from the angle itself, so after
-   a drag it carries on from wherever it was left; the tilt stays wherever it was put. */
+   a drag it carries on from wherever it was left. It turns at its own angle, level unless you set one (ui.spinAt), whatever
+   Tilt has done: the pieces show without their tilts (three.level), and those and the view come back with Tilt or Move (setHand). */
 const TURN_MS = 8000, LINGER = .4;      // Ease: this × the even speed face on, 1 / this × it edge on, still one turn in TURN_MS
 function turnBySpin(ry, d) {
   if (!ui.spinEase) return ry + d;
@@ -426,6 +428,16 @@ function step3D(now) {
     if (Math.hypot(three.vrx, three.vry) < 2e-5) three.vrx = three.vry = 0; else moving = true;
   }
   if (!a && three.dk) { three.dk = three.dk < .01 ? 0 : three.dk * Math.exp(-dt / 90); moving = true; }      // taken hold of mid-glide
+  // the pieces' own tilts ease out of sight in Turntable, and back
+  const flat = three.on && !three.leaving && three.hand === 'turn' ? 1 : 0;
+  if (three.level !== flat) {
+    three.level = reduceMotion ? flat : lerp(flat, three.level, Math.exp(-dt / 122));      // as a glide of the view goes
+    if (Math.abs(three.level - flat) < .002) three.level = flat; else moving = true;
+  }
+  if (flat && !three.anim && !orbit.ptrs.size && three.rx !== ui.spinAt) {
+    three.rx = lerp(ui.spinAt, three.rx, Math.exp(-dt / 70));
+    if (Math.abs(three.rx - ui.spinAt) < .001) three.rx = ui.spinAt; else moving = true;
+  }
   if (spinning && !three.spinning) { three.spinRes = 1; three.slow = 0; }
   three.spinning = spinning;
   if (three.on) zq('pct').textContent = Math.round(pctOf(three.zoom)) + '%';
@@ -455,8 +467,9 @@ function keepTile3D() {
 // the 2D view as a 3D pose, about the drawing's middle (or, with pieces in depth, about the point 2D sees them from)
 const flatPose = () => { const k = cssW / doc.w * view.z, p = doc.layers.some(L => inked(L) && L.place && placeReach(L) > .5), px = p ? doc.w / 2 : three.px, py = p ? doc.h / 2 : three.py;
   return { rx: 0, ry: 0, zoom: view.z, panX: view.x + (px - doc.w / 2) * k, panY: view.y + (py - doc.h / 2) * k, px, py, dk: p ? 1 : 0 }; };
+const startPose = () => ({ ...pose0(), ...(three.hand === 'turn' ? { rx: ui.spinAt } : {}) });      // where 3D opens and Fit returns to: Turntable's is its own angle
 function enter3D() {
-  if (three.leaving) { three.leaving = false; animate3D(pose0()); return; }      // changed your mind on the way out
+  if (three.leaving) { three.leaving = false; animate3D(startPose()); return; }      // changed your mind on the way out
   if (three.on) return;
   if (closeup.on) { closeup.on = false; closeup.uv = WHOLE; canvas.removeAttribute('style'); }
   if (view.r) { view.r = 0; applyView(); }      // the 3D camera starts from the upright board
@@ -466,7 +479,8 @@ function enter3D() {
   board.classList.add('three'); board.classList.remove('nocursor', 'grab'); ring.classList.remove('on');
   zq('fit').setAttribute('aria-pressed', 'false');
   size3D();
-  animate3D({ ...pose0(), px: (b[0] + b[2]) / 2, py: (b[1] + b[3]) / 2, dk: 0 });
+  three.kept = null;
+  animate3D({ ...startPose(), px: (b[0] + b[2]) / 2, py: (b[1] + b[3]) / 2, dk: 0 });
 }
 function exit3D() {
   if (!three.on || three.leaving) return;
@@ -519,7 +533,7 @@ function orbitMove(e) {
   } else if (orbit.pan) {
     three.panX = orbit.px0 + dx; three.panY = orbit.py0 + dy;
   } else {
-    three.ry = orbit.ry0 + dx * .006; three.rx = clamp(orbit.rx0 + dy * .006, -TILT, TILT);
+    three.ry = orbit.ry0 + dx * .006; three.rx = clamp(orbit.rx0 + dy * .006, -TILT, TILT); tellAngle();
     const now = e.timeStamp, dt = now - orbit.lt;
     if (dt > 0) {
       orbit.vrx = lerp(orbit.vrx, (three.rx - orbit.lrx) / dt, .6); orbit.vry = lerp(orbit.vry, (three.ry - orbit.lry) / dt, .6);
@@ -528,6 +542,8 @@ function orbitMove(e) {
   }
   request();
 }
+// a drag or a scroll up or down in Turntable sets its angle
+function tellAngle() { if (three.hand === 'turn') { ui.spinAt = three.rx; refreshControls(); save(); } }
 function orbitUp(e) {
   if (pieceUp(e)) return;
   if (!orbit.ptrs.delete(e.pointerId)) return;

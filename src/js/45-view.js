@@ -84,7 +84,7 @@ function applyView() {
   zq('fit').setAttribute('aria-pressed', String(!three.on && atFit() && Math.cos(view.r) > 1 - 1e-9));     // upright, too
   placeCanvas();
   if (T.w) { scheduleRes(); request(); }
-  updateGlass();
+  paintPage();
 }
 const untransformedCentre = () => { const r = board.getBoundingClientRect(); return [r.left + r.width / 2 - view.x, r.top + r.height / 2 - view.y]; };
 function zoomAt(px, py, factor) {
@@ -105,7 +105,7 @@ const stageCentre = () => { const r = stage.getBoundingClientRect(); return [r.l
 // in 3D the same controls glide the camera instead; Fit returns to the starting angle
 const zoomToPct = p => three.on ? animate3D({ zoom: zoomIn3D(zOfPct(p)) }, null, 500) : eased(() => { const [x, y] = stageCentre(); zoomAt(x, y, zOfPct(p) / view.z); });
 const zoomStep = d => three.on ? animate3D({ zoom: zoomIn3D(three.zoom * (d > 0 ? 1.5 : 1 / 1.5)) }, null, 500) : eased(() => { const [x, y] = stageCentre(); zoomAt(x, y, d > 0 ? 1.5 : 1 / 1.5); });
-const fitView = () => three.on ? animate3D(pose0()) : eased(() => { Object.assign(view, fitPose()); view.zw = view.z; view.r = Math.round(view.r / (2 * Math.PI)) * 2 * Math.PI; applyView(); });   // upright, the short way round
+const fitView = () => three.on ? animate3D(startPose()) : eased(() => { Object.assign(view, fitPose()); view.zw = view.z; view.r = Math.round(view.r / (2 * Math.PI)) * 2 * Math.PI; applyView(); });   // upright, the short way round
 // a screen point → doc px, through the board's pan, turn and zoom
 function screenToDoc(px, py) {
   const [cx, cy] = untransformedCentre();
@@ -236,7 +236,7 @@ addEventListener('wheel', e => {
     if (e.metaKey || e.ctrlKey) zoom3D(Math.exp(-e.deltaY * unit * (e.ctrlKey && !e.metaKey ? .01 : .0025)));
     else {
       three.anim = null; three.vrx = three.vry = 0;
-      three.ry -= e.deltaX * unit * .004; three.rx = clamp(three.rx - e.deltaY * unit * .004, -TILT, TILT);
+      three.ry -= e.deltaX * unit * .004; three.rx = clamp(three.rx - e.deltaY * unit * .004, -TILT, TILT); tellAngle();
       request();
     }
     return;

@@ -807,3 +807,122 @@ like a stickerbook".
 - **Letters.** Drawn characters already carried over. Now pulled and drawn-on ones do too: they're in a letter's versions in every drawing (a newly
   typed letter still starts plain), and can be pressed as stamps in the brush you're on.
 - Known from before: where thick layers overlap several deep, 3D can raise a spike. Stamps make that easier to run into.
+
+## Round 47: Relief shapes (29 Dec 2026)
+Marilyn's words, with a photo of six white carved shields: "how possible dyou think it'll be to make relief drawings? i feel like for now, 1 layer base,
+and a 2nd new layer on top as a drawing with shadow should do it".
+- **Shape (U)** fills what you draw round: level on top, a rounded edge, standing at one height. Freehand closes itself when you let go;
+  Corners goes point to point. An overshoot where the ends meet is trimmed. With Mirror on, half a shield drawn from the middle line to the middle line is one shield.
+- **On top, Join, Cut.** Started on a shape, a new one stands on it, in its own layer and the same material, so only the shadow parts them. Join adds
+  to the layer you're on, and Cut makes a hole (or hold ⌥). Shapes in one layer never add up: the higher wins.
+- **Height and Edge** belong to the layer. Moving one leaves the other alone.
+- **Why a distance field.** Strokes get their height from stamps piling up, which can't make a level top with a crisp rim. A shape is measured instead: how far
+  each point is from the outline. It's written in the same form as a stroke's field, so light, shadows, 3D and export needed no second path.
+- **Shapes stay whole.** Select moves one when most of it is inside, with its holes. Stamps keep them as shapes. A brush used over them
+  starts its own layer; Erase and Flatten work on them.
+- **Plaster** is a new stone, white and matt, to match the photo.
+- **3D** uses a coarser mesh for shapes than their thin edge would ask for, about as heavy as strokes; the shading rounds the edge.
+- Existing drawings are pixel-identical in 2D.
+- Still to do: a Carve tool for thin cut lines. In 3D and exports the back mirrors the front, as with strokes, so a print has no flat back.
+
+## Round 48: Two layouts to choose between, Side and Bottom (29 Dec 2026)
+Marilyn's words: "integrate the bottom lozenge more into the sidebar and clean up the overall toolbar(s) now. the goal would be to reduce the distance the eye has
+to travel"; then "i like b and c, undecided ... reshuffle the order of which tools appear where ... retain both options for now".
+- **Side** (the default): a column of tools on the panel's edge, the chosen tool's settings beside it, Layers and Board below. The settings area keeps its
+  height, so Layers never jumps; the cost is empty space under tools with little to set. With the panel closed the column stays, and settings open beside it.
+- **Bottom**: one dock with the tool's settings rising out of it, main ones first, the rest behind More. Layers and Board open from the top right. The icons never move.
+- **The switch** is in the top bar and is kept with the other preferences. Below 780 px it's always Bottom: a side column leaves too little to draw on.
+- **One order in both**: Clay, Stone, Shape, Letters, Stamp | Flatten, Roll, Erase | Select | 3D | undo, redo. That's making, working the surface, arranging, looking,
+  close to Procreate and its neighbours. Carve would join the second group.
+- **Settings follow the tool in hand.** The inspector used to show the active layer's material whatever you held, so Erase, Flatten and Roll had
+  their own settings nowhere in it. The context bar, its Adjust button and the Brush tab are gone, and each setting is defined once (61-tool-settings) for both layouts.
+- **Moved**: mirror, snap and references to Board; Image to Layers; STL and GLB only in Export; Files opens from the top left. The Merge slider is now Melt, as Merge is also a choice.
+- **Words with a gliding underline** replace the switches inside pills, which Marilyn doesn't like.
+- Fixed on the way: a Shape drawn as a line and let go left an invisible layer; stroke counts in Layers line up.
+- Drawings render the same. Not tried yet: Safari, Zen, a real phone or Pencil. The colour swatch still opens the browser's own picker.
+
+## Round 49: Key settings in a strip of their own (29 Dec 2026)
+Marilyn's words: "lets kill the part where it shows at the bottom ... the key controls like size and colour should either stick out to the left of the main icon, or appear
+at the bottom. the point is that we differentiate between key, very consequential controls and the fine tuning that results"; then "rename corners to polygonal / rename shape
+to relief drawing".
+- **Bottom is gone**, and its switch with it. Only a window under 780 px still puts the tools at the foot, as a column there leaves no room to draw.
+- **A strip left of the tools** holds what changes the drawing most: size (upright, drag up for more), the presets, the colour. Merge/Stack, Finish, Form, Light and the
+  rest stay in the panel. The strip always starts at the same place, whatever the tool.
+- **What's in it**: Clay and Stone: Size, presets, colour. Relief drawing: Height, presets, colour. Letters: Size, Height, presets, colour. Stamp: Size, Angle. Flatten and Roll:
+  Size, Strength. Erase: Size. 3D: Depth, and the layer's presets and colour. Select has nothing of the kind, so no strip.
+- **Why beside the tools, not at the bottom**: the hand goes tool, size, colour in one short move. At the bottom they'd be far from the tool they belong to again.
+- **It stays with the panel closed**, so drawing needs only the two strips; a button at its foot opens the finer settings. Clay, Stone, Erase, Flatten and Roll no longer open a popover when picked.
+- **The colour picker is ours now**, everywhere there's a swatch: hue, saturation, lightness, and a hex field ready to type in. The browser's own is gone.
+- **Names**: Shape is Relief drawing (its layers are called Relief; ones made before keep their name), and Corners is Polygonal, in Select too.
+- The cost: Erase, Flatten, Roll and Select leave their part of the panel nearly empty. It keeps its height so Layers doesn't jump.
+- Not tried yet: Safari, Zen, an iPad or a Pencil.
+
+## Round 50: A bar you can move, Layers that says what you're working on, several pieces at once (29 Dec 2026)
+Marilyn's words: "3d should allow more than one layer to be selected and edited (shift or control to select more than one, reclicking again deselects it). ping if this add-on is
+potentially conflicting"; "from flatten onwards all the vertical panel bits can go in (reinstate) but above flatten ... those vertical bits should go in the bottom panel, but the
+bottom panel should be something i can reposition ( || to latch onto and drag)"; "if we are talking all layers/this layer, can the layer panel be more incorporated to make it clearer? likewise for 3d mode".
+- **The strip is gone.** Clay, Stone, Relief drawing, Letters and Stamp have their size, presets and colour on a bar over the board. It starts at the foot, in the middle, and goes
+  wherever its || is dragged. Let go near the foot's middle it settles there; a double click on || sends it back. It keeps its place as a share of the room, so opening the
+  panel or a smaller window never hides it.
+- **Flatten, Roll, Erase, Select and 3D have it all in the panel again.** They have less to set, so their part is only as tall as it needs and Layers moves up under it. (Round 49 left that part empty.)
+- **Layers is the scope.** In Select and 3D the layers being worked on are marked in the list and the rest are dimmed. A press picks one, ⇧, ⌘ or Control and a press adds one or
+  lets it go (on touch, the row's ball does), and All takes every one. "All layers / This layer" went, as the list says it. With the panel closed, a name at the top of the
+  settings says it and opens the list.
+- **Several pieces in 3D**: picked the same way on the board, each in a dashed frame. A move takes them all as far, a tilt turns each, and the look under the list changes them all. Each is one undo.
+- **What pulled against it, and what was done**:
+  - Control and a press is a right press on a Mac, which slides the view. On a piece it picks; anywhere else it still slides.
+  - One layer always stays picked, since the other tools need one to draw on.
+  - Clay and Stone have different finishes, so with both picked only what they share is shown.
+  - Several tilt each about its own middle. About a shared middle they'd travel too, and leaving 3D, which levels tilts, would leave them out of place.
+  - In Turntable a drag turns the view, so there the picking is done in the list.
+- Not tried yet: Safari, Zen, an iPad or a Pencil, and Control and a press on a real Mac trackpad.
+
+## Round 51: Choices as pictures that act themselves out (29 Dec 2026)
+Marilyn's words, about On top / Join / Cut over Freehand / Polygonal: "not a fan of this UI at all, can it be drop down or better yet, animated icons to explain what each of these are?
+and not in this linear horizontal way because it's kinda confusing".
+- **Why it confused**: two rows of underlined words, one over the other, looked the same as each other and as the Layers / Board tabs, and nothing said they were two separate questions.
+- **Tiles instead**: each answer is a small picture with its name under it, under the question it answers ("What it does", "How you draw it"). One soft tile glides to the one in use.
+- **They act out what they do**: a piece lands on the slab, one slides in and fuses, a plug lifts out and leaves a hole, a line is drawn round, corners go down one by one. It runs while
+  the pointer is on a tile, once when it's picked, and once the first time a tool is picked. It always finishes, and never runs by itself otherwise. Still, each picture shows how it ends.
+- **Everywhere a tool asks which way**, so there's one way of asking: Merge / Stack, Lasso / Polygonal, Tilt / Move / Turntable, Steady / Ease, Drop / Wedge ends, and Clay / Stone (as their balls).
+- **Not a dropdown**: that would hide the pictures behind a press.
+- Underlined words stay for Layers / Board, and for Board's and Export's short ones.
+- The scroll bar was white on dark paper; it isn't now.
+
+## Round 52: Turntable at its own angle, and sliders for tilt (29 Dec 2026)
+Marilyn's words: "can turntable rotate without taking what tilt has tweaked into consideration? true neutral tilt"; then "add on controls for tilt and turntable so even turntable can tilt at an angle".
+- **Turntable no longer inherits anything from Tilt.** It turned at whatever angle the view was left at, with tilted pieces still tilted. Now the view comes to its own angle, straight on to begin with, and
+  the pieces show level. Going back to Tilt or Move brings back the view and the tilts as they were. What Move did stays, as that's part of the drawing.
+- **Angle**, in Turntable: tips it back or towards you, -80 to 80 degrees, while it turns. A drag or scroll up or down sets the same number. It's kept for next time; Level beside it goes back to straight on, and Fit returns to it.
+- **X, Y and Z**, in Tilt: the picked pieces' tilt in degrees, beside dragging. X tips, Y turns, Z spins it like a wheel. With several picked the numbers are the layer you're on and the rest change by as
+  much. They undo step by step like a drag, and leaving 3D still levels them.
+- The dashed frames round picked pieces stay out of Turntable, as nothing there moves one.
+- A picture or a model exported in Turntable has the pieces level, as shown.
+
+## Round 53: Layers you can drag (30 Dec 2026)
+Marilyn's words: "make layers draggable".
+- **Drag a row up or down** in Layers and the others make room. The board restacks as each one is passed, so the result shows before letting go. It's one undo step. Pictures and references drag too.
+- A finger or Pencil holds the row for a moment first, so a swipe up or down still scrolls the list. Sideways still duplicates. Near the end of a long list, it scrolls by itself.
+- **The up and down arrows are gone from the rows**: dragging does their job, and five buttons were cutting names to "St…". ⌥↑ and ⌥↓ move a row that has the keyboard's focus.
+- The drag is followed on the whole window: a quick flick leaves the row before its first move, and was lost at first.
+- Not tried yet: a real finger or Pencil, Safari, Zen.
+
+## Round 54: Undo in Letters, and letters that have been erased (30 Dec 2026)
+Marilyn's words: "command z sometimes doesnt work in letter mode"; "erasing a letter and going back into letter mode leaves the saved letter unupdated".
+- **⌘Z** went to the browser whenever the cursor was in the Letters field, and tapping a letter puts it there. The browser only knows the field, so pulls, moves and erasing couldn't be undone from it. Now it's
+  always the drawing's undo, ⇧⌘Z too, and the cursor stays. Typing is one step up to each pause, and typing something and taking it straight back isn't a step.
+- **The saved letters' pictures** left out whatever an eraser did, so an erased letter looked the same as before. They show the cuts now, in Letters and in Stamp.
+- **An eraser across several letters** counted for the first one only: the others weren't saved as edited, and lost their cut or got another's when the word was laid out again. It's parted between them, midway in the gap.
+- **A letter rubbed out completely** stayed in the word, unseen. It leaves it now, and undo brings it back. If it had been worked on, what it was before the rubbing out stays among its versions; half-erased states don't.
+  A letter counts as gone only when no visible sliver is left (measured on the drawing).
+- Flatten and Roll across several letters still belong to the first one, and their marks aren't in the small pictures.
+- Not tried yet: Safari, Zen, an iPad.
+
+## Round 55: Flatten and Roll in the saved letters' pictures (30 Dec 2026)
+Left over from Round 54: a letter that was flattened or rolled had the same small picture as before.
+- **The line runs wider where it was flattened and thinner where it was rolled**, in Letters and in Stamp. Going over it again, or a higher Strength, takes it further, and the other tool brings it back.
+- **More than the clay itself does.** One pass widens the clay by about a seventh, which can't be seen at 30 px.
+- **Still line drawings**, not small renders of the clay: they match the others, and cost next to nothing to draw. Holding still to press deeper isn't shown.
+- Your own letters ("Use as") show it too. Plain, pulled, erased and hand-drawn ones have exactly the pictures they had, and the drawing itself is unchanged.
+- **Flatten and Roll across several letters still belong to the first one.** Parting them as the eraser is would change how the clay looks at the joins, since they press deeper where a stroke is held.
+- Not tried yet: Safari, Zen, an iPad.

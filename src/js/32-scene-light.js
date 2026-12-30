@@ -160,7 +160,7 @@ function sceneAdd(S, L, tex, k) {
   fullscreen(PR.scene, S.hT, u => {
     hUniforms(u, L, tex); bindTex(1, null); bindTex(2, bt.tex);
     gl.uniform1i(u.uTex, 1); gl.uniform1i(u.uBase, 2); gl.uniform4f(u.uBaseCh, ...ch); gl.uniform1i(u.uMode, 0);
-    gl.uniform1f(u.uK, L.params.vol); gl.uniform1f(u.uLift, L.brush === 'clay' ? 1 : 0);
+    gl.uniform1f(u.uK, L.params.vol); gl.uniform1f(u.uLift, L.brush === 'clay' && !L.params.slab ? 1 : 0);
   });
   fullscreen(PR.scene, S.aT, u => { hUniforms(u, L, tex); bindTex(1, null); bindTex(2, null); gl.uniform1i(u.uTex, 1); gl.uniform1i(u.uBase, 2); gl.uniform1i(u.uMode, 1); gl.uniform3f(u.uCol, ...albedoOf(L)); });
   gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
@@ -174,7 +174,7 @@ function sceneEnd(S, layers, li, steps, near, changed) {
   }
   // how far a shadow can fall: the tallest likely stack over the tangent of the light's height
   let hmax = 0;
-  for (const L of layers) { const P = L.params; hmax = Math.max(hmax, Math.min(P.size * .85 * (1 + P.pool * .6), (P.edge ?? 40) * 1.5) * P.vol * (L.brush === 'clay' ? 2.2 + (P.pipe ?? 0) : 1)); }
+  for (const L of layers) { const P = L.params; hmax = Math.max(hmax, P.slab ? P.edge * P.vol * 1.6 : Math.min(P.size * .85 * (1 + P.pool * .6), (P.edge ?? 40) * 1.5) * P.vol * (L.brush === 'clay' ? 2.2 + (P.pipe ?? 0) : 1)); }
   S.reach = clamp(hmax * 1.4 / Math.tan(li.Lt.height * Math.PI / 180), 24, 900); S.steps = steps;
   // given the box where heights changed (near), the light is redone only where it can differ: there, and back
   // from it away from the light as far as a shadow reaches (with a margin for the blurred heights a ray reads)
