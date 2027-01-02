@@ -1,10 +1,14 @@
-/* Builds index.html from src/, so the tool stays one page that opens by double-click.
+/* Builds index.html (computers) and phone.html (phones) from src/, each one page that opens by double-click.
    src/page.html is the markup; each whole line `@@ css/…` or `@@ js/…` in it is replaced by that file,
    verbatim. The JS files are one IIFE cut into pieces (it opens in js/00-helpers.js and closes in
    js/85-boot.js), so they share one scope and must join in name order; they are not modules.
 
-     node dev/build.mjs           write index.html
-     node dev/build.mjs --check   fail if index.html is stale or ARCHITECTURE.md misses a file
+   src/phone.html is the phone's page. Its `@@ markup` is everything between the styles and the scripts of page.html,
+   and its `@@ scripts` are page.html's own, in the same order, with the phone's file (js/82-phone.js) before the last:
+   so both pages always run the same drawing engine.
+
+     node dev/build.mjs           write both pages
+     node dev/build.mjs --check   fail if a page is stale or ARCHITECTURE.md misses a file
                                   (both refuse two functions of one name)
      node dev/build.mjs --force   overwrite an index.html that was edited by hand
 
@@ -26,15 +30,24 @@ function split(html) {
   return m ? { body: html.replace(BANNER, ''), hash: m[1] } : { body: html, hash: null };
 }
 
-export function build() {
-  const body = read('src/page.html').replace(/^@@ (\S+)\n/gm, (_, p) => read('src/' + p));
+const PAGES = { 'index.html': 'src/page.html', 'phone.html': 'src/phone.html' };
+function source(page) {
+  const src = read(page);
+  if (page === 'src/page.html') return src;
+  const desk = read('src/page.html'), markup = desk.slice(desk.indexOf('<div class="stage"'), desk.indexOf('<script src="js/shaders.js">'));
+  const scripts = desk.match(/^@@ js\/.*\n/gm);
+  scripts.splice(-1, 0, '@@ js/82-phone.js\n');
+  return src.replace('@@ markup\n', () => markup).replace('@@ scripts\n', () => scripts.join(''));
+}
+export function build(name = 'index.html') {
+  const body = source(PAGES[name]).replace(/^@@ (\S+)\n/gm, (_, p) => read('src/' + p));
   const i = body.indexOf('\n') + 1;   // after <!doctype html>
   return body.slice(0, i) + `<!-- Built from src/ by dev/build.mjs (edit src/, then run: node dev/build.mjs) · sha256 ${sha(body)} -->\n` + body.slice(i);
 }
 
 // every source file is named in ARCHITECTURE.md, and every file it names exists
 function mapProblems() {
-  const map = read('ARCHITECTURE.md'), files = ['src/page.html', 'js/shaders.js'];
+  const map = read('ARCHITECTURE.md'), files = ['src/page.html', 'src/phone.html', 'js/shaders.js'];
   for (const d of ['src/css', 'src/js']) for (const n of readdirSync(join(root, d))) if (/\.(css|js)$/.test(n)) files.push(`${d}/${n}`);
   for (const n of readdirSync(join(root, 'dev'))) if (/\.(m?js|sh)$/.test(n)) files.push(`dev/${n}`);
   const missing = files.filter(f => !map.includes('`' + f + '`'));
@@ -52,24 +65,26 @@ function nameProblems() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2), out = build();
-  const cur = existsSync(join(root, 'index.html')) ? read('index.html') : null;
+  const args = process.argv.slice(2), names = Object.keys(PAGES);
+  const cur = n => existsSync(join(root, n)) ? read(n) : null;
   if (args.includes('--check')) {
     const problems = [...mapProblems(), ...nameProblems()];
-    if (cur !== out) problems.push('index.html is stale: run node dev/build.mjs (or move a hand edit into src/ first)');
+    for (const n of names) if (cur(n) !== build(n)) problems.push(`${n} is stale: run node dev/build.mjs (or move a hand edit into src/ first)`);
     if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
-    console.log('index.html is current and ARCHITECTURE.md lists every file.');
+    console.log('index.html and phone.html are current and ARCHITECTURE.md lists every file.');
   } else {
     const twice = nameProblems();
     if (twice.length) { console.error(twice.join('\n')); process.exit(1); }
-    if (cur !== null && cur !== out && !args.includes('--force')) {
-      const { body, hash } = split(cur);
+    for (const n of names) {
+      const out = build(n), was = cur(n);
+      if (was === null || was === out || args.includes('--force')) continue;
+      const { body, hash } = split(was);
       if (hash !== sha(body) && body !== split(out).body) {
-        console.error('index.html was edited by hand since the last build. Move the change into src/, then build again\n(or run with --force to discard it).');
+        console.error(`${n} was edited by hand since the last build. Move the change into src/, then build again\n(or run with --force to discard it).`);
         process.exit(1);
       }
     }
-    writeFileSync(join(root, 'index.html'), out);
-    console.log('Built index.html from src/.');
+    for (const n of names) writeFileSync(join(root, n), build(n));
+    console.log('Built index.html and phone.html from src/.');
   }
 }

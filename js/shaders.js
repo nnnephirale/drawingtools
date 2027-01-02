@@ -136,7 +136,7 @@ const VS_FAN = `#version 300 es
 layout(location=0) in vec2 aP; uniform vec4 uRect; uniform vec2 uOff;
 void main(){ vec2 c = (aP + uOff - uRect.xy) / uRect.zw * 2. - 1.; gl_Position = vec4(c.x, -c.y, 0., 1.); }`;
 const FS_FAN = `#version 300 es
-precision highp float; out vec4 o; void main(){ o = vec4(vec3(1e4), gl_FrontFacing ? 1. : -1.); }`;
+precision highp float; uniform float uW; out vec4 o; void main(){ o = vec4(vec3(1e4), gl_FrontFacing ? uW : -uW); }`;
 /* That distance as a field like any stroke's: the density a bead uRad in radius would have so far in from its rim, held
    at the ridge past it, so the bevel (GL_H) runs round the rim and the rest is level. Laid over what's there, the
    higher of the two wins and nothing adds up; a cut (uCut) is the same with inside and outside swapped, the lower winning. */
@@ -149,6 +149,31 @@ void main(){
   float q = 1. - clamp(d / uRad, -1.2, 1.), R = d < -1.2 * uRad ? 0. : pow(uA, 1. - q * q);
   if (uCut == 1) { o = R < Rf ? f * (R / Rf) : f; return; }
   o = R > 0. && R >= Rf ? vec4(1., uRad / 64., uRad * uRad / 4096., .5) * (R / uInv) : f;
+}`;
+/* A shape joined to strokes (fillInto in 28-shapes): it fills in up to them at their own height, with no rim or groove
+   between. Beside its outline (uE red, alpha) it has a level part (green, and 64ths of alpha), which runs to the middle of
+   the strokes round it: there it's as high as they are, and past it falls away as they do. uH is the radius (so the
+   height) that takes, a small picture over uHR (doc px), read smoothly. What stood higher inside comes level with it. */
+const FS_FILL = `#version 300 es
+precision highp float; in vec2 vUv; uniform sampler2D uSrc, uE, uH; uniform float uInv, uA, uRad; uniform vec4 uRect, uHR; uniform vec2 uOff; out vec4 o;
+float radAt(vec2 p){
+  vec2 n = vec2(textureSize(uH, 0)), q = clamp((p - uHR.xy) / uHR.zw, 0., 1.) * n - .5, i = floor(q), f = q - i;
+  vec2 a = (1. - f) * (1. - f) * (1. - f) / 6., b = (4. - 6. * f * f + 3. * f * f * f) / 6., d = f * f * f / 6., c = 1. - a - b - d;
+  vec2 g0 = a + b, g1 = c + d, h0 = (i - .5 + b / g0) / n, h1 = (i + 1.5 + d / g1) / n;
+  return g0.y * (g0.x * texture(uH, h0).r + g1.x * texture(uH, vec2(h1.x, h0.y)).r) + g1.y * (g0.x * texture(uH, vec2(h0.x, h1.y)).r + g1.x * texture(uH, h1).r);
+}
+void main(){
+  vec4 f = texture(uSrc, vUv), e = texture(uE, vUv);
+  float wq = floor(e.a / 64. + .5), w = e.a - 64. * wq, R0 = f.r * uInv, r = uRad, d = clamp((abs(w) > .5 ? e.r : -e.r) / uRad, -1.2, 1.), t = d;
+  if (uHR.z > 0.) {
+    r = radAt(vec2(uRect.x + vUv.x * uRect.z, uRect.y + (1. - vUv.y) * uRect.w) - uOff);
+    float q = clamp((abs(wq) > .5 ? e.g : -e.g) / r, -2.2, 1.);
+    t = max(t, min(1. + q, 1.)); d = max(d, q);
+  }
+  float Rf = mix(R0, min(R0, uA), smoothstep(0., 1., d)), R = t <= -1.2 ? 0. : pow(uA, 1. - (1. - t) * (1. - t)), up = R - Rf;
+  if (up <= 0.) { o = R0 > 0. ? f * (Rf / R0) : f; return; }
+  vec3 xn = vec3(r / 64., r * r / 4096., .5), xf = R0 > 0. ? f.gba / f.r : xn;
+  o = vec4(1., mix(xf, xn, smoothstep(0., .1 * uA, up) * (1. - smoothstep(.05 * uA, uA, R0)))) * (R / uInv);
 }`;
 /* Scene light. Everything on the board shares one key light and one sky. Three small buffers (half the field's
    resolution, in the board's uv) carry what a single layer can't know on its own:
@@ -1166,5 +1191,5 @@ void main(){
   o = vec4(0., 0., 0., uAmt * (1. - v / (33. * uQ)));
 }`;
 
-return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, VS_EDGE, FS_EDGE, VS_FAN, FS_FAN, FS_SLAB, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_GEO, FS_NONE, VS_MESH, FS_DEPTH, FS_HGT, FS_GROUND };
+return { VS_FULL, VS_STAMP, FS_STAMP, FS_COPY, FS_MIP, FS_ERASE, FS_MOD, FS_LEVEL, FS_BLUR, VS_EDGE, FS_EDGE, VS_FAN, FS_FAN, FS_SLAB, FS_FILL, FS_BG, FS_REF, FS_SCENE, FS_LIGHT, GL_H, fsComp, VS_GEO, FS_NONE, VS_MESH, FS_DEPTH, FS_HGT, FS_GROUND };
 })();

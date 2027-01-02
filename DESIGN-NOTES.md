@@ -926,3 +926,15 @@ Left over from Round 54: a letter that was flattened or rolled had the same smal
 - Your own letters ("Use as") show it too. Plain, pulled, erased and hand-drawn ones have exactly the pictures they had, and the drawing itself is unchanged.
 - **Flatten and Roll across several letters still belong to the first one.** Parting them as the eraser is would change how the clay looks at the joins, since they press deeper where a stroke is held.
 - Not tried yet: Safari, Zen, an iPad.
+
+## Round 53: Join fills seamlessly up to a brush stroke (30 Dec 2026)
+Marilyn's words, with a picture of a bevelled slab sitting inside a stone outline: "if i draw with a brush and use relief in the same brush again in the join mode, i shouldn't be getting
+this disjointedness, it should function like a seamless fill".
+- **Why it was disjointed.** Join only joined reliefs. On a layer of strokes it started a new Relief layer, with its own height, edge and texture, laid over the drawing.
+- **Now Join goes into the layer you're on**, strokes included, so it's one body with one texture. It stands as high as the strokes, and the bar shows Size in place of Height, as the two change together.
+- **It fills like a paint bucket.** From inside the outline it spreads to the middle of the strokes round it and stops there. It crosses gaps up to about a brush's width, and small pockets
+  left shut in are filled too. A pocket over a quarter of the shape's size stays open, as that's likely meant.
+- **Where strokes are thicker or thinner**, the fill meets each at its own height and eases between them. Where there's no stroke beside it, it keeps the outline you drew, with a rounded edge.
+- A second joined shape runs into the first the same way. Cut works on these too, and On top stands on them.
+- **Tried first:** closing the groove in the height itself. It left ridges wherever the outline missed the stroke by more than a little, and was slow while drawing.
+- Reliefs made before are pixel-identical in 2D, and stay separate layers: draw the shape again to have it joined.

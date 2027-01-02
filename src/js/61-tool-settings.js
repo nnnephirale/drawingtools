@@ -165,7 +165,7 @@ function renderSettings(anim) {
   if (picking && picking.tool !== t) closeColor();
   const typing = document.activeElement === ltField, kept = ltKeep; ltKeep = true;      // the words' field moves into the new rows with its focus
   const was = panel.classList.contains('hug') && setAt === 'panel', slot = $('#setslot'), hs = slot.offsetHeight;
-  const s = toolSettings(), bar = setAt !== 'tray' && onBar(), full = setAt === 'panel', more = (s.more || []).filter(Boolean), key = (s.key || []).filter(Boolean), rows = s.main.map(r => r.filter(Boolean)).filter(r => r.length);
+  const s = PHONE ? phone.settings(toolSettings()) : toolSettings(), bar = setAt !== 'tray' && onBar(), full = setAt === 'panel', more = (s.more || []).filter(Boolean), key = (s.key || []).filter(Boolean), rows = s.main.map(r => r.filter(Boolean)).filter(r => r.length);
   if (!bar && key.length) rows.unshift(key);
   setBare = !rows.length && !more.length;
   if (!rows.length) rows.push([]);

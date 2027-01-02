@@ -4,6 +4,7 @@
 /* ════════════════════════════════════════════════════════════════════
    helpers
    ════════════════════════════════════════════════════════════════════ */
+const PHONE = document.documentElement.dataset.app === 'phone', phone = {};      // phone.html: its screens and bar are in 82-phone.js, which fills in phone
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));

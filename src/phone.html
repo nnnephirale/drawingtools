@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" data-app="phone">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Slip &amp; Metal">
+<meta name="theme-color" content="#fbfbfb">
+<title>Slip &amp; Metal</title>
+<style>
+@@ css/00-tokens.css
+@@ css/10-stage.css
+@@ css/20-chrome.css
+@@ css/30-tools.css
+@@ css/35-pictures.css
+@@ css/40-panel.css
+@@ css/50-controls.css
+@@ css/60-sessions-overlays.css
+@@ css/70-phone.css
+</style>
+</head>
+<body data-scr="wall">
+
+@@ markup
+
+<!-- Done: the piece by itself, and what you can do with it -->
+<section class="chrome done" id="done" aria-label="Finished drawing" inert>
+  <header class="dtop">
+    <button type="button" class="iconbtn" id="doneBack" aria-label="Keep drawing"><svg class="i" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+    <input class="dname" id="doneName" type="text" placeholder="Name it" aria-label="Name" spellcheck="false" autocomplete="off" enterkeyhint="done">
+    <button type="button" class="iconbtn" id="doneWall" aria-label="All drawings"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></button>
+  </header>
+  <div class="dpanel" id="donePanel"></div>
+</section>
+
+<!-- the wall: every drawing, and what the page opens on -->
+<main class="wall" id="wall" aria-label="Drawings">
+  <div class="wscroll" id="wallScroll"><div class="wgrid" id="wallGrid"></div><div class="wfoot" id="wallFoot"></div></div>
+  <nav class="wtop" id="wallTop" aria-label="Sets"></nav>
+  <button type="button" class="wnew" id="wallNew"><svg class="i" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></svg>New</button>
+</main>
+
+<div class="pveil" id="sheetVeil"></div>
+<div class="psheet" id="sheet" role="dialog" aria-label="Drawing" inert></div>
+
+<script src="js/shaders.js"></script>
+<script>
+@@ scripts
+</script>
+</body>
+</html>

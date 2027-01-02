@@ -48,8 +48,15 @@ h2{font-size:22px;line-height:1.3;font-weight:500;letter-spacing:-.018em;color:v
 h3{font-size:17px;line-height:1.4;font-weight:500;color:var(--ink)}
 .group{margin-top:44px}
 .group > h3{padding-bottom:12px;border-bottom:1px solid var(--line);font-size:15px;color:var(--quiet)}
+/* every part, group and day folds: + opens, − closes */
 .fold{display:contents}
-.caret{display:none}
+h2 button,.group > h3 button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:16px}
+.pm{position:relative;flex:none;width:11px;height:11px;margin-right:2px;color:var(--idle);transition:color .2s ease}
+.pm::before,.pm::after{content:'';position:absolute;left:0;top:5px;width:11px;height:1px;background:currentColor;transition:transform .35s var(--ease)}
+.pm::after{transform:rotate(90deg)}
+.open > :is(h2,h3) .pm::after,.day.open > .num .pm::after{transform:none}
+section:not(.open) > :not(h2),.group:not(.open) > .fold,.day:not(.open) > div{display:none}
+.day:not(.open)::after{content:attr(data-n);padding:16px 0;font-size:15px;color:var(--idle)}
 
 .item{padding:16px 0}
 .item + .item{border-top:1px solid var(--line)}
@@ -64,9 +71,10 @@ h3{font-size:17px;line-height:1.4;font-weight:500;color:var(--ink)}
 .when{padding:4px 0 4px 10px;transition:color .2s ease}
 
 /* changes */
-.day{display:grid;grid-template-columns:76px minmax(0,1fr);border-top:1px solid var(--line)}
+.day{display:grid;grid-template-columns:94px minmax(0,1fr);border-top:1px solid var(--line)}
 .group > h3 + .fold > .day:first-child,.group .fold .day:first-child{border-top:0}
-.day > .num{position:sticky;top:20px;align-self:start;padding-top:18px;font-size:14.5px;color:var(--quiet)}
+.day > .num{position:sticky;top:20px;align-self:start;justify-self:start;display:flex;align-items:center;gap:9px;padding:18px 0;font-size:14.5px;color:var(--quiet)}
+.day > .num .pm{transform:scale(.82)}
 .day .item{scroll-margin-top:24px}
 .day .item{position:relative}
 .item.hit::before{content:'';position:absolute;inset:3px -14px;border-radius:14px;background:var(--chip);z-index:-1;opacity:0;animation:hit 2.6s ease-out}
@@ -101,10 +109,10 @@ kbd{display:inline-block;font:400 14px/1 var(--sans);color:var(--ink);background
 .tabs{display:none}
 
 @media (hover:hover) and (pointer:fine){
-  .rail a:hover,a.when:hover{color:var(--ink)}
+  .rail a:hover,a.when:hover,button:hover > .pm{color:var(--ink)}
 }
 
-/* phone: the side list becomes three words on one line; groups fold */
+/* phone: the side list becomes three words on one line */
 @media (max-width:860px){
   html{scroll-padding-top:76px}
   body{font-size:17px}
@@ -122,14 +130,13 @@ kbd{display:inline-block;font:400 14px/1 var(--sans);color:var(--ink);background
   .group{margin-top:0;border-bottom:1px solid var(--line)}
   .group > h3{padding:0;border:0}
   h2 + .group,.note + .group{margin-top:18px}
-  .group > h3 button{display:flex;width:100%;min-height:54px;align-items:center;justify-content:space-between;font-weight:500;font-size:17px;color:var(--ink)}
-  .caret{display:block;width:9px;height:9px;margin-right:4px;border:solid var(--idle);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .35s var(--ease)}
-  .group.open .caret{transform:translateY(2px) rotate(225deg)}
-  .fold{display:none}
-  .group.open .fold{display:block;padding-bottom:14px}
+  .group > h3 button{min-height:54px;font-weight:500;font-size:17px;color:var(--ink)}
+  .group.open > .fold{display:block;padding-bottom:14px}
   .item{padding:14px 0}
-  .day{display:block;padding-top:14px}
-  .day > .num{position:static;padding:0}
+  .day{display:block;padding-top:4px}
+  .day > .num{position:static;width:100%;min-height:44px;padding:0;justify-content:space-between}
+  .day > .num .pm{transform:none}
+  .day:not(.open)::after{display:block;padding:0 0 14px}
   .day .item:first-of-type{padding-top:6px}
   .when{padding-block:2px}
   .keys{display:block}
@@ -138,7 +145,7 @@ kbd{display:inline-block;font:400 14px/1 var(--sans);color:var(--ink);background
   .keys dt,.keys dd{padding:0;border:0}
   .keys dd{margin-top:3px}
 }
-@media (min-width:861px){.group > h3 button{cursor:default;pointer-events:none;color:inherit;font-weight:inherit}}
+@media (min-width:861px){.group > h3 button{color:inherit;font-weight:inherit}}
 /* comments: select words, then Comment or ⌘⌥M. The cards sit beside their words
    when there is room, otherwise the open one waits at the foot of the screen */
 mark.cm{background:#ffe9a8;color:inherit;border-radius:2px;cursor:pointer;transition:background .2s ease,opacity .35s var(--ease)}
@@ -435,7 +442,7 @@ const short = (iso) => { const p = parts(iso); return `${p.d} ${p.month.slice(0,
 const dateOf = {}
 CHANGES.forEach(([iso, list]) => list.forEach(([id]) => { dateOf[id] = iso }))
 
-const group = (id, title, html) => `<div class="group" id="${id}"><h3><button aria-expanded="true">${title}<span class="caret"></span></button></h3><div class="fold">${html}</div></div>`
+const group = (id, title, html) => `<div class="group" id="${id}"><h3><button aria-expanded="true"><span>${title}</span><span class="pm"></span></button></h3><div class="fold">${html}</div></div>`
 const PAUSE = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="3" width="2.8" height="10" rx="1"/><rect x="9.2" y="3" width="2.8" height="10" rx="1"/></svg>'
 const PLAY = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.2v9.6c0 .5.5.8.9.5l7.2-4.8c.4-.3.4-.8 0-1L5.9 2.7c-.4-.3-.9 0-.9.5z"/></svg>'
 const figure = (k) => { const [type, a, more] = FIGURES[k]
@@ -454,7 +461,7 @@ $('#shortcuts').insertAdjacentHTML('beforeend', SHORTCUTS.map(([g, list]) => gro
 
 const months = [], latest = CHANGES.length ? parts(CHANGES[0][0]).y : 0
 CHANGES.forEach(([iso, list]) => { const { y, month } = parts(iso), m = y === latest ? month : `${month} ${y}`; let g = months.find((x) => x.m === m); if (!g) months.push(g = { m, id: iso.slice(0, 7), html: '' })
-  g.html += `<div class="day"><span class="num">${short(iso)}</span><div>${list.map(([id, kind, t, d]) => item(t, d, `<span class="kind">${kind}</span>`, id)).join('')}</div></div>` })
+  g.html += `<div class="day" id="d-${iso}" data-n="${list.length} change${list.length > 1 ? 's' : ''}"><button class="num" aria-expanded="true">${short(iso)}<span class="pm"></span></button><div>${list.map(([id, kind, t, d]) => item(t, d, `<span class="kind">${kind}</span>`, id)).join('')}</div></div>` })
 $('#changes').insertAdjacentHTML('beforeend', months.map((g) => group('m-' + g.id, num(g.m.replace(/\d+/, '{$&}')), g.html)).join(''))
 const last = parts(CHANGES[0][0]); $('#updated').innerHTML = `Last change <span class="num">${last.d} ${last.month} ${last.y}</span>`
 
@@ -467,11 +474,23 @@ TOPS.forEach(([id, name]) => {
 })
 tabs.insertAdjacentHTML('beforeend', '<i></i>')
 
-/* phone: only the first group of each part starts open */
-const phone = matchMedia('(max-width:860px)')
-const setOpen = (g, on) => { g.classList.toggle('open', on); $('h3 button', g).setAttribute('aria-expanded', on || !phone.matches) }
-$$('main section').forEach((s) => $$('.group', s).forEach((g, i) => { setOpen(g, i === 0); $('h3 button', g).onclick = () => phone.matches && setOpen(g, !g.classList.contains('open')) }))
-const sync = () => $$('.group').forEach((g) => { const b = $('h3 button', g); b.tabIndex = phone.matches ? 0 : -1; setOpen(g, g.classList.contains('open')) })
+/* folding. Everything starts open, except on a phone, where only the first group of each part does.
+   What you fold or open yourself is remembered in this browser */
+const phone = matchMedia('(max-width:860px)'), calm = matchMedia('(prefers-reduced-motion:reduce)'), FOLDS = 'folds:' + location.pathname
+let folds = {}; try { folds = JSON.parse(localStorage.getItem(FOLDS)) || {} } catch {}
+$$('main section > h2').forEach((h) => { const t = h.textContent; h.innerHTML = '<button aria-expanded="true"><span class="pm"></span></button>'; h.firstChild.prepend(t) })
+const parents = $$('main section, .group, .day')
+const knob = (g) => $(g.matches('.day') ? '.num' : g.matches('.group') ? 'h3 button' : 'h2 button', g)
+const setOpen = (g, on) => { g.classList.toggle('open', on); knob(g).setAttribute('aria-expanded', on) }
+const reveal = (el) => { for (let g = el; g; g = g.parentElement) if (parents.includes(g)) setOpen(g, true) }
+parents.forEach((g) => { knob(g).onclick = () => {
+  const on = !g.classList.contains('open'); setOpen(g, on)
+  folds[g.id] = on; try { localStorage.setItem(FOLDS, JSON.stringify(folds)) } catch {}
+  if (on && !calm.matches) [...(g.matches('.group') ? $('.fold', g) : g).children].filter((c) => !c.contains(knob(g))).forEach((c) => c.animate([{ opacity: 0, translate: '0 -6px' }, { opacity: 1, translate: '0 0' }], { duration: 320, easing: 'cubic-bezier(.16,1,.3,1)' }))
+  if (!on && g.getBoundingClientRect().top < 0) g.scrollIntoView({ block: 'start', behavior: 'instant' })   // closed from halfway down: stay with it
+  dispatchEvent(new Event('resize'))
+} })
+const sync = () => parents.forEach((g) => setOpen(g, folds[g.id] ?? (!phone.matches || !g.matches('.group') || g === $('.group', g.parentElement))))
 
 /* the marker follows the last heading above the reading line, so the gaps
    between groups never match nothing */
@@ -481,7 +500,7 @@ let pinned = null, pinTimer
 const mark = () => {
   let i = 0
   if (pinned) i = Math.max(0, spots.indexOf(pinned))
-  else spots.forEach((el, n) => { if (el.getBoundingClientRect().top <= innerHeight * .3) i = n })
+  else spots.forEach((el, n) => { if (el.getClientRects().length && el.getBoundingClientRect().top <= innerHeight * .3) i = n })
   links.forEach((a, n) => { a.classList.toggle('on', n === i); n === i ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current') })
   const a = links[i]; dot.style.opacity = 1; dot.style.transform = `translateY(${a.offsetTop + a.offsetHeight / 2 - 2.5}px)`
   const top = (spots[i].closest('section') || spots[i]).id
@@ -504,7 +523,7 @@ document.addEventListener('click', (e) => {
 })
 const go = (id, push) => {
   const el = document.getElementById(id); if (!el) return
-  const g = el.closest('.group'); if (g && phone.matches) setOpen(g, true)
+  const g = el.closest('.group'); reveal(el)
   pinned = el.classList.contains('item') ? g : el; clearTimeout(pinTimer); pinTimer = setTimeout(unpin, 300)
   if (push) history.pushState(null, '', '#' + id)
   // long jumps land at once: gliding past a whole page of text is just noise
@@ -641,7 +660,7 @@ sync(); mark(); document.fonts.ready.then(() => { mark(); if (location.hash) go(
   /* each card level with its words; the open one gets its exact spot and the rest make room */
   const place = () => {
     const cards = $$('.cm-card', side); if (!wide.matches) return cards.forEach((el) => { el.style.transform = '' })
-    const y0 = side.getBoundingClientRect().top, want = list.map((c) => { const m = marks(c.id)[0]; return m ? m.getBoundingClientRect().top - y0 - 8 : 76 })
+    const y0 = side.getBoundingClientRect().top, want = list.map((c) => { let m = marks(c.id)[0]; while (m && !m.getClientRects().length) m = m.parentElement; return m ? m.getBoundingClientRect().top - y0 - 8 : 76 })
     const h = cards.map((el) => el.offsetHeight + 10), top = [], k = Math.max(0, list.findIndex((c) => c.id === active))
     for (let i = k; i < cards.length; i++) top[i] = i === k ? want[i] : Math.max(want[i], top[i - 1] + h[i - 1])
     for (let i = k - 1; i >= 0; i--) top[i] = Math.min(want[i], top[i + 1] - h[i])
@@ -723,7 +742,7 @@ sync(); mark(); document.fonts.ready.then(() => { mark(); if (location.hash) go(
   barEl.addEventListener('click', (e) => {
     const b = e.target.closest('[data-b]')?.dataset.b; if (!b) return; leave()
     if (b === 'next') { const c = list[(list.findIndex((x) => x.id === active) + 1) % list.length], m = marks(c.id)[0]
-      if (m) { const g = m.closest('.group'); if (g && phone.matches) setOpen(g, true); m.scrollIntoView({ block: 'center' }) }
+      if (m) { reveal(m); m.scrollIntoView({ block: 'center' }) }
       open(c.id) }
     if (b === 'copy') copy(`Comments on the ${$('h1').textContent} changes page\n\n` + list.map((c, i) => `${i + 1}. ${c.where || 'Top of the page'}: “${c.show}”\n   ${c.text.replace(/\n/g, '\n   ')}${c.lost ? '\n   (these words have changed since)' : ''}`).join('\n\n'))
     if (b === 'save') save()

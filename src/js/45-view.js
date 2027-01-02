@@ -26,6 +26,7 @@ const rectOf = b => { const x = Math.floor(b[0]), y = Math.floor(b[1]); return {
 const boxOf = r => [r.x, r.y, r.x + r.w, r.y + r.h];
 // Fit: the home filling the window, or, once the drawing has grown past it, the whole drawing with some air round it
 function fitPose() {
+  if (PHONE) return phone.fitPose();
   const b = boxOr(shownBox(), picsBox());
   if (!cssW || !b || boxIn(b, homeBox(), Math.max(doc.w, doc.h) * .03)) return { z: 1, x: 0, y: 0 };
   const a = b, kx = cssW / doc.w, ky = cssH / doc.h;

@@ -35,8 +35,8 @@ function eraseInto(src, eTarget, dst) {
 /* A mask stroke into dst: the eraser cuts; Flatten and Roll reshape what's under them (FS_MOD in shaders.js).
    Strokes stay raw either way, so every slider still retunes the material they pressed. */
 const isMask = st => !!(st && (st.erase || st.mod));
-function maskInto(src, eTarget, dst, st, P, box) {
-  if (st && st.fill) { slabInto(src, eTarget, dst, st, P); return; }
+function maskInto(src, eTarget, dst, st, P, box, off) {      // (off: how far the mask was carried by a move)
+  if (st && st.fill) { if (P.slab || st.erase) slabInto(src, eTarget, dst, st, P); else fillInto(src, eTarget, dst, st, P, off); return; }
   if (st && st.lv) { levelInto(src, eTarget, dst, P, box, st.lv === 2); return; }
   if (!st || !st.mod) { eraseInto(src, eTarget, dst); return; }
   fieldGen++;
@@ -185,7 +185,7 @@ function buildMoved(L, ctx, bounds) {
   const flush = () => { drawStamps(ctx.field, BUF, ctx.minSig); BUF.reset(); };
   const eraseWith = (t, stamps) => {
     clearTarget(ctx.erase); layMask(ctx.erase, stamps.st, stamps, L.params, ctx.minSig);
-    maskInto(t, ctx.erase, ctx.scratch, stamps.st, L.params, stamps.st && stamps.st.lv && stampBox(stamps, ctx.minSig, none())); swapTarget(t, ctx.scratch);
+    maskInto(t, ctx.erase, ctx.scratch, stamps.st, L.params, stamps.st && stamps.st.lv && stampBox(stamps, ctx.minSig, none()), stamps.off); swapTarget(t, ctx.scratch);
   };
   const place = j => {
     for (const g of groups.values()) if (g.last === j) {
@@ -243,13 +243,13 @@ function buildMoved(L, ctx, bounds) {
   }
   flush();
 }
-// every stamp of the layer where it now sits: fn(x, y, r, erase)
+// every stamp of the layer where it now sits: fn(x, y, r, erase, stroke)
 function eachPlaced(L, fn) {
   for (let i = 0; i < L.strokes.length; i++) {
     const st = L.strokes[i];
     PIECE.reset(); strokeStamps(st, L.params, PIECE, doc.w, doc.h, .7 / (T.S || 1));
     const lab = L.ops && L.ops.length ? placeStamps(L, i, PIECE, 0) : null;
-    for (let k = 0, q = 0; k < PIECE.n; k += 5, q++) if (!lab || lab[q] !== -2) fn(PIECE.a[k], PIECE.a[k + 1], PIECE.a[k + 4], isMask(st));
+    for (let k = 0, q = 0; k < PIECE.n; k += 5, q++) if (!lab || lab[q] !== -2) fn(PIECE.a[k], PIECE.a[k + 1], PIECE.a[k + 4], isMask(st), st);
   }
 }
 function growBounds(b, buf, from) {

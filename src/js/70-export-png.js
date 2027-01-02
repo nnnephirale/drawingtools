@@ -120,11 +120,12 @@ async function exportPNG() {
   await new Promise(r => setTimeout(r, 30));
   try {
     const lim = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), 8192);
-    const r = ui.exp.crop ? inkRect() : rectOf(winBox());       // the drawing, however far it runs, or just what's in the window
+    const r = ui.exp.crop ? inkRect() : PHONE ? phone.frameRect() : rectOf(winBox());       // the drawing, however far it runs, or just what's in the window
     let S = Math.min(ui.exp.scale, lim / r.w, lim / r.h);
     const cap = isTouchUI ? 16e6 : 36e6;
     if (r.w * r.h * S * S > cap) S = Math.sqrt(cap / (r.w * r.h));
     const { cv, cw, ch } = renderCanvas(S, ui.exp.transparent, ui.exp.crop, r);
+    if (PHONE && ui.exp.transparent) phShade(cv);
     const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
     const now = new Date(), pad = n => String(n).padStart(2, '0');
     const name = `slip-metal-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.png`;
@@ -142,7 +143,8 @@ const stamp = () => { const n = new Date(), p = v => String(v).padStart(2, '0');
 const hasInk = () => doc.layers.some(L => L.visible && L.strokes.length);
 
 // the 3D view as it stands, at screen resolution, with a transparent surround
-async function export3DPNG() {
+// (bg puts a colour behind it and trim takes it in to the piece, for the phone)
+async function export3DPNG({ bg, trim } = {}) {
   if (exporting) return;
   exporting = true;
   try {
@@ -152,8 +154,16 @@ async function export3DPNG() {
     gl.readPixels(0, 0, out.w, out.h, gl.RGBA, gl.UNSIGNED_BYTE, px);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     freeTarget(out);
-    const blob = await new Promise(r => pixelCanvas(px, out.w, out.h).toBlob(r, 'image/png'));
-    await deliverFile(blob, `slip-metal-3d-${stamp()}.png`, 'image/png', `Saved PNG · ${out.w}×${out.h}`);
+    let cv = pixelCanvas(px, out.w, out.h);
+    const t = trim && phTrim(cv.getContext('2d').getImageData(0, 0, out.w, out.h).data, out.w, out.h, 8);
+    if (t) {
+      const g = Math.round(Math.max(t[2], t[3]) * (bg ? .12 : .02)), c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = t[2] + g * 2; c.height = t[3] + g * 2;
+      if (bg) { x.fillStyle = toHex(bg); x.fillRect(0, 0, c.width, c.height); }
+      x.drawImage(cv, g - t[0], g - t[1]); cv = c;
+    }
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    await deliverFile(blob, `slip-metal-3d-${stamp()}.png`, 'image/png', `Saved PNG · ${cv.width}×${cv.height}`);
   } catch (err) { console.error(err); toast('Export failed: ' + (err.message || err)); }
   finally { exporting = false; request(); }
 }

@@ -8,6 +8,7 @@ const three = { hand: 'tilt', px: 800, py: 600, spinning: false, spinRes: 1, on:
 const POSE = { rx: -.62, ry: .38, zoom: .8, panX: 0, panY: 0 };
 // the pose 3D opens on: the drawing in the middle, filling zoom .8 of the window, but never larger than 2D's Fit shows it
 const pose0 = () => { const b = inkBox() || homeBox(), sw = stage.clientWidth || 1, sh = stage.clientHeight || 1, k = Math.max(1, cssW) / doc.w;
+  if (PHONE) return { ...POSE, ...phone.pose3D(b, k) };
   return { ...POSE, zoom: Math.min(1, POSE.zoom * Math.min(sw / (b[2] - b[0]), sh / (b[3] - b[1])) / k) }; };
 const zoomIn3D = z => clamp(z, Math.min(.25, pose0().zoom / 2), 8);
 const POSE_KEYS = [...Object.keys(POSE), 'px', 'py', 'dk'];

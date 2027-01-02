@@ -1,0 +1,147 @@
+/* ── the phone's own page (phone.html) ─────────────
+   Three screens, by body[data-scr]: wall (every drawing), draw, done (the piece by itself). The drawing screen keeps the
+   dock, its tray and the Layers sheet of the other page, and swaps the row of tools for a bar of six. */
+:root{--sel:#171717;--sel-ink:#fff;--under:0px;--bar:60px}
+body.ondark .chrome{--sel:#f5f5f5;--sel-ink:#171717}
+/* Safari's own bar floats over the page: what scrolls runs on behind it */
+@supports (-webkit-touch-callout:none){@media (display-mode:browser){:root{--under:130px}}}
+input,textarea{font-size:16px!important}
+body[data-scr="wall"]{background:#fbfbfb!important}
+:is(.chrome,.wall,.done,.psheet) button{-webkit-user-select:none;user-select:none}
+
+/* what this page leaves out */
+:is(.docmeta,.zoombar,.expwrap,#btnBoard,#btnPanel,.dock .toolbox,.files,.keys,.setpop){display:none!important}
+
+/* a screen that isn't on is out of the way but still laid out, so its size can be read */
+:is(.chrome,.wall){transition:opacity .24s ease,visibility 0s}
+body:not([data-scr="draw"]) .chrome:not(.done),body:not([data-scr="done"]) .done,body:not([data-scr="wall"]) .wall{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility 0s .2s}
+body:not([data-scr="draw"]) .chrome:not(.done) *,body:not([data-scr="done"]) .done *,body:not([data-scr="wall"]) .wall *{pointer-events:none!important}
+body[data-scr="done"] .stage{pointer-events:none} body[data-scr="done"] .stage:has(.board.three){pointer-events:auto}
+body:not([data-scr="draw"]) :is(.guides,.ring,.ghost,.empty){opacity:0!important}
+
+/* ── drawing ── */
+.topbar .iconbtn,.dtop .iconbtn{width:44px;height:44px}
+.topbar{height:44px}
+.pdone{appearance:none;border:0;cursor:pointer;height:44px;padding:0 18px;border-radius:999px;background:var(--glass);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);
+  box-shadow:var(--float);color:var(--ink);font:500 15px/1 var(--font);letter-spacing:-.01em;transition:transform .16s var(--ease-out)}
+.pdone:active{transform:scale(.97)}
+.dock{--r:30px;max-width:460px;margin:0 auto;transition:border-radius .3s var(--ease)}
+.dock:not(.folded){--r:26px}
+.pbar{position:relative;display:flex;align-items:center;justify-content:space-between;padding:6px;height:var(--bar);flex:none}
+.pbar > button{appearance:none;border:0;background:transparent;cursor:pointer;position:relative;z-index:1;height:48px;min-width:40px;flex:0 1 50px;padding:0;border-radius:999px;color:var(--ink-2);
+  display:flex;align-items:center;justify-content:center;gap:7px;transition:color .2s ease,transform .16s var(--ease-out)}
+.pbar > button:active{transform:scale(.95)}
+.pbar svg.i{width:22px;height:22px}
+.pbar .lb{display:none;font:500 15px/1 var(--font);letter-spacing:-.01em;white-space:nowrap}
+.pbar svg.i.cv{display:none;width:13px;height:13px;stroke-width:2;margin-left:-3px;opacity:.7;transition:transform .25s var(--ease)}
+/* the tool in hand: solid, with its name. One dark pill glides from tool to tool */
+.pbar .pill{position:absolute;left:0;top:6px;height:48px;border-radius:999px;background:var(--sel);transition:transform .36s var(--ease),width .36s var(--ease),opacity .2s ease,background .2s ease}
+.pbar > button[aria-pressed="true"]:not(.mir){color:var(--sel-ink);flex:0 0 auto;padding:0 14px 0 13px}
+.pbar > button[aria-pressed="true"]:not(.mir) :is(.lb,.cv){display:block;animation:fadein .2s ease}
+.pbar > button[aria-expanded="true"] .cv{transform:rotate(180deg)}
+.pbar .ball{width:28px;height:28px;transition:box-shadow .2s ease}
+.pbar .mat[aria-expanded="true"] .ball{box-shadow:0 0 0 2.5px var(--white),0 0 0 4.5px var(--sel)}
+body.ondark .pbar .mat[aria-expanded="true"] .ball{box-shadow:0 0 0 2.5px #333,0 0 0 4.5px var(--sel)}
+/* Mirror is on or off whatever the tool: it holds a tile of its own */
+.pbar .mir::before{content:"";position:absolute;inset:3px;border-radius:999px;box-shadow:inset 0 0 0 2px var(--sel);opacity:0;transform:scale(.9);transition:opacity .2s ease,transform .3s var(--ease)}
+.pbar .mir[aria-pressed="true"]{color:var(--ink)} .pbar .mir[aria-pressed="true"]::before{opacity:1;transform:none}
+#guides line{stroke:rgba(0,0,0,.42)}
+
+/* going back, over the bar's left end, and Fit at its right once you've moved away */
+.pfloat{position:absolute;left:0;right:0;bottom:calc(100% + 10px);display:flex;justify-content:space-between;pointer-events:none}
+.pfloat :is(.past,.pfit){display:flex;gap:0;pointer-events:auto;border-radius:999px;background:var(--menu);box-shadow:var(--float);color:var(--ink-2);transition:opacity .2s ease,transform .3s var(--ease)}
+.pfloat button{appearance:none;border:0;background:transparent;color:inherit;width:46px;height:44px;padding:0;border-radius:999px;display:grid;place-items:center;transition:opacity .2s ease,transform .16s var(--ease-out)}
+.pfloat button:active{transform:scale(.94)}
+.pfloat button:disabled{opacity:.3}
+.pfloat .pfit{width:auto;padding:0 16px;font:500 15px/44px var(--font);margin-left:auto}
+.pfloat .past:not(:has(button:not(:disabled))),.pfloat .pfit.off,body.sheet .pfloat{opacity:0;transform:translateY(6px);pointer-events:none}
+.pfloat .past:not(:has(button:not(:disabled))) *,body.sheet .pfloat *{pointer-events:none}
+.toast{bottom:calc(var(--room-b) + 66px)}
+body[data-scr="wall"] .toast{bottom:calc(84px + var(--safe-b))} body[data-scr="done"] .toast{bottom:calc(var(--dpanel,230px) + 24px)}
+
+/* the tray: a little larger to the finger than the other page's */
+.dock .set{overflow:hidden}
+.at-tray .smain{padding:12px 12px 10px}
+.at-tray .picks{grid-auto-columns:64px}
+.at-tray .picks button{font-size:12px}
+.at-tray .picks .art svg.i{width:22px;height:22px}
+.at-tray .srow > .pballs{flex:1 1 100%;justify-content:space-between}
+.at-tray .pb .ball{width:26px;height:26px}
+.at-tray .srow{flex-wrap:wrap}
+.at-tray .srow > .row.color .hex{display:none}      /* (it's in the picker) */
+.at-tray .srow > .row.color .swatch{width:30px;height:30px}
+.pnl{margin-left:auto!important} .pnl ~ .morebtn{margin-left:0}
+
+/* the Layers sheet, over the bar; the other tab is the paper */
+.rail{position:static}
+.panel{position:absolute!important;left:8px;right:8px;max-width:460px;margin:0 auto;bottom:calc(8px + var(--bar) + 8px + var(--safe-b))!important;height:min(54vh,440px)!important;border-radius:26px!important;pointer-events:auto}
+body[data-form="bottom"] .panel :is(.tab[aria-selected="false"],.tabs .thumb,.tabs::after){display:flex}
+body[data-form="bottom"] .panel .tabs .thumb{display:block}
+.panel .words button{height:38px;font-size:15px} .panel .words{height:38px}
+
+/* ── the wall ── */
+.wall{position:absolute;inset:0;z-index:12;background:#fbfbfb}
+.wscroll{position:absolute;left:0;right:0;top:0;bottom:calc(-1 * var(--under));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  padding:calc(66px + var(--safe-t)) 12px calc(96px + var(--safe-b) + var(--under))}
+.wscroll::-webkit-scrollbar{display:none}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:10px}
+.wtile{appearance:none;border:0;padding:0;margin:0;cursor:pointer;position:relative;aspect-ratio:1;border-radius:24px;overflow:hidden;background:var(--chip);transition:transform .2s var(--ease-out);min-width:0}
+.wtile:active{transform:scale(.97)}
+.wtile img{position:absolute;inset:13%;width:74%;height:74%;object-fit:contain;display:block;pointer-events:none}
+.wtile.whole img{inset:0;width:100%;height:100%;object-fit:cover}
+.wtile .nm{position:absolute;left:14px;right:14px;bottom:11px;font:500 13px/1.2 var(--font);letter-spacing:-.01em;color:#171717;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.wtile.dark .nm{color:#f5f5f5}
+.wtile:has(.nm) img{inset:10% 13% 16%;height:74%}
+.wtile.whole .nm{display:none}
+.wnone{grid-column:1/-1;padding:26vh 24px 0;text-align:center;font-size:15px;color:var(--ink-3)}
+/* the sets, over the top of the wall. The bar slides away as you go down and comes back as you go up */
+.wtop{position:absolute;left:0;right:0;top:0;padding:calc(10px + var(--safe-t)) 0 16px;background:linear-gradient(#fbfbfb 62%,rgba(251,251,251,0));transition:transform .4s var(--ease);pointer-events:none}
+.wtop.away{transform:translateY(-100%)}
+.chips{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;pointer-events:auto;overscroll-behavior-x:contain}
+.wtop .chips{padding:0 12px}
+.chips::-webkit-scrollbar{display:none}
+.chips button{appearance:none;border:0;cursor:pointer;flex:none;height:40px;padding:0 15px;border-radius:999px;background:var(--chip);color:var(--ink-2);font:500 15px/1 var(--font);letter-spacing:-.01em;display:flex;align-items:center;transition:background .2s ease,color .2s ease,transform .16s var(--ease-out)}
+.chips button:active{transform:scale(.97)}
+.chips button[aria-pressed="true"]{background:var(--sel);color:var(--sel-ink)}
+.chips .plus{width:40px;padding:0;justify-content:center;color:var(--ink-3)}
+.chips .field{display:flex;align-items:center;flex:none;height:40px;border-radius:999px;background:var(--white);box-shadow:var(--float);padding:0 4px 0 15px}
+.chips .field input{border:0;outline:0;background:transparent;width:96px;padding:0;color:var(--ink);font:500 16px/1 var(--font);-webkit-user-select:text;user-select:text}
+.chips .field button{width:32px;height:32px;padding:0;justify-content:center;background:transparent;color:var(--ink-3)}
+.chips .field button svg.i{width:15px;height:15px}
+.wnew{appearance:none;border:0;cursor:pointer;position:absolute;left:50%;bottom:calc(18px + var(--safe-b));transform:translateX(-50%);height:54px;padding:0 26px 0 20px;border-radius:999px;display:flex;align-items:center;gap:8px;
+  background:var(--sel);color:var(--sel-ink);font:500 16px/1 var(--font);letter-spacing:-.01em;box-shadow:0 12px 30px -10px rgba(0,0,0,.4);transition:transform .16s var(--ease-out)}
+.wnew:active{transform:translateX(-50%) scale(.97)}
+.wfoot{display:flex;justify-content:center;gap:8px;padding:28px 0 8px}
+.wfoot button{appearance:none;border:0;background:transparent;cursor:pointer;height:40px;padding:0 12px;color:var(--ink-3);font:500 13px/1 var(--font)}
+
+/* ── done ── */
+.dtop{position:absolute;top:calc(10px + var(--safe-t));left:12px;right:12px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.dname{flex:1;min-width:0;height:44px;border:0;outline:0;background:transparent;text-align:center;color:var(--ink);font:500 16px/1 var(--font);letter-spacing:-.01em;border-radius:999px;text-overflow:ellipsis;-webkit-user-select:text;user-select:text;transition:background .2s ease,box-shadow .2s ease}
+.dname::placeholder{color:var(--ink-3)}
+.dname:focus{background:var(--menu);box-shadow:var(--float)}
+.dpanel{position:absolute;left:8px;right:8px;max-width:460px;margin:0 auto;bottom:calc(8px + var(--safe-b));padding:12px;border-radius:28px;display:flex;flex-direction:column;gap:12px;
+  background:var(--glass);backdrop-filter:blur(28px) saturate(1.7);-webkit-backdrop-filter:blur(28px) saturate(1.7);box-shadow:var(--float)}
+.dpanel .chips,.psheet .chips{margin:0 -12px;padding:0 12px}
+.acts4{display:flex;gap:4px}
+.acts4 button{appearance:none;border:0;cursor:pointer;flex:1 1 0;min-width:0;height:66px;padding:0;border-radius:18px;background:transparent;color:var(--ink-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;font:500 12px/1 var(--font);letter-spacing:-.01em;transition:background .2s ease,color .2s ease,transform .16s var(--ease-out)}
+.acts4 button:active{transform:scale(.96);background:var(--mark)}
+.acts4 button[aria-pressed="true"]{background:var(--sel);color:var(--sel-ink)}
+.acts4 svg.i{width:22px;height:22px}
+.dnext{appearance:none;border:0;cursor:pointer;height:50px;border-radius:999px;background:var(--btn);color:var(--ink);font:500 16px/1 var(--font);letter-spacing:-.01em;transition:transform .16s var(--ease-out)}
+.dnext:active{transform:scale(.98)}
+
+/* ── hold a drawing on the wall ── */
+.pveil{position:fixed;inset:0;z-index:24;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .24s ease}
+.psheet{position:fixed;left:8px;right:8px;max-width:460px;margin:0 auto;bottom:calc(8px + var(--safe-b));z-index:25;padding:12px;border-radius:28px;background:#fff;display:flex;flex-direction:column;gap:12px;
+  transform:translateY(calc(100% + 40px));visibility:hidden;transition:transform .36s var(--ease),visibility 0s .36s}
+.psheet.on{transform:none;visibility:visible;transition-delay:0s} .pveil.on{opacity:1;pointer-events:auto}
+.psheet .pic1{height:150px;border-radius:20px;overflow:hidden;position:relative;background:var(--chip)}
+.psheet .pic1 img{position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);object-fit:contain}
+.psheet .dname{flex:none;width:100%;background:var(--chip);box-shadow:none}
+.psheet .dname:focus{background:#fff;box-shadow:var(--float)}
+.pfly{position:fixed;z-index:13;left:0;top:0;transform-origin:0 0;pointer-events:none;will-change:transform}
+@media (prefers-reduced-motion:reduce){ .psheet{transition:none} }
+/* small phones, and a phone on its side */
+@media (max-width:359px){ .pbar{padding:6px 4px} .pbar > button{min-width:32px;flex-basis:44px} .pbar > button[aria-pressed="true"]:not(.mir){padding:0 12px} .pbar svg.i.cv{display:none!important} .pbar .ball{width:25px;height:25px} }
+@media (max-height:479px){ .dpanel{left:auto;right:calc(12px + var(--safe-r));width:344px;margin:0} .panel{height:calc(100vh - 84px - var(--bar) - var(--safe-b))!important} .dtop,.topbar{left:calc(12px + var(--safe-l));right:calc(12px + var(--safe-r))} }
+.at-tray .srow > .chint{white-space:normal}

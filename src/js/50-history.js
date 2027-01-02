@@ -165,9 +165,10 @@ function saveNow() {
   const s = session, d = doc;
   saving = saving.then(async () => {
     const rec = await docRecord(d, s.id);
-    s.updated = Date.now(); s.strokes = strokeCount(d);
+    s.updated = Date.now(); s.strokes = strokeCount(d); s.pics = (d.refs || []).length;
+    if (PHONE) s.bg = d.bg; else delete s.cut;      // (the phone's picture of it, which this page doesn't keep up)
     await DB.put('docs', rec); await DB.put('meta', { ...s });
-    if (s === session) { sessions = [s, ...sessions.filter(m => m.id !== s.id)]; clearTimeout(thumbT); thumbT = setTimeout(saveThumb, 1500); }
+    if (s === session) { sessions = [s, ...sessions.filter(m => m.id !== s.id)]; clearTimeout(thumbT); thumbT = setTimeout(saveThumb, PHONE ? 20000 : 1500); }      // (on a phone it would land in the next stroke: leaving the drawing makes it, or a long rest)
   }).catch(e => { console.error(e); docDirty = true; toast("Couldn't save this session"); });
   return saving;
 }
@@ -177,8 +178,11 @@ async function saveThumb() {
   if (drawing || exporting) { thumbT = setTimeout(saveThumb, 1000); return; }
   const s = session;
   try {
-    const r = thumbRect(), { cv } = renderCanvas(Math.min(1, 360 / Math.max(r.w, r.h)), false, false, r);
-    s.thumb = await new Promise(r => cv.toBlob(r, 'image/png'));
+    if (PHONE) { const c = phone.cut(); s.thumb = c && await new Promise(r => c.cv.toBlob(r, 'image/png')); s.cut = c ? c.at : undefined; }
+    else {
+      const r = thumbRect(), { cv } = renderCanvas(Math.min(1, 360 / Math.max(r.w, r.h)), false, false, r);
+      s.thumb = await new Promise(r => cv.toBlob(r, 'image/png'));
+    }
     await (saving = saving.then(() => DB.put('meta', { ...s })));
     renderSessions();
   } catch (e) { console.error(e); }
@@ -193,7 +197,7 @@ async function flush() {
 function adoptBrush() {
   if (activeLayer() && onlyStamps(activeLayer())) doc.active = null;      // (you draw beside stamps, not into them)
   const L = activeLayer();
-  ui.brush = L ? L.brush : OPEN_BRUSH;
+  ui.brush = L ? L.brush : PHONE && TOOLS.includes(ui.brush) ? ui.brush : OPEN_BRUSH;
   if (brushTool() && L) ui.tool = toolOf(L);
   else if (brushTool() || (!L && (ui.tool === 'erase' || MODS[ui.tool]))) ui.tool = ui.brush;
 }
@@ -242,7 +246,7 @@ const deleteSession = id => guarded(async () => {
     else await startSession({ ...(([w, h]) => ({ w, h }))(winDocSize()), bg: doc.bg, light: { ...LIGHT_DEF }, layers: [], active: null });
   }
   renderSessions();
-  toast(`${meta.name} deleted`, { label: 'Undo', fn: async () => {
+  toast(PHONE ? 'Deleted' : `${meta.name} deleted`, { label: 'Undo', fn: async () => {
     await DB.put('docs', rec); await DB.put('meta', meta);
     await listSessions(); renderSessions();
   } });
@@ -256,14 +260,30 @@ function renameSession(name) {
 }
 
 // a session file: the same record as on disk, with its pictures inlined, for the Files app
+const dataOf = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+const blobOfUrl = async u => (await fetch(u)).blob();
+async function fileRecord(rec, m) {
+  const refs = await Promise.all((rec.refs || []).map(async x => ({ ...x, img: await dataOf(x.img) })));
+  const out = { app: 'slip-metal', ...rec, refs, name: m.name, created: m.created };
+  delete out.id;
+  return out;
+}
+// a phone's backup, every drawing in one file: each is added beside what's here, and none is opened
+async function addAll(all) {
+  const has = new Set(sessions.map(m => m.created + '|' + m.strokes)); let n = 0;
+  for (const { app, name, created, updated, set, thumb, cut, ...rec } of all) {
+    if (!Array.isArray(rec.layers) || has.has(created + '|' + strokeCount(rec))) continue;      // (already here)
+    const m = { ...newMeta(name || nextName()), created, updated: updated || created, strokes: strokeCount(rec), pics: (rec.refs || []).length, bg: rec.bg, set, cut, thumb: thumb ? await blobOfUrl(thumb) : null };
+    await DB.put('docs', { ...rec, id: m.id, refs: await Promise.all((rec.refs || []).map(async x => ({ ...x, img: await blobOfUrl(x.img) }))) });
+    await DB.put('meta', m); n++;
+  }
+  await listSessions(); renderSessions();
+  toast(n ? `${n} drawing${n > 1 ? 's' : ''} added` : 'Everything in it is already here');
+}
 async function saveSessionFile() {
   if (!session) return;
   await flush();
-  const rec = await docRecord(doc, session.id);
-  const dataOf = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
-  const refs = await Promise.all(rec.refs.map(async x => ({ ...x, img: await dataOf(x.img) })));
-  const out = { app: 'slip-metal', ...rec, refs, name: session.name, created: session.created };
-  delete out.id;
+  const out = await fileRecord(await docRecord(doc, session.id), session);
   const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
   const slug = session.name.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'session';
   await deliverFile(blob, `${slug}.json`, 'application/json', `Saved ${session.name}`);
@@ -272,8 +292,8 @@ const openSessionFile = file => guarded(async () => {
   let rec;
   try {
     const d = JSON.parse(await file.text());
+    if (d.app === 'slip-metal' && Array.isArray(d.all)) { await flush(); await addAll(d.all); return; }
     if (d.app !== 'slip-metal' || !Array.isArray(d.layers)) throw new Error('not a session');
-    const blobOfUrl = async u => (await fetch(u)).blob();
     rec = { ...d, bgImage: d.bgImage ? await blobOfUrl(d.bgImage) : null,
       refs: await Promise.all((Array.isArray(d.refs) ? d.refs : []).map(async x => ({ ...x, img: await blobOfUrl(x.img).catch(() => null) }))) };
   } catch (e) { toast("That file isn't a saved session"); return; }

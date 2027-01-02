@@ -476,6 +476,7 @@ function liveDone() { for (const t of T.liveP.values()) freeTarget(t); T.liveP.c
   liveBox = liveAll = null; liveFrom = ''; livePrevN = 0; liveGen0 = -1; }
 function renderLive(L, st) {
   if (drawing && drawing.st === st && drawing.J) updateJoins(L, st, drawing.J);
+  if (st.fill && st.raw != null) st.near = levelLoops(L, st);
   const views = viewsOf(L), minSig = .7 / T.S, mask = isMask(st), buf = mask ? EBUF : BUF;
   buf.reset(); strokeStamps(st, L.params, buf, doc.w, doc.h, minSig);
   let j = -1;

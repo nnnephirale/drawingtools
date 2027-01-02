@@ -74,7 +74,7 @@ function startStroke(e) {
   if (!hasP && e.pointerType === 'mouse') st.m = 1;
   if (erase) st.size = ui.eraser;
   if (mod) { st.erase = false; st.mod = mod; st.size = ui.mods[ui.tool].size; st.k = ui.mods[ui.tool].k; }
-  if (ui.tool === 'shape') { Object.assign(st, { fill: 1, raw: docPerPx() / seenScale(L), erase: cut }); if (cut) st.size = 1; }
+  if (ui.tool === 'shape') { Object.assign(st, { fill: 1, raw: docPerPx() / seenScale(L), erase: cut }); if (cut) st.size = 1; if (!L.params.slab) st.fr = thickOf(L); }
   else if (!erase && !mod && !!ui.stack !== e.altKey) st.stack = true;     // Stack lays it on top; ⌥ flips the switch for one stroke
   drawing = { id: e.pointerId, L, st, snap, made, t0: e.timeStamp, lastMove: performance.now(), touch: e.pointerType === 'touch',
     still: { x: e.clientX, y: e.clientY, t: performance.now(), n: 1, tried: 0 }, shape: null,
@@ -562,7 +562,7 @@ addEventListener('keydown', e => {
   if (k === '[' || k === ']') {
     const f = k === ']' ? 1.15 : 1 / 1.15;
     if (ui.tool === 'stamp') { sizeStamp(f); return; }
-    if (ui.tool === 'shape') { setShape(shapeLayer(), { h: clamp(Math.round(shapeForm(shapeLayer()).h * f + (f > 1 ? .5 : -.5)), 2, 90) }, true); refreshControls(); return; }
+    if (ui.tool === 'shape' && !fillLayer()) { setShape(shapeLayer(), { h: clamp(Math.round(shapeForm(shapeLayer()).h * f + (f > 1 ? .5 : -.5)), 2, 90) }, true); refreshControls(); return; }
     if (ui.tool === 'erase') ui.eraser = clamp(Math.round(ui.eraser * f), 4, 240);
     else if (MODS[ui.tool]) ui.mods[ui.tool].size = clamp(Math.round(ui.mods[ui.tool].size * f), 8, 240);
     else { const L = activeLayer(); if (L) setParam(L, 'size', clamp(Math.round(L.params.size * f), 2, 140)); }

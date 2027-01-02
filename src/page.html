@@ -7,6 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>Slip &amp; Metal</title>
+<script>/* a phone gets its own page, beside this one (?desktop stays here) */
+if (/iPhone|iPod|Android.*Mobile/.test(navigator.userAgent) && !/[?&](desktop|test|lab)\b/.test(location.search)) location.replace('phone.html' + location.hash);</script>
 <style>
 @@ css/00-tokens.css
 @@ css/10-stage.css

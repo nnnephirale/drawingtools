@@ -6,6 +6,8 @@ is stale. Any change that adds, moves or removes a file updates this map in the 
 
 ## The page
 
+`src/phone.html` is the phone's own page, built into `phone.html` from the same files; `index.html` sends phones to it (`?desktop` stays).
+
 Edit `src/`, never `index.html`. `node dev/build.mjs` (`dev/build.mjs`) joins the files back into
 `index.html`, which stays one page that opens by double-click. `src/page.html` is the markup (head, chrome,
 panel, overlays); each whole line `@@ css/…` or `@@ js/…` in it is replaced by that file, verbatim, in the
@@ -27,6 +29,7 @@ page order; a new file takes a free number between its neighbours and gets its o
 | `src/css/40-panel.css` | The panel (Layers and Board) and Files, also as sheets on a phone, the row of words with a gliding line (tabs, choices of a few), disclosure groups. |
 | `src/css/50-controls.css` | Fill-bar sliders, rows, toggles, colour swatches, background swatches, layer rows (swipe to duplicate), buttons. |
 | `src/css/60-sessions-overlays.css` | Drawing cards (Files), the drop veil, the toast, the fatal message, touch and reduced-motion rules. |
+| `src/css/70-phone.css` | The phone's page only: its wall, bar, tray sizes, Done screen and sheets. |
 
 | JS file | Owns |
 |---|---|
@@ -37,7 +40,7 @@ page order; a new file takes a free number between its neighbours and gets its o
 | `src/js/20-stamps.js` | Turning a stroke's samples into stamps: `FBuf`, noise, `emitter`, `strokeStamps` (with the mouse's own feel, `st.m`). |
 | `src/js/25-fields.js` | Building each layer's height field from stamps (draw, erase, Flatten and Roll via `maskInto`, a stroke drawn over clay smoothing it via `levelInto`, moved selections), dirty tracking, field targets. |
 | `src/js/27-piles.js` | Merge or Stack per stroke: which pile each stroke joins (`pileInfo`), piles as views of a layer (`viewsOf`, `fieldOf`) with fields sized to their part of the board, rebuilds, the stroke in progress (`renderLive`, `texViews`) and committing it; joins (`updateJoins`: a stroke that starts or ends on clay adds only what's missing there; one drawn mostly over clay smooths it, `st.lv = 1`; one drawn on from an erased cut is laid whole and meets it per pixel, `st.lv = 2`); the stroke under a point (`strokeAt`) and its outline (`strokeShape`). |
-| `src/js/28-shapes.js` | The Relief drawing tool (`shape` in the code): an outline filled as a flat slab (`st.fill`, a layer with `params.slab`). The outline (`outlineOf`), its field (`layMask`, `slabInto`), which layer one lands in (`shapeHome`), corner to corner (`addShape`), selecting one whole (`mostIn`), Height, Edge and material (`shapeSettings`, `shapeSliders`). |
+| `src/js/28-shapes.js` | The Relief drawing tool (`shape` in the code): an outline filled as a flat slab (`st.fill`, a layer with `params.slab`). Joined to a layer of strokes it's a fill that runs in to the middle of them instead (`fillLayer`, `levelLoops`, `fillInto`). The outline (`outlineOf`), its field (`layMask`, `slabInto`), which layer one lands in (`shapeHome`), corner to corner (`addShape`), selecting one whole (`mostIn`), Height, Edge and material (`shapeSettings`, `shapeSliders`). |
 | `src/js/29-pictures.js` | The pictures of the choices (`PIC`) and the tiles they sit in (`picks`): On top / Join / Cut, Merge / Stack, Tilt / Move / Turntable and the rest. |
 | `src/js/30-compositing.js` | Background, image layers (`drawPic`, `picsAt`), light direction, height uniforms, compositing layers to the screen (through `SCR`, so a held stroke redraws only the box it can change). |
 | `src/js/32-scene-light.js` | The board's light, for the paper and shadows (`doc.light`), and each layer's own (`brushLight`, `ownLight` for older drawings), the scene buffers (summed heights, colours, the light that gets through), `updateScene`, `sceneUniforms`; while a stroke is drawn, `sceneRedo` and `mipBox` redo only the box it reaches. |
@@ -59,13 +62,14 @@ page order; a new file takes a free number between its neighbours and gets its o
 | `src/js/70-export-png.js` | `renderCanvas`: any part of the canvas at any scale (`onTile`, `inkRect`, `thumbRect`), `deliverFile`, `exportPNG`, `export3DPNG`. |
 | `src/js/75-export-models.js` | Models: `heightGrid`, `buildModel`, `stlBlob`, `glbBlob`, `exportModel`. |
 | `src/js/80-first-run-sample.js` | Synthetic gestures for the first-run drawing and the `?test` demo (`seedDemo`). |
+| `src/js/82-phone.js` | The phone's page only: its three screens (wall, draw, done), the bar of six, what goes in the tray, sets, backup. Built into `phone.html` just before the last file. |
 | `src/js/85-boot.js` | `boot()`, save on leaving, `window.__sm` for checks, loading `dev/lab.js` and `dev/test.js`. Closes the IIFE. |
 
 ## Shaders
 
 | File | Owns |
 |---|---|
-| `js/shaders.js` | Every GLSL source, as a classic script loaded before the app (so the page opens from disk). `GL_H` is the height chunk shared by 2D, 3D and export (`F3` carries the form channel, `bev()` the bevel Flatten and Roll change); `FS_MOD` reshapes a field under a Flatten or Roll stroke; `FS_LEVEL` (with `FS_BLUR`) smooths it under a stroke drawn over clay; `FS_EDGE`, `FS_FAN` and `FS_SLAB` fill a shape's outline as a slab; `FS_REF` lays a reference picture on screen; `fsComp(mesh)` is the material shader. Edited directly, not built. |
+| `js/shaders.js` | Every GLSL source, as a classic script loaded before the app (so the page opens from disk). `GL_H` is the height chunk shared by 2D, 3D and export (`F3` carries the form channel, `bev()` the bevel Flatten and Roll change); `FS_MOD` reshapes a field under a Flatten or Roll stroke; `FS_LEVEL` (with `FS_BLUR`) smooths it under a stroke drawn over clay; `FS_EDGE`, `FS_FAN` and `FS_SLAB` fill a shape's outline as a slab, `FS_FILL` as a fill joined to strokes; `FS_REF` lays a reference picture on screen; `fsComp(mesh)` is the material shader. Edited directly, not built. |
 
 ## Dev tools (not part of the published tool)
 

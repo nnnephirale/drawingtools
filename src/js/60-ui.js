@@ -26,7 +26,7 @@ function toast(msg, action) {
 
 /* ── where things sit ── */
 const small = matchMedia('(max-width:779px)');
-const formNow = () => small.matches ? 'bottom' : 'side';
+const formNow = () => PHONE || small.matches ? 'bottom' : 'side';
 let form = null, sheetOpen = false;      // sheetOpen: Layers or Board is open in the bottom form (the side panel's own state is ui.panel)
 const panelOpen = () => formNow() === 'side' ? ui.panel : sheetOpen;
 function arrange() {
@@ -213,6 +213,7 @@ function presetBall(brush, pr) {
 const oldTool = h('button', { type: 'button', hidden: true }, h('span', { class: 'ball' }));
 $('[data-tool="stone"]').after(oldTool);
 function updateBalls() {
+  if (PHONE) phone.ball();
   for (const b of TOOLS) {
     const el = $('#ball' + NAMES[b]);
     if (!el) continue;
@@ -244,6 +245,7 @@ function updateTools() {
   }
   board.classList.toggle('lasso', ui.tool === 'lasso' || ui.tool === 'shape'); board.classList.toggle('poly', ui.tool === 'shape' || !!ui.selPoly);
   if ((ui.tool === 'lasso' || ui.tool === 'shape') && setKey !== settingsKey()) renderSettings(false);
+  if (PHONE) phone.sync();
 }
 let toolSeen = '';
 /* The marker of what's chosen, one per row, which glides to the next: a soft tile behind a tool, a line under a word.
@@ -277,7 +279,7 @@ toolbox.addEventListener('keydown', e => {
 // 3D again leaves it, for the material you were on
 const toggle3D = () => setTool(ui.tool === 'view' ? backTool() : 'view');
 function setTool(t) {
-  if (t !== ui.tool) { setShown = true; also.clear(); }
+  if (t !== ui.tool) { setShown = !PHONE || phone.opensWith(t); also.clear(); }
   if (ui.ref) { ui.ref = null; refCancel(); drawRefFrame(); }
   if (t !== 'lasso') dropSel();
   if (ui.tool === 'stamp' && t !== 'stamp') stampOff();
@@ -584,6 +586,7 @@ function when(t) {
 function renderSessions() {
   if (document.activeElement !== docName) docName.value = session ? session.name : 'Untitled';
   docName.disabled = !session;
+  if (PHONE) { phone.wall(); return; }
   const sp = pane('files');
   if (!sp) return;
   sp.replaceChildren();
@@ -611,7 +614,7 @@ const expBtn = $('#btnExport'), expMenu = $('#expMenu');
 function renderExport() {
   const done = fn => () => { closeExport(); fn(); };
   const kids = ui.tool === 'view'
-    ? [sec('Picture'), h('div', { class: 'btnrow' }, h('button', { type: 'button', class: 'btn primary', onclick: done(export3DPNG) }, 'PNG of this view'))]
+    ? [sec('Picture'), h('div', { class: 'btnrow' }, h('button', { type: 'button', class: 'btn primary', onclick: done(() => export3DPNG()) }, 'PNG of this view'))]
     : [sec('Picture'),
       seg([['1', '1×'], ['2', '2×'], ['3', '3×'], ['4', '4×']], () => ui.exp.scale, v => { ui.exp.scale = +v; save(); }),
       toggleRow('Transparent background', () => ui.exp.transparent, v => ui.exp.transparent = v),
